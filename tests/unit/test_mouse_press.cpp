@@ -633,12 +633,197 @@ TEST(mouse_click_navegacion_preserves_historic_behavior) {
     
     ed.processEventForTesting(mousePress(9, 2));      // fila 1, visual 1
     ed.processEventForTesting(mouseRelease(9, 2));
-    CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
-             static_cast<int>(State::Navegacion));
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
     CHECK(!b.selection.has_value());
     CHECK(!ed.hasSelection());
+}
+
+// Umbral de activacion: 
+// un drag de UNA sola posicion (misma fila) no debe
+// iniciar seleccion; se trata como click y conserva el modo.
+TEST(mouse_drag_one_column_does_not_start_selection) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello world"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+
+    ed.processEventForTesting(mousePress(8, 1));   // (0,0)
+    ed.processEventForTesting(mouseDrag(9, 1));    // (0,1): una posicion
+    ed.processEventForTesting(mouseRelease(9, 1));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
+    CHECK(!b.selection.has_value());
+    CHECK(!ed.hasSelection());
+    // Click: el cursor queda en la posicion del press, no en el drag.
+    CHECK_EQ(b.cursor.line, 0);
+    CHECK_EQ(b.cursor.col, 0);
+}
+
+// Dos posiciones en la misma fila SI inician la seleccion.
+TEST(mouse_drag_two_columns_starts_selection) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello world"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+
+    ed.processEventForTesting(mousePress(8, 1));   // (0,0)
+    ed.processEventForTesting(mouseDrag(10, 1));   // (0,2): dos posiciones
+    ed.processEventForTesting(mouseRelease(10, 1));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
+    CHECK(b.selection.has_value());
+    CHECK_EQ(b.selection->anchor.line, 0);
+    CHECK_EQ(b.selection->anchor.col, 0);
+    CHECK_EQ(b.selection->position.line, 0);
+    CHECK_EQ(b.selection->position.col, 2);
+    CHECK_EQ(b.cursor.line, 0);
+    CHECK_EQ(b.cursor.col, 2);
+}
+
+// Un drag de dos celdas que no mueve la posicion de texto (gutter o mas
+// alla del fin de linea) tampoco activa la seleccion ni cambia el modo.
+TEST(mouse_drag_past_eol_does_not_start_selection) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+
+    // gutter 7 + 5 chars: celdas 17 y 19 quedan mas alla del EOL.
+    ed.processEventForTesting(mousePress(17, 1));  // (0,5)
+    ed.processEventForTesting(mouseDrag(19, 1));   // sigue en (0,5)
+    ed.processEventForTesting(mouseRelease(19, 1));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
+    CHECK(!b.selection.has_value());
+    CHECK(!ed.hasSelection());
+    CHECK_EQ(b.cursor.line, 0);
+    CHECK_EQ(b.cursor.col, 5);
+}
+
+// Un drag vertical de una sola fila si cuenta como gesto 
+// (no es micro-movimiento horizontal).
+TEST(mouse_drag_one_row_starts_selection) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello", "world"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+
+    ed.processEventForTesting(mousePress(8, 1));   // (0,0)
+    ed.processEventForTesting(mouseDrag(8, 2));    // (1,0): una fila
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
+    CHECK(b.selection.has_value());
+    CHECK_EQ(b.selection->anchor.line, 0);
+    CHECK_EQ(b.selection->position.line, 1);
+}
+
+// Click en Interaccion conserva el modo (no vuelve a Navegacion).
+TEST(mouse_click_interaccion_preserves_mode) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello", "world"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+    
+    // Navegacion -> Interaccion
+    ed.processEventForTesting(insertCh('i'));      
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
+
+    ed.processEventForTesting(mousePress(9, 2));   // fila 1, visual 1
+    ed.processEventForTesting(mouseRelease(9, 2));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
+    CHECK_EQ(b.cursor.line, 1);
+    CHECK_EQ(b.cursor.col, 1);
+    CHECK(!b.selection.has_value());
+}
+
+// Drag por debajo del umbral en Interaccion tambien se trata como click.
+TEST(mouse_drag_one_column_interaccion_preserves_mode) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello", "world"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+    
+    // Navegacion -> Interaccion
+    ed.processEventForTesting(insertCh('i'));      
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
+
+    ed.processEventForTesting(mousePress(8, 1));   // (0,0)
+    ed.processEventForTesting(mouseDrag(9, 1));    // una posicion
+    ed.processEventForTesting(mouseRelease(9, 1));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
+    CHECK(!b.selection.has_value());
+    CHECK(!ed.hasSelection());
+}
+
+// En Seleccion el click mantiene la conducta historica: 
+// cancela el rango y vuelve a Navegacion. 
+// Un drag por debajo del umbral no reabre el rango.
+TEST(mouse_subthreshold_drag_in_seleccion_keeps_click_behavior) {
+    Editor ed;
+    Buffer& b = ed.getActiveBufferForTesting();
+
+    b.document.restore({"hello world", "second line"});
+    b.viewport.height = 10;
+    b.viewport.width = 40;
+    b.viewport.top = 0;
+    b.viewport.left = 0;
+    b.cursor.line = 0;
+    b.cursor.col = 0;
+
+    ed.processEventForTesting(mousePress(8, 1));   // (0,0)
+    ed.processEventForTesting(mouseDrag(12, 2));   // (1,4)
+    ed.processEventForTesting(mouseRelease(12, 2));
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
+
+    ed.processEventForTesting(mousePress(8, 1));   // cancela en el press
+    ed.processEventForTesting(mouseDrag(9, 1));    // una posicion: no reabre
+    ed.processEventForTesting(mouseRelease(9, 1));
+
+    CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
+    CHECK(!b.selection.has_value());
+    CHECK(!ed.hasSelection());
+    CHECK_EQ(b.cursor.line, 0);
+    CHECK_EQ(b.cursor.col, 0);
 }
 
 TEST(mouse_drag_from_navegacion_enters_seleccion) {
@@ -719,13 +904,13 @@ TEST(mouse_drag_resets_existing_selection) {
     CHECK_EQ(b.cursor.line, 2);
     CHECK_EQ(b.cursor.col, 0);
     
-    ed.processEventForTesting(mouseDrag(9, 3));
+    ed.processEventForTesting(mouseDrag(10, 3));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 2);
     CHECK_EQ(b.selection->anchor.col, 0);
     CHECK_EQ(b.cursor.line, 2);
-    CHECK_EQ(b.cursor.col, 1);
+    CHECK_EQ(b.cursor.col, 2);
 }
 
 TEST(mouse_release_after_drag_stays_in_seleccion) {

@@ -7,8 +7,8 @@
 
 #include "app/Editor.h"
 #include "app/EditorHandlersCommon.h"
-#include "base/utf8.h"
 #include "app/ChromePresentation.h"
+#include "base/utf8.h"
 #include "layout/Gutter.h"
 #include "layout/ScreenToCursor.h"
 #include "syntax/SyntaxHighlighter.h"
@@ -24,11 +24,13 @@ inline bool bracketPairCoversCursor(const BracketPair& p, Position cur) {
     // cubre desde el open inclusive hasta el close inclusive
     return !(cur < p.open) && !(p.close < cur);
 }
+
 inline Edit makeIndentEditForLine(int line, int delta, const std::string& before) {
     if (delta > 0) return {EditType::Insert, {line, 0}, {line, delta}, std::string(static_cast<size_t>(delta), ' ')};
     return {EditType::Delete, {line, 0}, {line, -delta}, before.substr(0, static_cast<size_t>(-delta))};
 }
-}
+
+} // namespace
 
 Editor::Editor() : Editor(makeSystemClipboard(), makeFileWatcher()) {}
 
@@ -41,25 +43,26 @@ Editor::Editor(std::unique_ptr<SystemClipboard> clipboard)
 Editor::Editor(std::unique_ptr<SystemClipboard> clipboard, std::unique_ptr<FileWatcher> watcher)
     : Editor(std::make_unique<NullScreenRenderer>(), std::move(clipboard), std::move(watcher)) {}
 
-Editor::Editor(std::unique_ptr<ScreenRenderer> renderer,
-               std::unique_ptr<SystemClipboard> clipboard,
-               std::unique_ptr<FileWatcher> watcher)
-    : renderer_(std::move(renderer)),
-      clipboard_(std::move(clipboard)), watcher_(std::move(watcher)) {
-    // Sin fallback silencioso: el único Null intencional lo crea el ctor
-    // (clipboard, watcher) con un NullScreenRenderer explícito. Pasar
-    // nullptr acá degrada X11/inotify sin aviso, así que es assert.
-    assert(renderer_ != nullptr && "Editor: renderer nulo (usar NullScreenRenderer explícito si es intencional)");
+Editor::Editor(std::unique_ptr<ScreenRenderer> renderer, std::unique_ptr<SystemClipboard> clipboard,
+               std::unique_ptr<FileWatcher> watcher): 
+               renderer_(std::move(renderer)),clipboard_(std::move(clipboard)), watcher_(std::move(watcher)) {
+
+    // Sin fallback silencioso: 
+    // el único Null intencional lo crea el ctor (clipboard, watcher) con un NullScreenRenderer explícito.
+    // Pasar nullptr acá degrada X11/inotify sin aviso, así que es assert.
+    assert(renderer_  != nullptr && "Editor: renderer nulo  (usar NullScreenRenderer explícito si es intencional)");
     assert(clipboard_ != nullptr && "Editor: clipboard nulo (usar makeNullClipboard() explícito si es intencional)");
-    assert(watcher_ != nullptr && "Editor: watcher nulo (usar makeNullFileWatcher() explícito si es intencional)");
+    assert(watcher_   != nullptr && "Editor: watcher nulo   (usar makeNullFileWatcher() explícito si es intencional)");
     setStatusMessage(kHelpEmpty);
     registerCommands();
-    // Garantía del fallback 24x80: el Buffer recién creado trae el default
-    // del struct Viewport, que no coincide con el contenido (filas - chrome).
-    // Sincronizar acá deja una geometría coherente aunque el dueño nunca
-    // llame a resize() (render sin resize previo no se rompe); resize()
-    // aplica después el tamaño real y mantiene el invariante.
-    for (int i = 0; i < buffers.count(); ++i) syncViewportSize(buffers.at(i));
+    
+    // Garantía del fallback 24x80
+    // el Buffer recién creado trae el default del struct Viewport,
+    // que no coincide con el contenido (filas - chrome)
+    // Sincronizar acá deja una geometría coherente aunque el dueño nunca llame a resize()
+    // resize() aplica después el tamaño real y mantiene el invariante.
+    for (int i = 0; i < buffers.count(); ++i) 
+        syncViewportSize(buffers.at(i));
 }
 
 Editor::~Editor() = default;
@@ -74,9 +77,9 @@ void Editor::watchFile(const std::string& path) {
 void Editor::unwatchFile(const std::string& path) {
     if (path.empty() || !watcher_) return;
     if (watchedFiles_.find(path) == watchedFiles_.end()) return;
-    for (int i = 0; i < buffers.count(); ++i) {
+    for (int i = 0; i < buffers.count(); ++i)
         if (buffers.at(i).filename == path) return;
-    }
+
     watcher_->unwatch(path);
     watchedFiles_.erase(path);
 }
@@ -1414,7 +1417,16 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
 void Editor::applyMouseDragPosition(const Position& pos) {
     Buffer& b = active();
     if (!mouseDragStarted_) {
-        // Primer drag efectivo: entra a Seleccion o reinicia el rango.
+        // Sin desplazamiento efectivo de texto 
+        // (p. ej. dos celdas dentro del gutter o mas alla del fin de linea) 
+        // el gesto sigue siendo un click
+        if (dragAnchor_.has_value() && pos.line == dragAnchor_->line &&
+            pos.col == dragAnchor_->col) {
+            return;
+        }
+        
+        // Primer drag efectivo: 
+        // entra a Seleccion o reinicia el rango.
         if (pressState_ != State::Seleccion) {
             state_ = State::Seleccion;
             b.selectAllActive = false;
@@ -1427,7 +1439,8 @@ void Editor::applyMouseDragPosition(const Position& pos) {
         b.cursor.col = pos.col;
         b.cursor.clampToLine(b.document);
         resetPreferredVisualColumn();
-        // La posicion ya viene normalizada por byteForColumn+alignStart;
+        
+        // La posicion ya viene normalizada por byteForColumn+alignStart
         // se re-sincroniza por seguridad tras el clamp.
         b.selection->position = {b.cursor.line, b.cursor.col};
         mouseDragStarted_ = true;
@@ -1437,12 +1450,10 @@ void Editor::applyMouseDragPosition(const Position& pos) {
     b.cursor.col = pos.col;
     b.cursor.clampToLine(b.document);
     resetPreferredVisualColumn();
-    if (b.selection.has_value()) {
+    if (b.selection.has_value())
         b.selection->position = {b.cursor.line, b.cursor.col};
-    } else {
-        b.selection = Selection{dragAnchor_.value(),
-                                {b.cursor.line, b.cursor.col}};
-    }
+    else
+        b.selection = Selection{dragAnchor_.value(), {b.cursor.line, b.cursor.col}};
 }
 
 bool Editor::mouseAutoscrollActive() const {

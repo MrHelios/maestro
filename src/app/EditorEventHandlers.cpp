@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <climits>
+#include <cstdlib>
 #include <filesystem>
 #include <cerrno>
 #include <sys/stat.h>
@@ -409,6 +410,7 @@ void Editor::handleMousePress(const InputEvent& event) {
         mouseGestureActive_ = false;
         mouseDragStarted_ = false;
         dragAnchor_.reset();
+        dragAnchorCell_ = CellPos{};
         mouseAutoscrollDirection_ = MouseAutoscrollDirection::None;
         return;
     }
@@ -429,6 +431,7 @@ void Editor::handleMousePress(const InputEvent& event) {
     b.cursor.clampToLine(b.document);
     resetPreferredVisualColumn();
     dragAnchor_ = *pos;
+    dragAnchorCell_ = event.cell;
     pressState_ = state_;
     mouseGestureActive_ = true;
     mouseDragStarted_ = false;
@@ -436,12 +439,22 @@ void Editor::handleMousePress(const InputEvent& event) {
 }
 
 void Editor::handleMouseDrag(const InputEvent& event) {
-    if (state_ != State::Navegacion && state_ != State::Interaccion &&
-        state_ != State::Seleccion) {
-        return;
-    }
+    if (state_ != State::Navegacion && state_ != State::Interaccion && state_ != State::Seleccion) return;
     if (!mouseGestureActive_) return;
     if (!dragAnchor_.has_value()) return;
+    
+    // Umbral de activacion (click con micro-movimiento): 
+    // mientras la seleccion aun no arranco, se exige un desplazamiento real de al menos
+    // DOS posiciones respecto del press. 
+    // En la misma fila una sola celda no alcanza; 
+    // un cambio de fila (drag vertical) siempre cuenta como gesto.
+    // Los drags por debajo del umbral se tratan como click:
+    // no inician rango, no scrollean y conservan el modo actual.
+    if (!mouseDragStarted_ && dragAnchorCell_.valid()) {
+        const int dcol = std::abs(event.cell.col - dragAnchorCell_.col);
+        const int drow = std::abs(event.cell.row - dragAnchorCell_.row);
+        if (drow == 0 && dcol < 2) return;
+    }
     auto pos = resolveMouseDragPosition(event.cell);
     if (!pos.has_value()) return;
     applyMouseDragPosition(*pos);
@@ -450,17 +463,18 @@ void Editor::handleMouseDrag(const InputEvent& event) {
 void Editor::handleMouseRelease(const InputEvent& event) {
     (void)event;
     if (!mouseGestureActive_) return;
-    if (state_ != State::Navegacion && state_ != State::Interaccion &&
-        state_ != State::Seleccion) {
+    if (state_ != State::Navegacion && state_ != State::Interaccion && state_ != State::Seleccion) {
         mouseGestureActive_ = false;
         mouseDragStarted_ = false;
         mouseAutoscrollDirection_ = MouseAutoscrollDirection::None;
         return;
     }
     if (!mouseDragStarted_) {
-        // Click simple: conducta historica diferida al release. El cursor
-        // ya quedo en la pos del press; en Seleccion se cancela a
-        // Navegacion, fuera de ella no hay cambio de modo.
+        // Click simple: 
+        // conducta historica diferida al release.
+        // El cursor ya quedo en la pos del press; 
+        // en Seleccion se cancela a Navegacion
+        // fuera de ella no hay cambio de modo.
         if (pressState_ == State::Seleccion) {
             Buffer& b = active();
             clearSelection();

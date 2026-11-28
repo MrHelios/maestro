@@ -10,6 +10,7 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+
 #include "layout/BracketMatcher.h"
 #include "layout/SoftWrap.h"
 #include "document/Buffer.h"
@@ -543,26 +544,30 @@ private:
     void handleSelectAllEvent(const InputEvent& event);
 
     // ---- Helpers de seleccion ----
-    // Si no hay seleccion, la inicia poniendo el anchor en la posicion
-    // actual del cursor (se llama ANTES de mover el cursor).
+    
+    // Si no hay seleccion, la inicia poniendo el anchor en la posicion actual del cursor.
     void beginSelection();
+    
     // Sincroniza el extremo de la seleccion con la posicion del cursor.
     void updateSelectionPosition();
     void clearSelection();
 
-    // Click izquierdo en el viewport: si venia de Seleccion cancela el
-    // highlight EN EL PRESS (valido o fuera del area de contenido, en el
-    // chrome inferior) y vuelve a
-    // Navegacion; luego arma el gesto (mueve el cursor y guarda
-    // dragAnchor_) sin crear rango. El drag posterior crea la nueva
-    // seleccion, el release sin drag es no-op.
+    // Click izquierdo en el viewport: 
+    // si venia de Seleccion cancela el highlight EN EL PRESS 
+    // (valido o fuera del area de contenido, en el chrome inferior) 
+    // y vuelve a Navegacion. El drag posterior crea la nueva seleccion, 
+    // el release sin drag es no-op.
     void handleMousePress(const InputEvent& event);
-    // Arrastre con boton presionado: solo valido si un press previo lo
-    // armo (mouseGestureActive_). El primer drag efectivo entra a Seleccion
-    // (o descarta el rango previo si ya estaba) con anchor=dragAnchor_;
-    // los siguientes extienden selection.position. Incluye autoscroll
-    // de 1 linea / 1 celda por evento en bordes.
+    
+    // Arrastre con boton presionado: 
+    // solo valido si un press previo lo armo (mouseGestureActive_). 
+    // El primer drag efectivo entra a Seleccion con anchor=dragAnchor_;
+    // los siguientes extienden selection.position. 
+    // Un drag que no supera elmumbral (una sola celda en la misma fila) 
+    // se trata como click: no crea rango ni cambia el modo. 
+    // Incluye autoscroll de 1 linea / 1 celda por evento en bordes.
     void handleMouseDrag(const InputEvent& event);
+    
     // Cierre del gesto: sin drag previo es no-op (el press ya cancelo la
     // seleccion si venia de Seleccion); con drag previo permanece en
     // Seleccion. Siempre desarma el gesto. Se conserva la rama historica
@@ -655,14 +660,21 @@ private:
     bool suppressScrollToCursor_ = false;
 
     // ---- Gesto de seleccion por mouse (press cancela vs drag crea) ----
-    // press en Seleccion limpia el highlight de inmediato (valido o fuera
-    // del area de contenido, en el chrome inferior) y vuelve a Navegacion;
-    // luego arma (mueve cursor + guarda anchor). El primer drag efectivo
-    // crea la nueva seleccion;
+    
+    // press en Seleccion limpia el highlight de inmediato 
+    // (valido o fuera del area de contenido, en el chrome inferior) y vuelve a Navegacio.
+    // luego arma (mueve cursor + guarda anchor). 
+    // El primer drag que supera el umbral (dos posiciones en la misma fila, o cambio de fila) crea la nueva seleccion; 
+    // un drag menor se trata como click y conserva el modo (Navegacion/Interaccion), 
+    // mientras que en Seleccion el click mantiene la conducta historica (cancela y vuelve a Navegacion). 
     // release sin drag es no-op y con drag permanece en Seleccion.
     bool mouseGestureActive_ = false;
     bool mouseDragStarted_ = false;
     std::optional<Position> dragAnchor_;
+    // Celda del press: umbral de activacion del drag (al menos dos
+    // posiciones en la misma fila; un cambio de fila siempre cuenta). Por
+    // debajo del umbral el gesto se trata como click y conserva el modo.
+    CellPos dragAnchorCell_;
     State pressState_ = State::Navegacion;
 
     // ---- Autoscroll temporal de seleccion por mouse (solo vertical) ----
