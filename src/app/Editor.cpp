@@ -61,7 +61,7 @@ Editor::Editor(std::unique_ptr<ScreenRenderer> renderer, std::unique_ptr<SystemC
     // que no coincide con el contenido (filas - chrome)
     // Sincronizar acá deja una geometría coherente aunque el dueño nunca llame a resize()
     // resize() aplica después el tamaño real y mantiene el invariante.
-    for (int i = 0; i < buffers.count(); ++i) 
+    for (int i = 0; i < buffers.count(); ++i)
         syncViewportSize(buffers.at(i));
 }
 
@@ -87,12 +87,15 @@ void Editor::unwatchFile(const std::string& path) {
 std::string Editor::blockToString(const std::vector<std::string>& block) {
     if (block.empty()) return "";
     std::string s = block[0];
-    for (size_t i = 1; i < block.size(); ++i) { s += "\n"; s += block[i]; }
+    for (size_t i = 1; i < block.size(); ++i) { 
+        s += "\n"; s += block[i]; 
+    }
     return s;
 }
 
 std::vector<std::string> Editor::stringToBlock(const std::string& text) {
     if (text.empty()) return {};
+    
     std::vector<std::string> out;
     size_t start = 0;
     for (size_t i = 0; i <= text.size(); ++i) {
@@ -131,18 +134,15 @@ void Editor::setStatusMessage(const std::string& msg, MessageKind kind,
 }
 
 void Editor::setActionMessage(const std::string& msg, MessageKind kind) {
-    statusMessage_ = Message{msg, kind,
-                             std::chrono::steady_clock::now() + kActionMessageTimeout};
+    statusMessage_ = Message{msg, kind, std::chrono::steady_clock::now() + kActionMessageTimeout};
 }
 
-void Editor::clearExpiredActionMessage(
-    std::chrono::steady_clock::time_point now) {
-    // Un mensaje de accion expira por si solo pasados los 5 segundos. Los
-    // mensajes persistentes NO se tocan (persistent() es true).
+// Un mensaje de accion expira por si solo pasados los 5 segundos. 
+// Los mensajes persistentes NO se tocan (persistent() es true).
+void Editor::clearExpiredActionMessage(std::chrono::steady_clock::time_point now) { 
     if (statusMessage_.persistent()) return;
-    if (statusMessage_.expired(now)) {
+    if (statusMessage_.expired(now))
         statusMessage_ = Message{};
-    }
 }
 
 void Editor::registerCommands() {
@@ -389,18 +389,18 @@ void Editor::registerCommands() {
         setActionMessage("Bracket.", MessageKind::Info);
     });
 
-    // --- Cobertura completa (decisión 3): intenciones sin parámetros ---
+    // --- Cobertura completa: intenciones sin parámetros ---
     // Cada comando representa la INTENCIÓN de aplicación y es dueño de la
-    // semántica completa por modo (regla InputEvent/CommandMap): el handling
-    // (handleNavegacion/Interaccion/SeleccionEvent) solo resuelve
-    // InputEvent -> nombre, sin envolver la acción. Así el camino TTY y el
-    // botón GUI (executeCommand) producen exactamente lo mismo:
+    // semántica completa por modo (regla InputEvent/CommandMap): 
+    // el handling (handleNavegacion/Interaccion/SeleccionEvent) 
+    // solo resuelve InputEvent -> nombre, sin envolver la acción. 
+    // Así el camino TTY y el botón GUI (executeCommand) producen exactamente lo mismo:
     //   Navegacion/Interaccion -> mover pelado;
     //   Seleccion (sin 'a')    -> begin + mover + update;
     //   Seleccion total ('a')  -> salto a extremo (flechas) o no-op;
     //   modales                -> no-op, como el teclado.
-    // Eventos con payload (InsertChar.text, Mouse.coords, Resize) NO son
-    // comandos (Handler es void()): viajan por handleEvent.
+    // Eventos con payload (InsertChar.text, Mouse.coords, Resize) 
+    // NO son comandos (Handler es void()): viajan por handleEvent.
     commands_.registerCommand("cursor.mover.izquierda", [this] {
         Buffer& b = active();
         if (state_ == State::Seleccion && b.selectAllActive) {
@@ -677,24 +677,25 @@ const Buffer& Editor::active() const {
 }
 
 bool Editor::loadIntoActiveBuffer(const std::string& path) {
-    // v0.6.2: solo archivos. Una carpeta no se trata como archivo
-    // nuevo: se rechaza y el editor queda como estaba.
+    // solo archivos. 
+    // Una carpeta no se trata como archivo nuevo: 
+    // se rechaza y el editor queda como estaba.
     if (isDirectory(path)) {
         setActionMessage("No se pueden abrir carpetas.", MessageKind::Error);
         return false;
     }
 
     Buffer& b = active();
-    // La barra de estado muestra siempre una ruta absoluta: si el
-    // archivo se abrio con ruta relativa, la resolvemos contra cwd().
+    // La barra de estado muestra siempre una ruta absoluta:
+    // si el archivo se abrio con ruta relativa, la resolvemos contra cwd().
     const std::string oldFilename = b.filename;
     b.filename = resolveAbsolutePath(path);
     LoadResult result = b.document.loadFromFile(path);
 
     if (result != LoadResult::Success && result != LoadResult::NotFound) {
-        // Error real (permisos, E/S): no se trata como archivo nuevo y
-        // Document::loadFromFile garantiza no tocar el documento en este
-        // camino (ver Document.cpp).
+        // Error real (permisos, E/S): 
+        // no se trata como archivo nuevo y Document::loadFromFile garantiza no tocar 
+        // el documento en este camino (ver Document.cpp).
         b.filename = oldFilename;
         setActionMessage((result == LoadResult::PermissionDenied)
                                   ? "Sin permisos de lectura: " + path
@@ -723,15 +724,16 @@ bool Editor::loadIntoActiveBuffer(const std::string& path) {
 
 void Editor::resize(const platform::WindowSize& size) {
     if (size.rows <= 0 || size.cols <= 0) return;
+    
     currentRows_ = size.rows;
     currentCols_ = size.cols;
     for (int i = 0; i < buffers.count(); ++i) {
         syncViewportSize(buffers.at(i));
         buffers.at(i).cursor.clampToLine(buffers.at(i).document);
     }
-    // Sin invalidateCache: el diff del backend detecta el cambio de
-    // geometría solo y rebuilda; un resize al mismo tamaño conserva el
-    // fast path.
+    // Sin invalidateCache: 
+    // el diff del backend detecta el cambio de geometría solo y rebuilda; 
+    // un resize al mismo tamaño conserva el fast path.
 }
 
 void Editor::resize(int rows, int cols) {
@@ -760,7 +762,9 @@ void Editor::closeActiveBuffer(bool force) {
     std::string oldPath = cur.filename;
     const int rows = currentRows_, cols = currentCols_;
     auto cr = buffers.closeActive(rows, cols, force);
-    if (cr != CloseResult::ModifiedBlocked) unwatchFile(oldPath);
+    if (cr != CloseResult::ModifiedBlocked) 
+        unwatchFile(oldPath);
+    
     switch (cr) {
         case CloseResult::ModifiedBlocked:
             setActionMessage("Buffer modificado: guarda con Ctrl+K s o restaura.", MessageKind::Warning);
@@ -772,8 +776,9 @@ void Editor::closeActiveBuffer(bool force) {
             renderer_->invalidateCache();
             break;
         case CloseResult::Removed: {
-            // closeActive() ya dejo activo el frente de la MRU (el buffer
-            // anterior). Reconciliamos el modo con su seleccion.
+            // closeActive() 
+            // ya dejo activo el frente de la MRU (el buffer anterior). 
+            // Reconciliamos el modo con su seleccion.
             const bool hasSelection = buffers.activateMruPosition(0);
             state_ = hasSelection ? State::Seleccion : State::Navegacion;
             renderer_->invalidateCache();
@@ -883,18 +888,13 @@ bool Editor::consumeSuspendRequest() {
     return true;
 }
 
-static int msUntil(
-    std::chrono::steady_clock::time_point now,
-    std::chrono::steady_clock::time_point target) {
+static int msUntil(std::chrono::steady_clock::time_point now,std::chrono::steady_clock::time_point target) {
     const auto remaining = target - now;
-    const long ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(remaining)
-            .count();
+    const long ms = std::chrono::duration_cast<std::chrono::milliseconds>(remaining).count();
     return ms <= 0 ? 0 : static_cast<int>(std::min<long>(ms, INT_MAX));
 }
 
-int Editor::nextTimeoutMs(
-    std::chrono::steady_clock::time_point now) const {
+int Editor::nextTimeoutMs(std::chrono::steady_clock::time_point now) const {
     int waitMs = -1;
     if (hasClipboardPending()) waitMs = 20;
     if (statusMessage_.expiry) {
@@ -918,12 +918,11 @@ void Editor::invalidateScreen() {
 
 void Editor::renderFrame() {
     Buffer& b = active();
-    // Transición modal: invalida el diff al entrar Y al salir (una sola vez
-    // por transición, no por frame). Adentro del modal el cache ya está
-    // invalidado y ningún camino lo revalida; al salir, el primer frame del
-    // editor es rebuild total.
-    const bool isModal =
-        (state_ == State::BufferSelector || state_ == State::FileBrowser || state_ == State::SaveAsFileBrowser);
+    // Transición modal: 
+    // invalida el diff al entrar Y al salir (una sola vez por transición, no por frame). 
+    // Adentro del modal el cache ya está invalidado y ningún camino lo revalida; 
+    // al salir, el primer frame del editor es rebuild total.
+    const bool isModal = (state_ == State::BufferSelector || state_ == State::FileBrowser || state_ == State::SaveAsFileBrowser);
     if (isModal != wasModal_) {
         renderer_->invalidateCache();
         wasModal_ = isModal;
@@ -957,13 +956,12 @@ void Editor::renderFrame() {
         fileBrowser.normalizeScroll(b.viewport.height);
         std::vector<FileListItem> items;
         items.reserve(fileBrowser.entries_.size());
-        for (const FileBrowserEntry& e : fileBrowser.entries_) {
+        for (const FileBrowserEntry& e : fileBrowser.entries_)
             items.push_back(FileListItem{e.name, e.isDirectory});
-        }
-        renderer_->renderFileList(items,
-                                fileBrowser.index_, fileBrowser.scroll_,
-                                fileBrowser.path_, toMessageBar(statusMessage_),
-                                b.viewport.width, b.viewport.height, sink());
+        
+        renderer_->renderFileList(items, fileBrowser.index_, fileBrowser.scroll_,
+                                  fileBrowser.path_, toMessageBar(statusMessage_),
+                                  b.viewport.width, b.viewport.height, sink());
     } else if (state_ == State::SaveAsFileBrowser) {
         // Nota: no se re-normaliza scroll_ desde index_ aca. El scroll movido
         // por el scrollbar (Editor::moveListScroll -> setViewportTop) es
@@ -976,31 +974,29 @@ void Editor::renderFrame() {
         fileBrowser.normalizeScroll(b.viewport.height);
         std::vector<FileListItem> items;
         items.reserve(fileBrowser.entries_.size());
-        for (const FileBrowserEntry& e : fileBrowser.entries_) {
+        for (const FileBrowserEntry& e : fileBrowser.entries_) 
             items.push_back(FileListItem{e.name, e.isDirectory});
-        }
+
         // El input vive en el MessageBar (debajo del StatusBar), como
         // el resto de los prompts modales ("Find: ..."): si hay un mensaje
         // activo se muestra el; si no, la linea de input con el nombre.
         // El cursor va al final del nombre, antes del sufijo.
         Message shown = statusMessage_;
         if (shown.text.empty()) {
-            shown = Message{std::string(kHelpNombrar) + saveAsFileName_ +
-                                kHelpSaveAsSuffix,
+            shown = Message{std::string(kHelpNombrar) + saveAsFileName_ + kHelpSaveAsSuffix,
                             MessageKind::Prompt, std::nullopt,
                             promptCursor(kHelpNombrar, saveAsFileName_),
                             promptBoldPrefix(kHelpNombrar)};
         }
-        renderer_->renderSaveAsFileList(items,
-                                        fileBrowser.index_, fileBrowser.scroll_,
+        renderer_->renderSaveAsFileList(items,fileBrowser.index_, fileBrowser.scroll_,
                                         fileBrowser.path_, toMessageBar(shown),
                                         b.viewport.width, b.viewport.height, sink());
     } else {
         // Sincroniza lenguaje del cache con el buffer activo antes de bracket/render
         {
-            // Idioma real del archivo (None => sin highlight): este caché es
-            // del renderer. Los brackets usan bracketCache_ propio (siempre
-            // Cpp); forzar Cpp acá reintroduciría el thrash de idioma con
+            // Idioma real del archivo (None => sin highlight): este caché es del renderer. 
+            // Los brackets usan bracketCache_ propio (siempre Cpp); 
+            // forzar Cpp acá reintroduciría el thrash de idioma con
             // Renderer::updateSyntaxLanguage (invalidateAll por frame).
             SyntaxLanguage lang = languageFromFilename(b.filename);
 
