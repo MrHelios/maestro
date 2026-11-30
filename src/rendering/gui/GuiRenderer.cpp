@@ -2567,6 +2567,33 @@ int GuiRenderer::scrollbarMaxTop() const {
     return std::max(0, scrollInfo_.total - scrollInfo_.visible);
 }
 
+int GuiRenderer::contentReserveCols(const Layout& baseLayout,
+                                    bool wrapEnabled) const {
+    // Columnas del area de contenido reservadas al scrollbar overlay (rail del
+    // borde derecho) cuando esta visible (overflow real, sin soft-wrap). Se
+    // calcula sobre el layout original del frame que se va a renderizar y se
+    // reusa contentLayoutForRail() (fuente unica de la geometria del rail) para
+    // obtener el ancho efectivo: la reserva es exactamente la diferencia entre
+    // el contenido original y el reducido por la reserva.
+    //
+    // `wrapEnabled` viene del Editor (isWrapEnabledFor del buffer ACTUAL): el
+    // renderer no consulta wrapIndex_, que puede seguir apuntando al indice del
+    // buffer anterior (Markdown con wrap -> TXT sin wrap) y devolveria 0 en el
+    // primer frame del nuevo buffer.
+    if (wrapEnabled) {
+        return 0;
+    }
+    // Regla de oro del scrollbar: solo con overflow real (total > visible).
+    if (!scrollbarEnabled()) {
+        return 0;
+    }
+    if (font_.cellW() <= 0) {
+        return 0;
+    }
+    const Layout effective = contentLayoutForRail(baseLayout, /*railVisible=*/true);
+    return std::max(0, baseLayout.content.width - effective.content.width);
+}
+
 bool GuiRenderer::scrollbarEnabled() const {
     // Regla de oro del scrollbar: solo aparece cuando el contenido no
     // alcanza para llenar el viewport (total > visible).

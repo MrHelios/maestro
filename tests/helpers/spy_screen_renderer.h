@@ -34,6 +34,18 @@ struct SpyScreenRenderer : public ScreenRenderer {
     // Último índice de soft-wrap recibido (nullptr = modo identidad).
     const softwrap::Index* lastWrapIndex = nullptr;
 
+    // Columnas reservadas al scrollbar overlay (rail del borde derecho) para
+    // los tests del viewport horizontal del Editor. 0 por defecto: TTY / renderers
+    // neutros / suites de logica no reservan. Los tests que ejercen el scroll
+    // del cursor con scroll horizontal configuran este valor directamente.
+    int contentReserveForTests = 0;
+    int contentReserveCols(const Layout& layout,
+                           bool wrapEnabled) const override {
+        (void)layout;
+        // Mismo contrato que GuiRenderer: con soft-wrap no se reserva.
+        return wrapEnabled ? 0 : contentReserveForTests;
+    }
+
     // Theme
     int toggleCount = 0;
     bool dark = true;

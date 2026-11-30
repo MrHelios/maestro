@@ -177,6 +177,21 @@ public:
         wrapIndex_ = idx;
     }
 
+    // Columnas del area de contenido reservadas al scrollbar overlay (rail
+    // del borde derecho) cuando esta visible (overflow real, sin soft-wrap).
+    // Misma regla que contentLayoutForRail / scrollbarTrackRect: la reserva es
+    // la cantidad de columnas completas que cubren el rail, afinada contra el
+    // ancho logico del contenido y la geometria real del drawable (gap/spacer).
+    // El Editor la descuenta del ancho utilizable para scroll horizontal y
+    // cursor, de modo que el viewport se desplace justo cuando el cursor llega a
+    // la celda reservada (antes: el cursor quedaba invisible bajo el rail sin
+    // que el viewport reaccionara).
+    // `wrapEnabled` lo resuelve el Editor para el buffer actual (fuente única
+    // del modo wrap); el renderer no consulta su wrapIndex_ (puede ser el del
+    // buffer anterior).
+    int contentReserveCols(const Layout& layout,
+                           bool wrapEnabled) const override;
+
     // Solo tests: fuerza a fallar la adquisición de framebuffer número
     // `skips` (0-based) contada desde la próxima llamada a acquireFb.
     // `skips == 0` hace fallar la inmediata; `skips == 1` deja pasar una y

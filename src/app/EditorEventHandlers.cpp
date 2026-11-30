@@ -1529,7 +1529,10 @@ void Editor::centerViewportOnCursor() {
         desiredTop = std::max(0, std::min(desiredTop, maxTop));
         b.viewport.top = desiredTop;
     }
-    int tw = textWidthFor(b.viewport, b.document.lineCount());
+    // Ancho efectivo (gutter + reserva del scrollbar) para el centrado
+    // horizontal del cursor. Layout real de la ventana, fuente unica.
+    const Layout layout = computeLayout(currentRows_, currentCols_);
+    int tw = effectiveTextWidth(b, layout);
     if (tw > 0) {
         int absoluteCol = utf8::columnOf(b.document.lineAt(b.cursor.line), b.cursor.col);
         int desiredLeft = absoluteCol - tw / 2;

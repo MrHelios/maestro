@@ -1,5 +1,10 @@
 #include "test_support.h"
 #include "rendering/tty/TtyRenderer.h"
+#include "helpers/spy_screen_renderer.h"
+#include "rendering/gui/GuiRenderer.h"
+#include "platform/gui/GuiRunLoop.h"
+#include "layout/Layout.h"
+#include "layout/Gutter.h"
 #include <cctype>
 
 // Extrae la ultima posicion de cursor "\x1b[{row};{col}H" del frame.
@@ -352,4 +357,363 @@ TEST(softwrap_autoscroll_shows_context_from_previous_long_line) {
     CHECK_EQ(ed.active().viewport.topOffset, 6);
     CHECK_EQ(ed.active().cursor.line, 2);
     CHECK_EQ(ed.active().cursor.col, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Regresion bug visual: cursor invisible al borde del scroll.
+//
+// Cuando el scrollbar del GUI esta visible (overflow real) el rail reserva
+// columnas del area de contenido. El Editor debe medir el ancho utilizable con
+// esa reserva (contentReserveCols del renderer) al decidir el viewport, para
+// que al llegar el cursor a la celda donde empieza el rail el viewport se
+// desplace y el cursor quede pintable (antes: el cursor quedaba en la celda
+// reservada/invisible y el viewport no reaccionaba).
+//
+// Setup: viewport 20 cols, gutter 7 -> textWidth = 13. Con contentReserveForTests
+// = 2 el ancho efectivo es 11: el cursor (col absoluto) debe disparar el scroll
+// al entrar en la primera celda reservada (col 11), no recien en el borde sin
+// reservar. El cursor queda en la ultima celda pintable (col relativo 10).
+// ---------------------------------------------------------------------------
+TEST(editor_cursor_scrolls_when_reaching_reserved_scroll_col) {
+    Editor ed;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i) lines.push_back(std::string(60, 'x'));
+    ed.active().document.restore(lines);
+    ed.active().filename = "t.txt";  // sin wrap (extension no markdown)
+    // Dimensiones REALES de la ventana (currentRows_/Cols_): el layout del
+    // frame sale de aca, no de escribir viewport.width a mano.
+    ed.resize(5 + kChromeRows, 20);
+    ed.active().viewport.top = 0;
+    ed.active().viewport.left = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+
+    SpyScreenRenderer& spy = injectSpy(ed);
+    spy.contentReserveForTests = 2;
+    NullSink null;
+    ed.setSink(null);
+
+    // 0 -> 10: dentro del area utilizable (textWidth efectivo = 20 - 7 - 2 = 11).
+    for (int i = 0; i < 10; ++i) press(ed, InputEventType::MoveRight);
+    ed.renderFrame();
+    CHECK_EQ(ed.active().viewport.left, 0);
+    CHECK_EQ(ed.active().cursor.col, 10);
+
+    // 11: primera celda del rail -> el viewport debe desplazarse para traer
+    // el cursor alineado al borde izquierdo del area pintable.
+    press(ed, InputEventType::MoveRight);
+    ed.renderFrame();
+    CHECK_EQ(ed.active().cursor.col, 11);
+    CHECK_EQ(ed.active().viewport.left, 1);
+    // El cursor queda en la ULTIMA celda utilizable: ancho efectivo = 11
+    // (20 - gutter 7 - reserva 2), asi que la columna relativa maxima es 10.
+    // Comparacion observable (cursor - left), sin depender del helper interno.
+    CHECK_EQ(ed.active().cursor.col - ed.active().viewport.left, 10);
+
+    // Sigue desplazando: cada paso adicional recorre una celda mas.
+    press(ed, InputEventType::MoveRight);
+    ed.renderFrame();
+    CHECK_EQ(ed.active().viewport.left, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Regresion bug visual (sin scroll activo): con contentReserveForTests = 0 el
+// viewport NO se desplaza al llegar al fin del texto (no hay rail -> nada se
+// reserva). Guard de no-regresion del caso "no siempre hay scroll activo".
+// ---------------------------------------------------------------------------
+TEST(editor_cursor_no_scroll_without_reserve) {
+    Editor ed;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i) lines.push_back(std::string(60, 'x'));
+    ed.active().document.restore(lines);
+    ed.active().filename = "t.txt";  // sin wrap (extension no markdown)
+    ed.resize(5 + kChromeRows, 20);
+    ed.active().viewport.top = 0;
+    ed.active().viewport.left = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+
+    SpyScreenRenderer& spy = injectSpy(ed);
+    CHECK_EQ(spy.contentReserveForTests, 0);
+    NullSink null;
+    ed.setSink(null);
+
+    for (int i = 0; i < 12; ++i) press(ed, InputEventType::MoveRight);
+    ed.renderFrame();
+    // Con reserve = 0 (sin rail) el ancho utilizable es el textWidth completo
+    // (20 - gutter 7 = 13): el cursor en col 12 sigue dentro del area pintable
+    // y el viewport no se desplaza.
+    CHECK_EQ(ed.active().cursor.col, 12);
+    CHECK_EQ(ed.active().viewport.left, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Integracion real Editor + GuiRenderer: el bug original era visual (el cursor
+// desaparecia bajo el rail del scrollbar). Se verifica de punta a punta:
+//   1. documento con overflow vertical real -> el scrollbar aparece;
+//   2. el cursor avanza hasta el borde derecho;
+//   3. el viewport se desplaza;
+//   4. el frame resultante coloca el cursor dentro del area pintable, antes
+//      del rail (no en la celda reservada).
+// ---------------------------------------------------------------------------
+TEST(editor_gui_scrollbar_keeps_cursor_visible_at_right_edge) {
+    Editor ed;
+    auto owned = std::make_unique<GuiRenderer>();
+    GuiRenderer* gui = owned.get();
+    ed.setRenderer(std::move(owned));
+    NullSink sink;
+    ed.setSink(sink);
+
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i) lines.push_back(std::string(60, 'x'));
+    ed.active().document.restore(lines);
+    ed.active().filename = "t.txt";  // sin wrap
+    ed.resize(5 + kChromeRows, 20);
+    ed.active().viewport.top = 0;
+    ed.active().viewport.left = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+
+    const int visible = ed.active().viewport.height;
+    const int total = ed.active().document.lineCount();
+    CHECK_EQ(visible, 5);
+    CHECK(total > visible);
+
+    // Mismo mecanismo que la aplicacion (GuiRunLoop::idleStep):
+    // syncScrollbarInfo() toma Editor::scrollInfoForCurrentState() y alimenta
+    // al renderer. No se fuerza scrollInfo_ a mano.
+    GuiRunLoop loop(ed);
+    loop.setGuiRenderer(gui);
+    loop.syncScrollbarInfo();
+    CHECK_EQ(gui->scrollInfo().top, ed.active().viewport.top);
+    CHECK_EQ(gui->scrollInfo().visible, visible);
+    CHECK_EQ(gui->scrollInfo().total, total);
+    CHECK(gui->scrollbarEnabled());
+
+    const Layout layout = computeLayout(ed.currentRows_, ed.currentCols_);
+    const int reserve =
+        gui->contentReserveCols(layout, /*wrapEnabled=*/false);
+    CHECK(reserve > 0);
+    // Misma referencia que el Editor/renderer: gutter sobre el ancho de
+    // contenido EFECTIVO (layout - reserva), no sobre el layout completo.
+    const int effectiveContentW = layout.content.width - reserve;
+    const int gutterW = gutterWidth(total, effectiveContentW);
+    const int textWidth = effectiveContentW - gutterW;
+    CHECK(textWidth > 0);
+
+    // Avanzar hasta la PRIMERA columna reservada al rail: el viewport debe
+    // desplazarse para mantener el cursor en la ultima celda pintable.
+    for (int i = 0; i < textWidth; ++i)
+        press(ed, InputEventType::MoveRight);
+    loop.syncScrollbarInfo();  // secuencia real: sync -> render
+    ed.renderFrame();
+
+    CHECK_EQ(ed.active().cursor.col, textWidth);
+    CHECK(ed.active().viewport.left > 0);
+
+    const FrameCursor fc = gui->lastCursor();
+    const Layout painted = gui->lastLayout();
+    CHECK(fc.visible);
+    CHECK(fc.cell.valid());
+    CHECK(fc.cell.col >= painted.content.col);
+    // Estrictamente antes del rail: la ultima columna pintable es
+    // painted.content.col + painted.content.width - 1.
+    CHECK(fc.cell.col < painted.content.col + painted.content.width);
+}
+
+// ---------------------------------------------------------------------------
+// Transicion Markdown (soft-wrap) -> TXT (sin wrap). El modo wrap lo resuelve
+// el Editor sobre el buffer ACTUAL y se pasa a contentReserveCols: aunque el
+// renderer conserve el indice de wrap del buffer anterior, el primer frame del
+// TXT ya descuenta la reserva del rail y desplaza el viewport.
+// ---------------------------------------------------------------------------
+TEST(editor_gui_scrollbar_markdown_to_txt_transition_keeps_reserve) {
+    Editor ed;
+    auto owned = std::make_unique<GuiRenderer>();
+    GuiRenderer* gui = owned.get();
+    ed.setRenderer(std::move(owned));
+    NullSink sink;
+    ed.setSink(sink);
+
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i) lines.push_back(std::string(120, 'x'));
+    ed.active().document.restore(lines);
+    ed.active().filename = "notes.md";  // wrap activo
+    ed.resize(5 + kChromeRows, 20);
+    ed.active().viewport.top = 0;
+    ed.active().viewport.left = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 100;
+
+    // Mismo mecanismo de sincronizacion que el loop real.
+    GuiRunLoop loop(ed);
+    loop.setGuiRenderer(gui);
+    loop.syncScrollbarInfo();
+
+    // Frame en Markdown: wrap, sin scroll horizontal.
+    ed.renderFrame();
+    CHECK_EQ(ed.active().viewport.left, 0);
+
+    // Cambio a TXT (sin wrap) reutilizando el mismo buffer. El renderer aun
+    // tiene el indice de wrap anterior; la reserva debe calcularse igual.
+    ed.active().filename = "t.txt";
+    loop.syncScrollbarInfo();
+    CHECK(gui->scrollbarEnabled());
+    ed.renderFrame();
+
+    CHECK(ed.active().viewport.left > 0);
+    const FrameCursor fc = gui->lastCursor();
+    const Layout painted = gui->lastLayout();
+    CHECK(fc.visible);
+    CHECK(fc.cell.valid());
+    CHECK(fc.cell.col < painted.content.col + painted.content.width);
+}
+
+// ---------------------------------------------------------------------------
+// Autoscroll horizontal por arrastre de mouse con el rail del scrollbar real.
+// El limite del drag debe ser la ultima columna PINTABLE (gutter + textWidth
+// efectivo - 1), no el borde sin reservar:
+//   - con rail: scrollea al llegar a esa columna y no antes;
+//   - linea corta: el guard anti-deriva evita scrollear sin contenido oculto;
+//   - sin rail (sin overflow): el limite vuelve a ser el borde completo.
+// Se usa Editor + GuiRenderer reales y el mismo syncScrollbarInfo() del loop.
+// ---------------------------------------------------------------------------
+TEST(editor_gui_mouse_drag_horizontal_autoscroll_respects_scrollbar_reserve) {
+    // --- Con rail (overflow vertical real) ---
+    {
+        Editor ed;
+        auto owned = std::make_unique<GuiRenderer>();
+        GuiRenderer* gui = owned.get();
+        ed.setRenderer(std::move(owned));
+        NullSink sink;
+        ed.setSink(sink);
+
+        std::vector<std::string> lines;
+        for (int i = 0; i < 100; ++i) lines.push_back(std::string(60, 'x'));
+        ed.active().document.restore(lines);
+        ed.active().filename = "t.txt";
+        ed.resize(5 + kChromeRows, 20);
+        ed.active().viewport.top = 0;
+        ed.active().viewport.left = 0;
+        ed.active().cursor.line = 0;
+        ed.active().cursor.col = 0;
+
+        GuiRunLoop loop(ed);
+        loop.setGuiRenderer(gui);
+        loop.syncScrollbarInfo();
+        CHECK(gui->scrollbarEnabled());
+
+        const Layout layout = computeLayout(ed.currentRows_, ed.currentCols_);
+        const int reserve =
+            gui->contentReserveCols(layout, /*wrapEnabled=*/false);
+        CHECK(reserve > 0);
+        // Misma geometria efectiva que el Editor/renderer.
+        const int contentW = layout.content.width - reserve;
+        const int gutterW = gutterWidth(100, contentW);
+        const int textW = contentW - gutterW;
+        CHECK(textW > 0);
+
+        const int row = layout.content.row;
+        const int lastCol = layout.content.col + gutterW + textW - 1;
+
+        // Una celda antes del borde pintable: NO desplaza.
+        auto before = ed.resolveMouseDragPosition(CellPos{lastCol - 1, row});
+        CHECK(before.has_value());
+        CHECK_EQ(ed.active().viewport.left, 0);
+
+        // En la ultima columna pintable: desplaza una celda.
+        auto edge = ed.resolveMouseDragPosition(CellPos{lastCol, row});
+        CHECK(edge.has_value());
+        CHECK_EQ(ed.active().viewport.left, 1);
+    }
+
+    // --- Con rail pero linea corta: guard anti-deriva ---
+    {
+        Editor ed;
+        auto owned = std::make_unique<GuiRenderer>();
+        GuiRenderer* gui = owned.get();
+        ed.setRenderer(std::move(owned));
+        NullSink sink;
+        ed.setSink(sink);
+
+        std::vector<std::string> lines;
+        for (int i = 0; i < 100; ++i) lines.push_back(std::string(60, 'x'));
+        lines[0] = "abc";  // linea bajo el borde del drag
+        ed.active().document.restore(lines);
+        ed.active().filename = "t.txt";
+        ed.resize(5 + kChromeRows, 20);
+        ed.active().viewport.top = 0;
+        ed.active().viewport.left = 0;
+        ed.active().cursor.line = 0;
+        ed.active().cursor.col = 0;
+
+        GuiRunLoop loop(ed);
+        loop.setGuiRenderer(gui);
+        loop.syncScrollbarInfo();
+        CHECK(gui->scrollbarEnabled());
+
+        const Layout layout = computeLayout(ed.currentRows_, ed.currentCols_);
+        const int reserve =
+            gui->contentReserveCols(layout, /*wrapEnabled=*/false);
+        CHECK(reserve > 0);
+        const int contentW = layout.content.width - reserve;
+        const int gutterW = gutterWidth(100, contentW);
+        const int textW = contentW - gutterW;
+        CHECK(textW > 0);
+
+        const int row = layout.content.row;
+        const int lastCol = layout.content.col + gutterW + textW - 1;
+
+        // La linea no tiene contenido oculto: no debe derivar hacia la derecha
+        // aunque el puntero este en el borde.
+        for (int i = 0; i < 3; ++i) {
+            auto p = ed.resolveMouseDragPosition(CellPos{lastCol, row});
+            CHECK(p.has_value());
+        }
+        CHECK_EQ(ed.active().viewport.left, 0);
+    }
+
+    // --- Sin rail (sin overflow): el limite es el borde completo ---
+    {
+        Editor ed;
+        auto owned = std::make_unique<GuiRenderer>();
+        GuiRenderer* gui = owned.get();
+        ed.setRenderer(std::move(owned));
+        NullSink sink;
+        ed.setSink(sink);
+
+        std::vector<std::string> lines(3, std::string(60, 'x'));
+        ed.active().document.restore(lines);
+        ed.active().filename = "t.txt";
+        ed.resize(5 + kChromeRows, 20);
+        ed.active().viewport.top = 0;
+        ed.active().viewport.left = 0;
+        ed.active().cursor.line = 0;
+        ed.active().cursor.col = 0;
+
+        GuiRunLoop loop(ed);
+        loop.setGuiRenderer(gui);
+        loop.syncScrollbarInfo();
+        CHECK(!gui->scrollbarEnabled());
+
+        const Layout layout = computeLayout(ed.currentRows_, ed.currentCols_);
+        const int reserve =
+            gui->contentReserveCols(layout, /*wrapEnabled=*/false);
+        CHECK_EQ(reserve, 0);
+        const int contentW = layout.content.width;
+        const int gutterW = gutterWidth(3, contentW);
+        const int textW = contentW - gutterW;
+        CHECK(textW > 0);
+
+        const int row = layout.content.row;
+        const int lastCol = layout.content.col + gutterW + textW - 1;
+
+        auto before = ed.resolveMouseDragPosition(CellPos{lastCol - 1, row});
+        CHECK(before.has_value());
+        CHECK_EQ(ed.active().viewport.left, 0);
+
+        auto edge = ed.resolveMouseDragPosition(CellPos{lastCol, row});
+        CHECK(edge.has_value());
+        CHECK_EQ(ed.active().viewport.left, 1);
+    }
 }

@@ -54,12 +54,26 @@ inline int shiftColumn(int col, int delta) {
     return delta > 0 ? col + delta : std::max(0, col + delta);
 }
 
+// Ancho de texto a partir de un ancho de CONTENIDO explicito (columnas del
+// area de contenido del layout, ya descontada la reserva del rail si la hay).
+// Es la MISMA derivacion que usa FrameBuilder para pintar:
+//   gutterW = gutterWidth(totalLines, contentWidth)
+//   textWidth = max(0, contentWidth - gutterW)
+// Centralizarla evita mezclar el ancho de contenido del layout con
+// viewport.width en el calculo del scroll horizontal.
+inline int textWidthForContentWidth(int contentWidth, int totalLines) {
+    const int gutterW = gutterWidth(totalLines, contentWidth);
+    const int w = contentWidth - gutterW;
+    return w < 0 ? 0 : w;
+}
+
 // textWidthFor sigue local a proposito: es una derivacion usada por el
 // Editor, no politica compartida. El gutter viene de layout/Gutter.h.
+// Usa viewport.width como ancho de contenido para los caminos que operan
+// sobre la ventana de desplazamiento (wrap, navegacion); el scroll horizontal
+// que depende del rail usa textWidthForContentWidth con el layout efectivo.
 inline int textWidthFor(const Viewport& vp, int totalLines) {
-    int gutterW = gutterWidth(totalLines, vp.width);
-    int w = vp.width - gutterW;
-    return w < 0 ? 0 : w;
+    return textWidthForContentWidth(vp.width, totalLines);
 }
 
 // Helpers de soft-wrap para el Editor.

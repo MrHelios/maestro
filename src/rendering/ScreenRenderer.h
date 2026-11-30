@@ -69,6 +69,30 @@ public:
     // Se usa por FrameBuilder para renderizado con wrap.
     virtual void setWrapIndex(const softwrap::Index* idx) = 0;
 
+    // Columnas del área de contenido reservadas al scrollbar overlay (rail
+    // del borde derecho) cuando está VISIBLE, calculadas sobre el layout del
+    // frame que se va a renderizar. El Editor las descuenta del ancho de texto
+    // al calcular el viewport horizontal que sigue al cursor
+    // (scrollToCursor, centrado en el cursor, autoscroll por drag): si no, el
+    // cursor puede quedar pintado en la celda que el rail cubre y "desaparece"
+    // sin que el viewport se desplace.
+    //   - Sin rail (backend sin overlay o sin overflow real) -> 0.
+    //   - Con soft-wrap el índice ya se arma con el ancho completo (el wrap no
+    //     usa scroll horizontal) -> 0.
+    // `wrapEnabled` es la ÚNICA fuente de verdad del modo wrap del buffer
+    // actual, resuelta por el Editor (isWrapEnabledFor) antes de pedir la
+    // reserva. El backend NO consulta su propio estado de wrap: ese estado
+    // puede ser el del buffer anterior (p. ej. Markdown con wrap -> TXT sin
+    // wrap) y produciría una reserva incorrecta en el primer frame.
+    // Implementaciones: GuiRenderer calcula el valor real (regla de oro del
+    // scrollbar + contenido del layout); TtyRenderer/NullScreenRenderer -> 0.
+    virtual int contentReserveCols(const Layout& layout,
+                                   bool wrapEnabled) const {
+        (void)layout;
+        (void)wrapEnabled;
+        return 0;
+    }
+
     // Presentación: frame/listas ya resueltos, entregados vía Sink.
     virtual void renderScreenDiff(const Document& doc,
                                   const Cursor& cursor,

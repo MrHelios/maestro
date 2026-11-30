@@ -15,6 +15,7 @@
 #include "rendering/gui/GuiChrome.h"
 #include "layout/Gutter.h"
 #include "layout/Layout.h"
+#include "layout/SoftWrap.h"
 
 #ifdef HAVE_SDL2
 #include <SDL2/SDL.h>
@@ -1063,3 +1064,74 @@ TEST(GuiScrollbar_ZeroVisibleRowsNoOverflow) {
     gui.renderFileList(items, 0, 0, "/tmp", msg, 80, 0, sink);
     CHECK(!gui.scrollbarEnabled());
 }
+
+// ---------------------------------------------------------------------------
+// Test 22: GuiScrollbar_ContentReserveCols
+// Regresion del bug visual "cursor invisible al borde del scroll": el rail del
+// scrollbar reserva columnas del area de contenido y el Editor debe medir el
+// ancho utilizable con esa reserva (contentReserveCols) para que el viewport
+// se desplace al llegar el cursor a la celda reservada.
+//
+//   - Sin overflow real (total <= visible) -> no hay rail -> reserve = 0.
+//   - Con overflow real (total > visible) -> reserve > 0 (columnas que el rail
+//     cubre, medidas contra la geometria real del drawable).
+//   - Con soft-wrap -> no hay scroll horizontal -> reserve = 0.
+// ---------------------------------------------------------------------------
+TEST(GuiScrollbar_ContentReserveCols) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 30; ++i) lines.push_back("line " + std::to_string(i));
+    doc.restore(lines);
+    Viewport vp = makeVp(10, 80);
+    Cursor cur;
+
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+
+    const Layout layout = computeLayout(vp.height + kChromeRows, vp.width);
+
+    // Sin overflow: el scrollbar esta deshabilitado y no reserva nada.
+    gui.setScrollInfo({0, vp.height, vp.height});
+    CHECK(!gui.scrollbarEnabled());
+    CHECK_EQ(gui.contentReserveCols(layout, /*wrapEnabled=*/false), 0);
+
+    // Overflow real (30 lineas en viewport de 10): el rail se reserva.
+    gui.setScrollInfo({0, vp.height, 30});
+    CHECK(gui.scrollbarEnabled());
+    CHECK(gui.scrollbarMaxTop() > 0);
+    const int reserve = gui.contentReserveCols(layout, /*wrapEnabled=*/false);
+    CHECK(reserve > 0);
+
+    // Soft-wrap: el indice ya usa el ancho completo, no se reserva.
+    softwrap::Index idx;
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    gui.setWrapIndex(&idx);
+    CHECK_EQ(gui.contentReserveCols(layout, /*wrapEnabled=*/true), 0);
+
+    // Fuente unica del modo wrap: aunque el renderer conserve el indice de
+    // wrap (buffer anterior), con wrapEnabled=false (Editor: buffer actual sin
+    // wrap) la reserva se calcula igual. Antes se consultaba wrapIndex_ y en la
+    // transicion Markdown -> TXT el primer frame devolvia reserva 0.
+    CHECK(gui.contentReserveCols(layout, /*wrapEnabled=*/false) > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Test 23: GuiScrollbar_ContentReserveCols_ZeroVisibleRowsNoOverflow
+// Con viewport de 0 filas no hay overflow: no se reserva (el rail no aparece).
+// ---------------------------------------------------------------------------
+TEST(GuiScrollbar_ContentReserveCols_ZeroVisibleRowsNoOverflow) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    doc.restore({"line 1", "line 2"});
+
+    gui.setScrollInfo({0, 0, 12});
+    CHECK(!gui.scrollbarEnabled());
+    CHECK_EQ(gui.contentReserveCols(computeLayout(0 + kChromeRows, 80),
+                                    /*wrapEnabled=*/false),
+             0);
+}
+
+

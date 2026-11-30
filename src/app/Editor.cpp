@@ -1006,6 +1006,12 @@ void Editor::renderFrame() {
         }
 
         bool wrap = isWrapEnabledFor(b);
+        // Layout completo desde las dimensiones logicas del Editor (fuente
+        // unica): computeLayout(currentRows_, currentCols_). Se calcula una
+        // sola vez por frame y se reusa tanto para el ancho efectivo del
+        // scroll horizontal (reserva del rail) como para el render: el
+        // backend mide sobre el MISMO layout que pinta.
+        const Layout layout = computeLayout(currentRows_, currentCols_);
         if (wrap) {
             // En wrap `viewport.top` es una LÍNEA LÓGICA. Forzar left=0 y
             // acotar top al rango de líneas del documento.
@@ -1181,10 +1187,15 @@ void Editor::renderFrame() {
                         }
                     }
                 } else {
+                    // Ancho efectivo: descuenta las columnas reservadas al
+                    // scrollbar overlay (rail visible), para que el viewport
+                    // se desplace justo cuando el cursor llega a la celda donde
+                    // empieza el rail (antes: el cursor quedaba invisible bajo el
+                    // overlay sin scroll).
                     b.viewport.scrollToCursor(
                         b.cursor,
                         b.document,
-                        textWidthFor(b.viewport, b.document.lineCount())
+                        effectiveTextWidth(b, layout)
                     );
                 }
             }
@@ -1208,11 +1219,9 @@ void Editor::renderFrame() {
             renderer_->setWrapIndex(nullptr);
         }
 
-        // Layout completo desde las dimensiones logicas del Editor (fuente
-        // unica): computeLayout(currentRows_, currentCols_). Antes el renderer
-        // reconstruia desde viewport.height + kChromeRows (perdia informacion
-        // cuando el contenido colapsa: filas totales <= 3).
-        const Layout layout = computeLayout(currentRows_, currentCols_);
+        // `layout` ya se calculó al inicio del frame (misma fuente unica
+        // computeLayout(currentRows_, currentCols_)): se reusa para que la
+        // reserva del scrollbar y el pintado no puedan divergir.
         renderer_->renderScreenDiff(
             b.document,
             b.cursor,
@@ -1235,7 +1244,11 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
     Buffer& b = active();
     const Layout layout = computeLayout(currentRows_, currentCols_);
     const int h = layout.content.height;
-    const int totalW = layout.content.width;
+    // Ancho de contenido EFECTIVO (layout.content.width menos la reserva del
+    // rail): la misma area que el renderer pinta. Se usa para el gutter, el
+    // clamp de dragEdgePosition y el limite de autoscroll horizontal. Antes se
+    // mezclaba layout.content.width con textW (basado en viewport.width).
+    const int totalW = effectiveContentWidth(b, layout);
     if (h <= 0 || totalW <= 0) return std::nullopt;
 
     const int relRow = cell.row - layout.content.row;
@@ -1252,7 +1265,9 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
         // ventana del índice; al EOF la ventana cubre el documento completo.
         totalVisualRows = idx->rowCount();
     } else {
-        textW = totalW - gutterW;  // wrap no usa scroll horizontal
+        // Mismo ancho de contenido efectivo que el renderer pinta: gutter y
+        // texto se derivan de totalW (una sola referencia geometrica).
+        textW = textWidthForContentWidth(totalW, b.document.lineCount());
     }
     int maxTop = wrap ? idx->maxTop(b.viewport.top, h)
                       : std::max(0, totalVisualRows - h);
@@ -1379,10 +1394,13 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
         if (relCol <= gutterW && b.viewport.left > 0) {
             b.viewport.left--;
             if (b.viewport.left < 0) b.viewport.left = 0;
-        } else if (relCol >= totalW - 1 && textW > 0) {
+        } else if (relCol >= gutterW + textW - 1 && textW > 0) {
             // Guard contra deriva infinita en lineas cortas: solo scroll a la
             // derecha si la linea borde tiene contenido oculto mas alla del
-            // viewport (ancho visual > left + textW).
+            // viewport (ancho visual > left + textW). El umbral usa el ancho
+            // de contenido EFECTIVO (gutter + textW - 1 = ultima celda
+            // utilizable con el rail visible), no el borde sin reservar: el
+            // drag no debe scrollear hasta la celda que el scrollbar reserva.
             int probeLine = b.viewport.top +
                             std::min(std::max(relRow, 0), h - 1);
             if (probeLine < 0) probeLine = 0;
@@ -2031,6 +2049,30 @@ void Editor::refreshBracketAfterJump() {
     lastBracketInstanceId_ = b.document.instanceId();
     lastBracketViewportTop_ = top;
     lastBracketViewportBottom_ = bottom;
+}
+
+int Editor::effectiveContentWidth(const Buffer& b, const Layout& layout) const {
+    // El modo wrap lo resuelve el Editor para el buffer ACTUAL y se pasa al
+    // backend: el renderer no consulta su propio indice (puede ser el del
+    // buffer anterior, p. ej. Markdown con wrap -> TXT sin wrap). Con wrap no
+    // hay scroll horizontal: ni el indice ni el rail reservan columnas.
+    const bool wrapEnabled = isWrapEnabledFor(b);
+    const int reserve =
+        renderer_ ? renderer_->contentReserveCols(layout, wrapEnabled) : 0;
+    // Misma referencia geometrica que el renderer: ancho de CONTENIDO del
+    // layout menos la reserva del rail. No se usa viewport.width (concepto
+    // distinto: ventana de desplazamiento vs. area pintable).
+    const int contentW = layout.content.width - reserve;
+    return contentW > 0 ? contentW : 0;
+}
+
+int Editor::effectiveTextWidth(const Buffer& b, const Layout& layout) const {
+    // Gutter y ancho de texto sobre el MISMO ancho de contenido efectivo que
+    // FrameBuilder usa al pintar (layoutEff.content.width): una sola formula,
+    // sin restar una reserva expresada en columnas del layout a un ancho
+    // calculado desde otra geometria.
+    return textWidthForContentWidth(effectiveContentWidth(b, layout),
+                                    b.document.lineCount());
 }
 
 Editor::ScrollInfo Editor::scrollInfo() {

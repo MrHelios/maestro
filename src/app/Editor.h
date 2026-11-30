@@ -650,6 +650,32 @@ private:
     // listado (bufferSelectorScroll_ para BufferSelector, scroll_ para
     // FileBrowser/SaveAsFileBrowser). Desacoplado del indice seleccionado.
     void moveListScroll(int top);
+
+    // Geometria horizontal efectiva del buffer activo, en columnas del layout
+    // REAL de la ventana (computeLayout(currentRows_, currentCols_)):
+    //   effectiveContentWidth: layout.content.width menos las columnas que el
+    //     backend reserva al scrollbar overlay (rail) cuando esta visible.
+    //   effectiveTextWidth: ese ancho de contenido menos el gutter, derivado
+    //     del MISMO ancho (columnas realmente pintables de texto).
+    // Son el ancho que el Editor usa para decidir cuando el viewport debe
+    // desplazarse para mantener el cursor visible (scrollToCursor, centrado en
+    // el cursor, autoscroll por drag / borde). Sin descontar la reserva, el
+    // cursor podia quedar en la celda cubierta por el rail (invisible al borde
+    // del scroll) sin que el viewport reaccionara.
+    //
+    // `layout` es el layout REAL de la ventana, no una reconstruccion desde el
+    // viewport: el backend mide la reserva sobre exactamente el layout que va a
+    // pintar. El modo wrap se resuelve aca (isWrapEnabledFor del buffer actual)
+    // y se pasa al backend, que no debe consultar su propio estado (posiblemente
+    // del buffer anterior).
+    //
+    // Toda la geometria sale de layout.content.width: el ancho efectivo de
+    // contenido es layout.content.width menos la reserva del rail, y tanto el
+    // gutter como el ancho de texto se derivan de ESE ancho (no de
+    // viewport.width), igual que FrameBuilder al pintar.
+    int effectiveContentWidth(const Buffer& b, const Layout& layout) const;
+    int effectiveTextWidth(const Buffer& b, const Layout& layout) const;
+
     // Salto a extremo durante seleccion total (prefijo 'a' activo): replica
     // la rama de flechas de handleSelectAllEvent (cursor al extremo,
     // seleccion degenerada sin rango, sale del prefijo 'a'). `toEnd` false
