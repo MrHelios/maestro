@@ -1,14 +1,34 @@
-// Tests del TtyTheme: 
-// verifican que el esquema de color es un valor
-// inyectable y que los componentes realmente lo usan.
-// Cambiar el TtyTheme cambia el output
+// Tests del tema de colores:
+// el tema es un único conjunto de estilos que define cómo se ve la interfaz
+// Estos tests comprueban que todas las pantallas usan ese mismo tema:
+// si el tema cambia, el dibujo cambia; no hay colores fijos escondidos en cada componente.
+//
+// Casos del plan:
+//   - tema por defecto igual al anterior        -> mismos colores ANSI
+//   - lenguaje visual nuevo                     -> gutter, marcador, lista activa, prompt, [*] y accents
+//   - editor: fila actual y selección           -> usan currentLine / selection
+//   - lista de buffers: item activo             -> usa listSelected, no selection
+//   - lista de archivos: item activo            -> usa listSelected, no selection
+//   - chrome: un color por segmento             -> base, nombre, estado y mensaje
+//   - tema claro: indicador [*]                 -> se pinta con statusBarModified
+//   - propagación a todas las pantallas         -> editor, buffers y archivos
+//   - fondo de la barra de estado               -> cada reset restaura el fondo
+//
+// Invariantes de todos los casos:
+//   - mismo tema + mismos datos == mismos bytes: el dibujo depende solo del
+//     tema y del contenido, sin colores fijos escondidos en los componentes.
+//   - cambiar un campo del tema cambia únicamente lo que lo usa.
+//   - selection y listSelected son roles distintos
+//   - en el chrome, cada reset reafirma el fondo: la fila queda cubierta de borde a borde, sin franjas sin fondo.
+//   - ninguna fila visible excede el ancho del área y la fila de la barra lo llena exactamente.
 
 #include <string>
+#include <vector>
 
 #include "test_framework.h"
 #include "helpers/test_render_utils.h"
-#include "app/ChromePresentation.h"
 
+#include "app/ChromePresentation.h"
 #include "document/Document.h"
 #include "document/Cursor.h"
 #include "layout/Layout.h"
@@ -30,6 +50,24 @@ constexpr const char* kTestFgWhite   = "\x1b[37m";
 constexpr const char* kTestFgBlack   = "\x1b[30m";
 constexpr const char* kTestReset     = "\x1b[0m";
 
+using testutil::colWidth;
+using testutil::visibleRows;
+
+// Invariante del chrome: 
+// la fila fija llena exactamente el ancho del área y ninguna fila visible lo excede.
+void checkChromeWidth(const std::string& out, int width) {
+    const std::vector<std::string> rows = visibleRows(out);
+    CHECK(!rows.empty());
+    if (rows.empty()) return;
+    CHECK_EQ(colWidth(rows.front()), width);
+    for (const std::string& row : rows) CHECK(colWidth(row) <= width);
+}
+
+// Mismo invariante para un frame completo: ninguna fila visible lo excede.
+void checkRowsWithinWidth(const std::string& out, int width) {
+    for (const std::string& row : visibleRows(out)) CHECK(colWidth(row) <= width);
+}
+
 // Construye un frame minimo que ejercita currentLine y selection.
 std::string editorFrameWithSelection(const TtyTheme& theme, int width = 200) {
     Document doc;
@@ -37,7 +75,7 @@ std::string editorFrameWithSelection(const TtyTheme& theme, int width = 200) {
     Cursor cur;
     TtyRenderer r;
     Selection sel;
-    
+
     doc.restore({"hello world"});
     vp.top = 0;
     vp.height = 2;
@@ -54,14 +92,14 @@ std::string editorFrameWithSelection(const TtyTheme& theme, int width = 200) {
 // Monta el frame del selector de buffers con el primer elemento seleccionado
 std::string bufferFrameWithSelection(const TtyTheme& theme, int width = 200) {
     TtyRenderer tr;
-    
+
     tr.setTheme(theme);
     return tr.buildBufferListScreen({"aa.txt", "bb.txt"}, 0, 0, width, 5);
 }
 
 std::string fileFrameWithSelection(const TtyTheme& theme, int width = 200) {
     TtyRenderer tr;
-    
+
     tr.setTheme(theme);
     return tr.buildFileListScreen(
         std::vector<FileListItem>{{"aa.txt", false}, {"bb.txt", false}}, 0, 0,
@@ -72,7 +110,7 @@ std::string fileFrameWithSelection(const TtyTheme& theme, int width = 200) {
 
 TEST(theme_default_matches_legacy_colors) {
     const TtyTheme t = defaultTheme();
-    
+
     CHECK_EQ(t.background, std::string(kDarkBackground));
     CHECK_EQ(t.currentLine, std::string(kCurrentLineStyle));
     CHECK_EQ(t.selection, std::string(kSelectionStyle));
@@ -87,12 +125,11 @@ TEST(theme_default_matches_legacy_colors) {
     CHECK_EQ(t.reset, std::string(kDarkReset));
 }
 
-
 // El TtyTheme por defecto define los estilos del lenguaje visual
 // gutter, marcador, item activo de listas, prompts, indicador y los accents por estado.
 TEST(theme_defaults_new_visual_language) {
     const TtyTheme t = defaultTheme();
-    
+
     CHECK_EQ(t.lineNumber, std::string(kLineNumberStyle));
     CHECK_EQ(t.gutterCurrent, std::string(kGutterCurrentStyle));
     CHECK_EQ(t.marker, std::string(kMarkerStyle));
@@ -106,7 +143,7 @@ TEST(theme_defaults_new_visual_language) {
     CHECK_EQ(t.accentBuffers, std::string(kAccentBuffers));
     CHECK_EQ(t.accentGuardar, std::string(kAccentGuardar));
     CHECK_EQ(t.accentAbrir, std::string(kAccentAbrir));
-    
+
     // comparamos el background color de la linea seleccionada
     auto bgOf = [](const std::string& s) {
         const size_t p = s.find("\x1b[48;");
@@ -121,42 +158,41 @@ TEST(theme_renderer_uses_theme_for_selection_and_currentline) {
     t.selection = kTestBgRed;
 
     const std::string frame = editorFrameWithSelection(t);
-    
+
     // la linea actual utiliza el color definido
     CHECK(frame.find(t.currentLine) != std::string::npos);
-    
+
     // el texto actual utiliza el estilo de seleccion del tema
     CHECK(frame.find(t.selection + "hello") != std::string::npos);
-    
+
     // los frames son de difente color
     CHECK(frame != editorFrameWithSelection(defaultTheme()));
 }
 
 TEST(theme_lists_use_listselected_not_selection) {
     const std::string base = bufferFrameWithSelection(defaultTheme());
-    
+
     TtyTheme t1 = defaultTheme();
     t1.selection = kTestBgRed;
     CHECK_EQ(bufferFrameWithSelection(t1), base);
-    
+
     TtyTheme t2 = defaultTheme();
     t2.listSelected = kTestBgRed;
     CHECK(bufferFrameWithSelection(t2) != base);
-    
     CHECK(base.find(defaultTheme().listSelected) != std::string::npos);
 }
 
 TEST(theme_file_lists_use_listselected_not_selection) {
     const std::string base = fileFrameWithSelection(defaultTheme());
-    
+
     TtyTheme t1 = defaultTheme();
     t1.selection = kTestBgRed;
     CHECK_EQ(fileFrameWithSelection(t1), base);
-    
+
     TtyTheme t2 = defaultTheme();
     t2.listSelected = kTestBgRed;
     CHECK(fileFrameWithSelection(t2) != base);
-    
+
     CHECK(base.find(defaultTheme().listSelected) != std::string::npos);
 }
 
@@ -173,10 +209,10 @@ TEST(theme_chrome_uses_theme_for_colors) {
 
     Rect area;
     ChromeData d;
-    
-    area.row = 0; 
-    area.col = 0; 
-    area.width = 60; 
+
+    area.row = 0;
+    area.col = 0;
+    area.width = 60;
     area.height = 2;
     d.statusBar.name = "archivo.txt";
     d.statusBar.path = "/ruta";
@@ -189,7 +225,8 @@ TEST(theme_chrome_uses_theme_for_colors) {
     CHECK(out.find(t.statusBarName + "archivo.txt") != std::string::npos);
     CHECK(out.find(t.statusBarAccent) != std::string::npos); // - NAVEGACION
     CHECK(out.find(t.error + "error grave") != std::string::npos);
-    
+    checkChromeWidth(out, area.width);
+
     // Con default theme el output es distinto
     TtyChrome plainBar;
     CHECK(out != plainBar.render(area, d));
@@ -205,9 +242,9 @@ TEST(theme_light_status_modified_marker_is_red) {
     CHECK(t.statusBarModified.find("221;221;0") == std::string::npos);
 
     TtyChrome bar;
-    Rect area; 
+    Rect area;
     ChromeData d;
-    
+
     area.row = 0; area.col = 0; area.width = 60; area.height = 2;
     bar.setTheme(t);
     d.statusBar.name = "x.cc";
@@ -217,9 +254,10 @@ TEST(theme_light_status_modified_marker_is_red) {
     d.statusBar.totalLines = 1;
     const std::string out = bar.render(area, d);
     CHECK(out.find(t.statusBarModified + " [*]") != std::string::npos);
+    checkChromeWidth(out, area.width);
 }
 
-// El backend propaga su TtyTheme a la barra de estado compartida: 
+// El backend propaga su TtyTheme a la barra de estado compartida:
 // cambiar el tema altera la barra de todas las pantallas (editor y listas).
 TEST(theme_renderer_propagates_to_chrome) {
     TtyTheme t = defaultTheme();
@@ -237,32 +275,33 @@ TEST(theme_renderer_propagates_to_chrome) {
                                    makeChromeRequest("", State::Navegacion),
                                    std::nullopt);
     CHECK(ed.find(t.statusBar) != std::string::npos);
+    checkRowsWithinWidth(ed, vp.width);
 
     // BufferSelector: mismo tema en el backend, misma barra.
     TtyRenderer tr;
     tr.setTheme(t);
     std::string buf = tr.buildBufferListScreen({"a.txt"}, 0, 0, 80, 5);
     CHECK(buf.find(t.statusBar) != std::string::npos);
+    checkRowsWithinWidth(buf, 80);
 
     // FileBrowser: idem.
-    std::string file = tr.buildFileListScreen(
-        std::vector<FileListItem>{{"a.txt", false}}, 0, 0, "/ruta",
-        MessageBarData("ayuda"), 80, 5);
+    std::string file = tr.buildFileListScreen(std::vector<FileListItem>{{"a.txt", false}}, 0, 0, "/ruta",
+                                              MessageBarData("ayuda"), 80, 5);
     CHECK(file.find(t.statusBar) != std::string::npos);
+    checkRowsWithinWidth(file, 80);
 
     // Con el default theme la barra usaria otro color:
     // Con el tema custom (barra verde) el frame NO contiene el gris del default theme
     // con un Renderer sin setTheme si.
     TtyRenderer r2;
     CHECK(ed.find(defaultTheme().statusBar) == std::string::npos);
-    std::string edDefault = r2.buildScreen(doc, cur, vp, "/a/b.txt", false,
-                                           makeChromeRequest("", State::Navegacion),
+    std::string edDefault = r2.buildScreen(doc, cur, vp, "/a/b.txt", false,makeChromeRequest("", State::Navegacion),
                                            std::nullopt);
     CHECK(edDefault.find(defaultTheme().statusBar) != std::string::npos);
     CHECK(ed != edDefault);
 }
 
-// Cada reset debe reestablecer el background de la status bar. 
+// Cada reset debe reestablecer el background de la status bar.
 // Esto evita que segmentos con estilos propios dejen zonas de la fila sin el background
 TEST(theme_chrome_background_covers_full_width) {
     TtyTheme t = defaultTheme();
@@ -292,7 +331,9 @@ TEST(theme_chrome_background_covers_full_width) {
     size_t nl = out.find("\r\n");
     std::string row = (nl == std::string::npos) ? out : out.substr(0, nl);
     CHECK(row.find(t.statusBar) != std::string::npos);
-    
+    checkChromeWidth(out, area.width);
+    CHECK_EQ(colWidth(testutil::stripAnsi(row)), area.width);
+
     size_t pos = 0;
     int resets = 0;
     while (true) {
