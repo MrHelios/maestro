@@ -1,12 +1,45 @@
-#include "test_support.h"
-#include "rendering/Sink.h"
-#include "rendering/tty/TtyRenderer.h"
+// Tests de buffers: modelo multi-buffer del Editor
+//
+// Cada buffer encapsula su propio documento, cursor, viewport, seleccion, historial undo/redo y flag modified. 
+// El Editor mantiene una lista con exactamente un buffer activo y un historial MRU compartido
+// el clipboard es global.
+//
+// Casos del plan:
+//   - modelo base: buffer inicial unico y sin nombre; aislamiento por buffer nombre visible y clipboard global
+//   - buffer nuevo (Ctrl+K n): crea y activa de inmediato, conserva el contenido al volver, 
+//     hereda el viewport real y nombres de sesion.
+//   - selector (Ctrl+K t): abre en el anterior, navegacion con clamp, Enter/ESC, teclas ajenas no-op, 
+//     mensaje con un solo buffer y preservacion de seleccion/modo (mismo buffer y viaje de ida y vuelta)
+//   - cerrar (Ctrl+K w / Ctrl+K Ctrl+W): vecino, buffer del medio, ultimo buffer se reinicia, modificado bloqueado 
+//     y cierre forzado que descarta
+//   - guardar como: filebrowser, input del nombre, basename sin separadores,
+//     rechazo de "."/".."/carpetas, cancelacion, ruta relativa al cwd, prefills y cambio de directorio
+//   - renderer de listas: fila seleccionada con fondo completo (padding de espacios), 
+//     unica barra unificada y marcador "*" en nombres modificados
+//   - MRU: activo primero, sin duplicados, selector por id y cierre/reset
+//   - actividad (Ctrl+K b): toggle, ultimo activado, historial tras cierre.
+//   - salida del modal: rebuild total del frame
+//
+// Invariantes:
+//   - buffers_.size() >= 1 y activeBuffer_ siempre dentro de rango
+//   - cada buffer aisla su estado (documento, cursor, seleccion, viewport, undo/redo, modified)
+//   - la MRU tiene la misma cardinalidad que buffers_, sin duplicados y con el buffer activo al frente
+//   - el modo global se reconcilia con la seleccion del buffer activo
+//   - en las filas renderizadas (listas) nunca se escribe fuera del ancho:
+//     el relleno son espacios y cada fila mide a lo sumo `width` columnas.
+
 #include <fstream>
 #include <iterator>
 
+#include "test_support.h"
+
+#include "rendering/Sink.h"
+#include "rendering/tty/TtyRenderer.h"
+
 // ---------------------------------------------------------------------------
-// Modelo de buffers (v0.6.3)
+// Modelo de buffers
 // ---------------------------------------------------------------------------
+
 TEST(buffers_start_with_one_unnamed_buffer) {
     Editor ed;
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
@@ -21,24 +54,34 @@ TEST(buffers_start_with_one_unnamed_buffer) {
 
 TEST(buffers_isolate_documents) {
     Editor ed;
+
     type(ed, "hola");
-    newBuffer(ed);             // B1 activo
+    newBuffer(ed);      // B1 activo
     type(ed, "mundo");
+
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
+
     ed.activateBuffer(1);
     CHECK_EQ(ed.active().document.lineAt(0), "mundo");
+
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
 }
 
 TEST(buffers_isolate_undo_history) {
     Editor ed;
-    type(ed, "hola");          // B0: h,ho,hol,hola -> 4 entradas
+
+    // B0: h,ho,hol,hola -> 4 entradas
+    type(ed, "hola");
     press(ed, InputEventType::Escape);
-    newBuffer(ed);             // B1 activo
-    type(ed, "mundo");         // B1: 5 entradas
+
+    // B1 activo
+    // B1 5 entrada
+    newBuffer(ed);
+    type(ed, "mundo");
     press(ed, InputEventType::Escape);
+
     CHECK_EQ(ed.buffers.buffers_[0].undoStack.size(), size_t(4));
     CHECK_EQ(ed.buffers.buffers_[1].undoStack.size(), size_t(5));
 
@@ -62,8 +105,10 @@ TEST(buffers_isolate_undo_history) {
 
 TEST(buffers_isolate_redo_history) {
     Editor ed;
+
     type(ed, "hola");
     press(ed, InputEventType::Escape);
+
     newBuffer(ed);
     type(ed, "mundo");
     press(ed, InputEventType::Escape);
@@ -73,10 +118,12 @@ TEST(buffers_isolate_redo_history) {
     press(ed, InputEventType::Undo);
     CHECK(!ed.buffers.buffers_[1].redoStack.empty());
 
+    // B0 no tiene redo propio
     ed.activateBuffer(0);
-    CHECK(ed.buffers.buffers_[0].redoStack.empty());  // B0 no tiene redo propio
+    CHECK(ed.buffers.buffers_[0].redoStack.empty());
     press(ed, InputEventType::Redo);
-    CHECK_EQ(ed.active().document.lineAt(0), "hola"); // no-op en B0
+    // no-op en B0
+    CHECK_EQ(ed.active().document.lineAt(0), "hola");
 
     ed.activateBuffer(1);
     press(ed, InputEventType::Redo);
@@ -86,6 +133,7 @@ TEST(buffers_isolate_redo_history) {
 
 TEST(buffers_isolate_cursor_and_preferred_col) {
     Editor ed;
+
     type(ed, "hola mundo");
     press(ed, InputEventType::MoveHome);
     press(ed, InputEventType::MoveRight);
@@ -111,12 +159,14 @@ TEST(buffers_isolate_cursor_and_preferred_col) {
     ed.buffers.buffers_[0].cursor.preferredCol_ = 7;
     ed.activateBuffer(1);
     CHECK_EQ(ed.buffers.buffers_[1].cursor.preferredCol_, pref1);
+
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().cursor.preferredCol_, 7);
 }
 
 TEST(buffers_isolate_selection) {
     Editor ed;
+
     type(ed, "abcdef");
     press(ed, InputEventType::Escape);
     press(ed, InputEventType::MoveHome);
@@ -125,18 +175,21 @@ TEST(buffers_isolate_selection) {
     CHECK(ed.hasSelection());
     CHECK(ed.buffers.buffers_[0].selection.has_value());
 
-    newBuffer(ed);                       // B1 sin seleccion
+    // B1 sin seleccion
+    newBuffer(ed);
     ed.activateBuffer(1);
     CHECK(!ed.hasSelection());
     CHECK(!ed.active().selection.has_value());
 
-    ed.activateBuffer(0);              // B0 recupera su seleccion
+    // B0 recupera su seleccion
+    ed.activateBuffer(0);
     CHECK(ed.hasSelection());
     CHECK(ed.state_ == State::Seleccion);
 }
 
 TEST(buffers_isolate_select_all) {
     Editor ed;
+
     type(ed, "abcdef");
     press(ed, InputEventType::Escape);
     press(ed, InputEventType::MoveHome);
@@ -145,7 +198,7 @@ TEST(buffers_isolate_select_all) {
     CHECK(ed.buffers.buffers_[0].selectAllActive);
     CHECK(ed.hasSelection());
 
-    newBuffer(ed);                       // B1 sin seleccion
+    newBuffer(ed);                          // B1 sin seleccion
     ed.activateBuffer(1);
     CHECK(!ed.buffers.buffers_[1].selectAllActive);
     CHECK(!ed.hasSelection());
@@ -158,12 +211,17 @@ TEST(buffers_isolate_select_all) {
 
 TEST(buffers_isolate_modified) {
     Editor ed;
-    type(ed, "a");                     // B0 modificado
+
+    // B0 modificado
+    type(ed, "a");
     CHECK(ed.buffers.buffers_[0].modified);
+
     newBuffer(ed);
     CHECK(!ed.buffers.buffers_[1].modified);
+
     ed.activateBuffer(0);
     CHECK(ed.active().modified);
+
     ed.activateBuffer(1);
     CHECK(!ed.active().modified);
 }
@@ -171,11 +229,14 @@ TEST(buffers_isolate_modified) {
 TEST(buffers_isolate_viewport) {
     Editor ed;
     ed.buffers.buffers_[0].viewport.top = 500;
+
     newBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_[1].viewport.top, 0);
+
     ed.buffers.buffers_[1].viewport.top = 20;
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().viewport.top, 500);
+
     ed.activateBuffer(1);
     CHECK_EQ(ed.active().viewport.top, 20);
 }
@@ -183,31 +244,39 @@ TEST(buffers_isolate_viewport) {
 TEST(buffers_isolate_filename) {
     TempFile f;
     f.write("contenido");
+
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(f.path));        // B0 -> filename f.path
-    newBuffer(ed);                     // B1 sin nombre
+    CHECK(ed.loadIntoActiveBuffer(f.path));   // B0 -> filename f.path
+
+    newBuffer(ed);                            // B1 sin nombre
     CHECK(ed.active().filename.empty());
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
+
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().filename, f.path);
+
     ed.activateBuffer(1);
     CHECK(ed.active().filename.empty());
 }
 
-TEST(buffer_display_name_uses_filename_when_present) {
+TEST(buffers_display_name_uses_filename_when_present) {
     TempFile f;
     f.write("x");
+
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     const std::string base = f.path.substr(f.path.find_last_of('/') + 1);
     CHECK_EQ(ed.active().displayName(), base);
     CHECK(ed.active().unnamedName == "SinNombre");
 }
 
-TEST(clipboard_global_across_buffers) {
+TEST(buffers_clipboard_global_across_buffers) {
     Editor ed;
+
     type(ed, "abc");
     press(ed, InputEventType::Escape);
+
     press(ed, InputEventType::MoveHome);
     pressEvent(ed, insert('s'));
     press(ed, InputEventType::MoveRight);   // [a]
@@ -221,11 +290,13 @@ TEST(clipboard_global_across_buffers) {
 }
 
 // ---------------------------------------------------------------------------
-// Ctrl+K n : buffer nuevo
+// buffer nuevo
 // ---------------------------------------------------------------------------
-TEST(ctrl_k_n_creates_and_activates_immediately) {
+
+TEST(buffers_ctrl_k_n_creates_and_activates_immediately) {
     Editor ed;
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
+
     newBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
@@ -233,14 +304,16 @@ TEST(ctrl_k_n_creates_and_activates_immediately) {
     CHECK(ed.active().document.lineAt(0).empty());
     CHECK(!ed.active().modified);
     CHECK(ed.state_ == State::Navegacion);
+
     // editable de inmediato, sin otra accion
     type(ed, "zzz");
     CHECK_EQ(ed.active().document.lineAt(0), "zzz");
 }
 
-// A -> Ctrl+K n -> editar -> cambiar -> volver. El nuevo buffer B (creado,
-// activado, vacio y con nombre SinNombre) conserva el contenido al volver.
-TEST(ctrl_k_n_edit_switch_back_preserves_content) {
+// A -> Ctrl+K n -> editar -> cambiar -> volver.
+// El nuevo buffer B (creado, activado, vacio y con nombre SinNombre)
+// conserva el contenido al volver.
+TEST(buffers_ctrl_k_n_edit_switch_back_preserves_content) {
     Editor ed;
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));   // A = SinNombre
 
@@ -267,49 +340,51 @@ TEST(ctrl_k_n_edit_switch_back_preserves_content) {
 }
 
 // Un buffer creado a mitad de sesion debe tomar las dimensiones reales
-// (vía resize(), dueño: composition root/loop) y no quedarse con el
-// Viewport por defecto 24x80.
-TEST(ctrl_k_n_new_buffer_viewport_matches_terminal) {
+// y no quedarse con el Viewport por defecto 24x80.
+TEST(buffers_ctrl_k_n_new_buffer_viewport_matches_terminal) {
     Editor ed;
     ed.resize(30, 100);
     const int vpHeight = 28;  // 30 - 2 (status bar)
-    const int vpWidth = 100;
+    const int vpWidth  = 100;
 
     newBuffer(ed);
     CHECK_EQ(ed.active().viewport.height, vpHeight);
     CHECK_EQ(ed.active().viewport.width, vpWidth);
 }
 
-// El mismo bug aplica al reinicio del ultimo buffer (Ctrl+K w): al
-// resetear debe conservar las dimensiones del último resize().
-TEST(ctrl_k_w_last_buffer_reset_keeps_terminal_viewport) {
+// El mismo bug aplica al reinicio del ultimo buffer:
+// al resetear debe conservar las dimensiones del último resize().
+TEST(buffers_ctrl_k_w_last_buffer_reset_keeps_terminal_viewport) {
     Editor ed;
     ed.resize(30, 100);
     const int vpHeight = 28;
     const int vpWidth = 100;
 
-    closeBuffer(ed);                         // unico buffer: se reinicia
+    // unico buffer: se reinicia
+    closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
     CHECK_EQ(ed.active().viewport.height, vpHeight);
     CHECK_EQ(ed.active().viewport.width, vpWidth);
 }
 
-TEST(ctrl_k_n_names_are_session_global) {
+TEST(buffers_ctrl_k_n_names_are_session_global) {
     Editor ed;
     CHECK_EQ(ed.active().unnamedName, "SinNombre");
+
     newBuffer(ed);
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
+
     newBuffer(ed);
     CHECK_EQ(ed.active().unnamedName, "SinNombre2");
 
     // Cerrar el primero (SinNombre) via selector + w.
-    // MRU = [SinNombre2, SinNombre1, SinNombre]: el cursor arranca en
-    // SinNombre1 (pos 1) y baja una vez hasta SinNombre (pos 2).
+    // MRU = [SinNombre2, SinNombre1, SinNombre]:
+    // el cursor arranca en SinNombre1 (pos 1) y baja una vez hasta SinNombre (pos 2).
     openSelector(ed);
     press(ed, InputEventType::MoveDown);
     press(ed, InputEventType::InsertNewline);   // activar SinNombre
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
-    closeBuffer(ed);                       // cerrar SinNombre (sin modificar)
+    closeBuffer(ed);                            // cerrar SinNombre (sin modificar)
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
     press(ed, InputEventType::Escape);          // salir del selector
 
@@ -319,12 +394,15 @@ TEST(ctrl_k_n_names_are_session_global) {
 }
 
 // ---------------------------------------------------------------------------
-// Ctrl+K t : selector de buffers
+// Selector de buffers
 // ---------------------------------------------------------------------------
-TEST(ctrl_k_t_opens_selector_on_previous) {
+
+TEST(buffers_ctrl_k_t_opens_selector_on_previous) {
     Editor ed;
+
     newBuffer(ed);
-    newBuffer(ed);                         // activo = 2; MRU = [2, 1, 0]
+    // activo = 2; MRU = [2, 1, 0]
+    newBuffer(ed);
     openSelector(ed);
     CHECK(ed.state_ == State::BufferSelector);
     CHECK_EQ(ed.bufferSelectorIndex_, 1);  // anterior, no el activo
@@ -332,44 +410,62 @@ TEST(ctrl_k_t_opens_selector_on_previous) {
 
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.bufferSelectorIndex_, 2);
-    press(ed, InputEventType::MoveDown);        // clamp abajo
+
+    // clamp abajo
+    press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.bufferSelectorIndex_, 2);
+
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.bufferSelectorIndex_, 1);
+
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.bufferSelectorIndex_, 0);
-    press(ed, InputEventType::MoveUp);          // clamp arriba
+
+    // clamp arriba
+    press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.bufferSelectorIndex_, 0);
 }
 
-TEST(ctrl_k_t_enter_switches_buffer) {
+TEST(buffers_ctrl_k_t_enter_switches_buffer) {
     Editor ed;
-    type(ed, "hola");                      // B0
+
+    // B0
+    type(ed, "hola");
+
+    // B1 activo, cursor en B0
     newBuffer(ed);
-    type(ed, "mundo");                     // B1 activo; cursor en B0
+    type(ed, "mundo");
+
+    // Enter: B0 (anterior)
     openSelector(ed);
-    press(ed, InputEventType::InsertNewline);   // Enter: B0 (anterior)
+    press(ed, InputEventType::InsertNewline);
     CHECK(ed.state_ == State::Navegacion);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
 }
 
-TEST(ctrl_k_t_escape_returns_to_previous_buffer_and_mode) {
+TEST(buffers_ctrl_k_t_escape_returns_to_previous_buffer_and_mode) {
     Editor ed;
+
     type(ed, "hola");
     press(ed, InputEventType::Escape);
+
+    // B1 activo en Interaccion
     newBuffer(ed);
-    type(ed, "mundo");                     // B1 activo en Interaccion
+    type(ed, "mundo");
+
     openSelector(ed);
     CHECK(ed.state_ == State::BufferSelector);
+
     press(ed, InputEventType::Escape);
     CHECK(ed.state_ == State::Interaccion); // vuelve al modo previo
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "mundo");
 }
 
-TEST(ctrl_k_t_other_keys_are_noop) {
+TEST(buffers_ctrl_k_t_other_keys_are_noop) {
     Editor ed;
+
     newBuffer(ed);
     newBuffer(ed);
     openSelector(ed);
@@ -389,44 +485,40 @@ TEST(ctrl_k_t_other_keys_are_noop) {
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
 }
 
-TEST(ctrl_k_t_already_in_selector_is_noop) {
+TEST(buffers_ctrl_k_t_already_in_selector_is_noop) {
     Editor ed;
+
     newBuffer(ed);
     openSelector(ed);
     CHECK(ed.state_ == State::BufferSelector);
+
     press(ed, InputEventType::Prefix);          // Ctrl+K dentro del selector
-    CHECK(ed.state_ == State::BufferSelector); // no hay segunda capa
+    CHECK(ed.state_ == State::BufferSelector);  // no hay segunda capa
+
     press(ed, InputEventType::Escape);
     CHECK(ed.state_ == State::Navegacion);
 }
 
-TEST(ctrl_k_t_single_buffer_message) {
+TEST(buffers_ctrl_k_t_single_buffer_message) {
     Editor ed;
+
     openSelector(ed);
     CHECK(ed.state_ == State::Navegacion);
     CHECK_EQ(ed.statusMessage_, "Solo hay un buffer.");
 }
 
-// ---------------------------------------------------------------------------
-// Ctrl+K t : vuelta al mismo buffer. define el contrato del modo/selection.
-// El modo global se reconcilia con el BUFFER activado (activateBuffer),
-// no con priorState_:
-//   * fuente Navegacion -> Enter igual buffer -> Navegacion, sin seleccion.
-//   * fuente Interaccion -> Enter igual buffer -> Navegacion (sin rango).
-//   * fuente Seleccion -> Enter igual buffer -> Seleccion, seleccion intacta.
-// (Enter="cambiar a": reconcilia; ESC="cancelar": restaura priorState_.)
-// ---------------------------------------------------------------------------
-
-// Seleccion -> Ctrl+K t -> Enter sobre el MISMO buffer: la seleccion se
-// conserva exactamente y el editor vuelve a Seleccion (rango intacto).
-TEST(ctrl_k_t_return_same_buffer_preserves_selection) {
+// Seleccion -> Ctrl+K t -> Enter sobre el MISMO buffer:
+// la seleccion se conserva exactamente y el editor vuelve a Seleccion.
+TEST(buffers_ctrl_k_t_return_same_buffer_preserves_selection) {
     Editor ed;
-    type(ed, "abcdef");                  // B0 con contenido
+
+    type(ed, "abcdef");                       // B0 con contenido
     press(ed, InputEventType::Escape);
-    newBuffer(ed);                       // B1 vacio activo
-    ed.activateBuffer(0);                // seleccion sobre B0
+
+    newBuffer(ed);                            // B1 vacio activo
+    ed.activateBuffer(0);                     // seleccion sobre B0
     press(ed, InputEventType::MoveHome);
-    pressEvent(ed, insert('s'));         // modo seleccion
+    pressEvent(ed, insert('s'));              // modo seleccion
     press(ed, InputEventType::MoveRight);     // rango [0,0)-(0,1) sobre "abcdef"
     CHECK(ed.hasSelection());
 
@@ -434,30 +526,33 @@ TEST(ctrl_k_t_return_same_buffer_preserves_selection) {
     const auto pos = ed.active().selection->position;
     CHECK(ed.state_ == State::Seleccion);
 
-    openSelector(ed);                    // Ctrl+K t
+    openSelector(ed);                          // Ctrl+K t
     CHECK(ed.state_ == State::BufferSelector);
-    CHECK_EQ(ed.bufferSelectorIndex_, 1);  // cursor en el anterior (B1)
-    press(ed, InputEventType::MoveUp);          // -> posicion 0: B0 activo
-    press(ed, InputEventType::InsertNewline);   // Enter: mismo buffer
+    CHECK_EQ(ed.bufferSelectorIndex_, 1);      // cursor en el anterior (B1)
+    press(ed, InputEventType::MoveUp);         // -> posicion 0: B0 activo
+    press(ed, InputEventType::InsertNewline);  // Enter: mismo buffer
 
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
-    CHECK_EQ(ed.active().document.lineAt(0), "abcdef");          // contenido intacto
-    CHECK(ed.state_ == State::Seleccion);                       // vuelve a Seleccion
+    CHECK_EQ(ed.active().document.lineAt(0), "abcdef");  // contenido intacto
+    CHECK(ed.state_ == State::Seleccion);                // vuelve a Seleccion
     CHECK(ed.hasSelection());
-    CHECK(ed.active().selection->anchor == anchor);             // seleccion intacta
+    CHECK(ed.active().selection->anchor == anchor);      // seleccion intacta
     CHECK(ed.active().selection->position == pos);
 }
 
-// Seleccion -> Ctrl+K t -> ir a otro buffer y volver: la seleccion del
-// buffer original sigue intacta (Enter reconcilia con la seleccion de B).
-TEST(ctrl_k_t_switch_away_and_back_preserves_selection) {
+// Seleccion -> Ctrl+K t -> ir a otro buffer y volver:
+// la seleccion del buffer original sigue intacta
+// (Enter reconcilia con la seleccion de B).
+TEST(buffers_ctrl_k_t_switch_away_and_back_preserves_selection) {
     Editor ed;
-    type(ed, "abcdef");                  // B0
+
+    type(ed, "abcdef");                        // B0
     press(ed, InputEventType::Escape);
-    newBuffer(ed);                       // B1 vacio activo
-    ed.activateBuffer(0);                // sobre B0 fijamos la seleccion
+
+    newBuffer(ed);                             // B1 vacio activo
+    ed.activateBuffer(0);                      // sobre B0 fijamos la seleccion
     press(ed, InputEventType::MoveHome);
-    pressEvent(ed, insert('s'));         // seleccion en B0
+    pressEvent(ed, insert('s'));               // seleccion en B0
     press(ed, InputEventType::MoveRight);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK(ed.hasSelection());
@@ -465,25 +560,27 @@ TEST(ctrl_k_t_switch_away_and_back_preserves_selection) {
     const auto anchor = ed.active().selection->anchor;
     const auto pos = ed.active().selection->position;
 
-    openSelector(ed);                    // Ctrl+K t (activo = B0)
+    // Ctrl+K t (activo = B0)
+    openSelector(ed);
     // El cursor arranca en B1 (posicion 1), que es el buffer buscado.
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
-    CHECK(ed.state_ == State::Navegacion);   // B1 sin seleccion
+    CHECK(ed.state_ == State::Navegacion);      // B1 sin seleccion
 
-    openSelector(ed);                    // Ctrl+K t (activo = B1)
+    // Ctrl+K t (activo = B1)
+    openSelector(ed);
     // El cursor arranca en B0 (posicion 1), que es el buffer buscado.
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
-    CHECK(ed.state_ == State::Seleccion);    // B0 conserva su seleccion
+    CHECK(ed.state_ == State::Seleccion);       // B0 conserva su seleccion
     CHECK(ed.hasSelection());
     CHECK(ed.active().selection->anchor == anchor);
     CHECK(ed.active().selection->position == pos);
 }
 
-// Fuente en cada modo -> Ctrl+K t -> Enter sobre el MISMO buffer: contrato
-// de modo reconcilado con el buffer activado (tabla de interaccion).
-TEST(ctrl_k_t_mode_table_per_source_mode) {
+// Fuente en cada modo -> Ctrl+K t -> Enter sobre el MISMO buffer:
+// contrato de modo reconcilado con el buffer activado (tabla de interaccion).
+TEST(buffers_ctrl_k_t_mode_table_per_source_mode) {
     // Navegacion (sin rango) -> Enter -> Navegacion.
     {
         Editor ed;
@@ -495,6 +592,7 @@ TEST(ctrl_k_t_mode_table_per_source_mode) {
         CHECK(ed.state_ == State::Navegacion);
         CHECK_EQ(ed.buffers.activeBuffer_, 1);
     }
+
     // Interaccion (sin rango) -> Enter -> Navegacion.
     {
         Editor ed;
@@ -506,6 +604,7 @@ TEST(ctrl_k_t_mode_table_per_source_mode) {
         CHECK(ed.state_ == State::Navegacion); // reconcile, no priorState_
         CHECK_EQ(ed.active().document.lineAt(0), "hola");  // contenido intacto
     }
+
     // Seleccion (con rango) -> Enter -> Seleccion, rango intacto.
     {
         Editor ed;
@@ -521,15 +620,15 @@ TEST(ctrl_k_t_mode_table_per_source_mode) {
     }
 }
 
-// Seleccion -> Ctrl+K t -> ESC cancela el selector SIN tocar la seleccion
-// y restaurando el modo previo (Seleccion), a diferencia del Enter que lo
-// reconcilia con el buffer.
-TEST(ctrl_k_t_escape_from_selection_keeps_selection) {
+// Seleccion -> Ctrl+K t -> ESC
+// cancela el selector SIN tocar la seleccion y restaurando el modo previo (Seleccion),
+// a diferencia del Enter que lo reconcilia con el buffer.
+TEST(buffers_ctrl_k_t_escape_from_selection_keeps_selection) {
     Editor ed;
-    type(ed, "abcdef");                  // B0
+    type(ed, "abcdef");                         // B0
     press(ed, InputEventType::Escape);
-    newBuffer(ed);                       // B1 vacio activo
-    ed.activateBuffer(0);                // seleccion sobre B0
+    newBuffer(ed);                              // B1 vacio activo
+    ed.activateBuffer(0);                       // seleccion sobre B0
     press(ed, InputEventType::MoveHome);
     pressEvent(ed, insert('s'));
     press(ed, InputEventType::MoveRight);
@@ -539,41 +638,48 @@ TEST(ctrl_k_t_escape_from_selection_keeps_selection) {
     CHECK(ed.state_ == State::BufferSelector);
     press(ed, InputEventType::Escape);          // cancelar
 
-    CHECK(ed.state_ == State::Seleccion);  // restaura priorState_
+    CHECK(ed.state_ == State::Seleccion);       // restaura priorState_
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
-    CHECK(ed.hasSelection());              // seleccion intacta
+    CHECK(ed.hasSelection());                   // seleccion intacta
     CHECK_EQ(ed.active().document.lineAt(0), "abcdef");
 }
 
-// ---------------------------------------------------------------------------
-// Seleccion -> Ctrl+K t -> B -> volver A. A CONSERVA la seleccion:
+// Seleccion -> Ctrl+K t -> B -> volver A.
+// A CONSERVA la seleccion:
 // el span seleccionado sigue siendo exactamente el mismo texto ("world").
-// ---------------------------------------------------------------------------
-TEST(ctrl_k_t_buffer_switch_returns_preserves_named_selection) {
+TEST(buffers_ctrl_k_t_buffer_switch_returns_preserves_named_selection) {
     Editor ed;
-    type(ed, "hello world");             // A = B0
+
+    // A = B0
+    type(ed, "hello world");
     press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);      // col 0
-    for (int i = 0; i < 6; ++i) press(ed, InputEventType::MoveRight); // col 6
-    pressEvent(ed, insert('s'));         // seleccion: anchor (0,6)
-    for (int i = 0; i < 5; ++i) press(ed, InputEventType::MoveRight); // -> (0,11)
+    press(ed, InputEventType::MoveHome); // col 0
+
+    // col 6
+    for (int i = 0; i < 6; ++i) press(ed, InputEventType::MoveRight);
+    // seleccion: anchor (0,6)
+    pressEvent(ed, insert('s'));
+    // -> (0,11)
+    for (int i = 0; i < 5; ++i) press(ed, InputEventType::MoveRight);
     CHECK(ed.state_ == State::Seleccion);
 
-    auto span = [&] {                     // texto seleccionado (una linea)
+    // texto seleccionado (una linea)
+    auto span = [&] {
         auto s = ed.selection();
         CHECK(s.has_value());
-        return ed.active().document.lineAt(s->start.line)
-                   .substr(s->start.col, s->end.col - s->start.col);
+        return ed.active().document.lineAt(s->start.line).substr(s->start.col, s->end.col - s->start.col);
     };
     CHECK_EQ(span(), "world");
 
-    newBuffer(ed);                       // Ctrl+K n -> B1 vacio activo
+    // Ctrl+K n -> B1 vacio activo
+    newBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK(ed.state_ == State::Navegacion);
     CHECK(!ed.hasSelection());
     CHECK_EQ(ed.active().document.lineAt(0), "");
 
-    openSelector(ed);                    // Ctrl+K t: cursor en A (B0, pos 1)
+    // Ctrl+K t: cursor en A (B0, pos 1)
+    openSelector(ed);
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK(ed.state_ == State::Seleccion);      // vuelve a seleccion...
@@ -584,35 +690,41 @@ TEST(ctrl_k_t_buffer_switch_returns_preserves_named_selection) {
 // ---------------------------------------------------------------------------
 // Ctrl+K w : cerrar buffer
 // ---------------------------------------------------------------------------
-TEST(ctrl_k_w_closes_active_and_activates_neighbor) {
+
+TEST(buffers_ctrl_k_w_closes_active_and_activates_neighbor) {
     Editor ed;
+
     newBuffer(ed);                         // B1 activo
     newBuffer(ed);                         // B2 activo
     closeBuffer(ed);                       // cierra B2 (SinNombre2, el ultimo)
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
     CHECK_EQ(ed.buffers.buffers_[0].unnamedName, "SinNombre");
     CHECK_EQ(ed.buffers.buffers_[1].unnamedName, "SinNombre1");
-    // No abre el selector: activa el vecino que hereda la ranura (clamp
-    // al final, aqui indice 1).
+
+    // No abre el selector: activa el vecino que hereda la ranura
+    // (clamp al final, aqui indice 1).
     CHECK(ed.state_ == State::Navegacion);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
 }
 
-TEST(ctrl_k_w_close_middle_buffer_preserves_others) {
+TEST(buffers_ctrl_k_w_close_middle_buffer_preserves_others) {
     Editor ed;
+
     type(ed, "AAA");
     press(ed, InputEventType::Escape);
+
     newBuffer(ed);
     type(ed, "BBB");
     press(ed, InputEventType::Escape);
+
     newBuffer(ed);
     type(ed, "CCC");
     press(ed, InputEventType::Escape);
 
     // activar el buffer del medio (B1)
     ed.activateBuffer(1);
-    ed.buffers.buffers_[1].modified = false;                       // limpio para cerrar
+    ed.buffers.buffers_[1].modified = false; // limpio para cerrar
     ed.buffers.buffers_[1].originalSnapshot_ = ed.buffers.buffers_[1].document.snapshot();
     closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
@@ -621,11 +733,12 @@ TEST(ctrl_k_w_close_middle_buffer_preserves_others) {
     CHECK(ed.state_ == State::Navegacion);
 }
 
-TEST(ctrl_k_w_last_buffer_resets_not_removes) {
+TEST(buffers_ctrl_k_w_last_buffer_resets_not_removes) {
     Editor ed;
+
     type(ed, "contenido");
     press(ed, InputEventType::Escape);
-    ed.active().modified = false;                          // limpio para cerrar
+    ed.active().modified = false; // limpio para cerrar
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
@@ -635,49 +748,52 @@ TEST(ctrl_k_w_last_buffer_resets_not_removes) {
     CHECK(ed.active().filename.empty());
     CHECK(!ed.active().modified);
     CHECK(ed.state_ == State::Navegacion);
+
     // El nombre nuevo es generico y distinto del anterior.
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
 }
 
-TEST(ctrl_k_w_modified_buffer_blocked) {
+TEST(buffers_ctrl_k_w_modified_buffer_blocked) {
     Editor ed;
-    type(ed, "x");                         // modificado
+
+    type(ed, "x"); // modificado
     CHECK(ed.active().modified);
     closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1)); // no se cerro
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().document.lineAt(0), "x");
     CHECK(ed.state_ == State::Interaccion);  // vuelve al modo previo
-    CHECK_EQ(ed.statusMessage_,
-             "Buffer modificado: guarda con Ctrl+K s o restaura.");
+    CHECK_EQ(ed.statusMessage_,"Buffer modificado: guarda con Ctrl+K s o restaura.");
 }
 
-TEST(ctrl_k_w_modified_blocked_until_save) {
+TEST(buffers_ctrl_k_w_modified_blocked_until_save) {
     TempFile f;
     Editor ed;
+
     ed.loadIntoActiveBuffer(f.path);
     type(ed, "x");
     press(ed, InputEventType::Escape);
-    closeBuffer(ed);                       // bloqueado
+    closeBuffer(ed); // bloqueado
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
     CHECK(ed.active().modified);
 
     save(ed);
     CHECK(!ed.active().modified);
 
-    closeBuffer(ed);                       // ahora si (ultimo buffer -> reset)
+    closeBuffer(ed); // ahora si (ultimo buffer -> reset)
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK(ed.state_ == State::Navegacion);
 }
 
-// Ctrl+K Ctrl+W sobre un archivo SIN cambios: cierra el buffer activo
-// igual que Ctrl+K w y deja la sesion en condiciones de salir.
-TEST(ctrl_k_ctrl_w_clean_file_closes_and_can_quit) {
+// Ctrl+K Ctrl+W sobre un archivo SIN cambios
+// cierra el buffer activo igual que Ctrl+K w y deja la sesion en condiciones de salir
+TEST(buffers_ctrl_k_ctrl_w_clean_file_closes_and_can_quit) {
+    Editor ed;
     TempFile f;
     f.write("original");
-    Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(f.path));  // B0 limpio con nombre
+
+    CHECK(ed.loadIntoActiveBuffer(f.path));   // B0 limpio con nombre
     newBuffer(ed);                            // B1 activo, para que B0 se elimine
     ed.activateBuffer(0);
     CHECK(!ed.active().modified);
@@ -693,34 +809,35 @@ TEST(ctrl_k_ctrl_w_clean_file_closes_and_can_quit) {
     CHECK(!ed.isRunning());
 }
 
-// Ctrl+K Ctrl+W con cambios sin guardar: descarta los cambios, cierra el
-// buffer y permite salir sin bloquear por el flag modified. El archivo en
-// disco conserva su contenido original.
-TEST(ctrl_k_ctrl_w_modified_file_discards_and_can_quit) {
+// Ctrl+K Ctrl+W con cambios sin guardar:
+// descarta los cambios, cierra el buffer y permite salir sin bloquear por el flag modified.
+// El archivo en disco conserva su contenido original.
+TEST(buffers_ctrl_k_ctrl_w_modified_file_discards_and_can_quit) {
+    Editor ed;
     TempFile f;
     f.write("original");
-    Editor ed;
+
     CHECK(ed.loadIntoActiveBuffer(f.path));
     newBuffer(ed);
-    ed.activateBuffer(0);                     // B0 con nombre, activo
-    type(ed, "cambio");                       // lo deja modificado
+    ed.activateBuffer(0);                      // B0 con nombre, activo
+    type(ed, "cambio");                        // lo deja modificado
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
 
     forceCloseBuffer(ed);
-    CHECK_EQ(ed.buffers.count(), 1);          // se cerro pese a estar modificado
-    CHECK_EQ(fileContent(f.path), "original");// los cambios NO se guardaron
+    CHECK_EQ(ed.buffers.count(), 1);           // se cerro pese a estar modificado
+    CHECK_EQ(fileContent(f.path), "original"); // los cambios NO se guardaron
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.isRunning());
 
-    safeQuit(ed);                             // ya no hay modificados: sale
+    safeQuit(ed);                              // ya no hay modificados: sale
     CHECK(!ed.isRunning());
 }
 
-// Con un solo buffer, Ctrl+K Ctrl+W conserva el comportamiento de
-// Ctrl+K w: el buffer no desaparece, se reinicia vacio y sin nombre.
-TEST(ctrl_k_ctrl_w_single_buffer_same_as_ctrl_k_w) {
-    // Ctrl+K Ctrl+W sobre el unico buffer, incluso modificado.
+// Con un solo buffer,
+// Ctrl+K Ctrl+W conserva el comportamiento de Ctrl+K w:
+// el buffer no desaparece, se reinicia vacio y sin nombre.
+TEST(buffers_ctrl_k_ctrl_w_single_buffer_same_as_ctrl_k_w) {
     Editor forzado;
     type(forzado, "cambios");
     press(forzado, InputEventType::Escape);
@@ -743,8 +860,9 @@ TEST(ctrl_k_ctrl_w_single_buffer_same_as_ctrl_k_w) {
     }
 }
 
-TEST(ctrl_k_w_modified_multi_buffer_blocked) {
+TEST(buffers_ctrl_k_w_modified_multi_buffer_blocked) {
     Editor ed;
+
     type(ed, "x");                         // B0 modificado
     newBuffer(ed);                         // B1 activo, sin modificar
     closeBuffer(ed);                       // cierra B1 -> B0 hereda la ranura
@@ -760,12 +878,14 @@ TEST(ctrl_k_w_modified_multi_buffer_blocked) {
     CHECK(ed.state_ == State::Navegacion);
 }
 
-TEST(save_unnamed_buffer_opens_save_as_filebrowser) {
+TEST(buffers_save_unnamed_buffer_opens_save_as_filebrowser) {
     Editor ed;
+
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
+
     // saveAsFileName_ se prefill con "" para buffer sin nombre
     CHECK_EQ(ed.saveAsFileName_, "");
     CHECK(ed.active().modified);
@@ -773,8 +893,9 @@ TEST(save_unnamed_buffer_opens_save_as_filebrowser) {
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
 }
 
-TEST(save_as_filebrowser_collects_typed_filename) {
+TEST(buffers_save_as_filebrowser_collects_typed_filename) {
     Editor ed;
+
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -786,19 +907,21 @@ TEST(save_as_filebrowser_collects_typed_filename) {
     CHECK(ed.active().modified);
 }
 
-TEST(save_as_filebrowser_backspace_removes_characters) {
+TEST(buffers_save_as_filebrowser_backspace_removes_characters) {
     Editor ed;
+
     openSaveAs(ed);
     clearPrompt(ed);
     typePrompt(ed, "abc");
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.saveAsFileName_, "ab");
+
     press(ed, InputEventType::Backspace);
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.saveAsFileName_, "");
 }
 
-TEST(save_as_filebrowser_backspace_on_empty_is_noop) {
+TEST(buffers_save_as_filebrowser_backspace_on_empty_is_noop) {
     Editor ed;
     openSaveAs(ed);
     clearPrompt(ed);
@@ -806,41 +929,45 @@ TEST(save_as_filebrowser_backspace_on_empty_is_noop) {
     CHECK_EQ(ed.saveAsFileName_, "");
 }
 
-TEST(save_as_filebrowser_ignores_other_keys) {
+TEST(buffers_save_as_filebrowser_ignores_other_keys) {
     Editor ed;
+
     openSaveAs(ed);
     clearPrompt(ed);
     typePrompt(ed, "abc");
     press(ed, InputEventType::MoveRight);  // no-op en SaveAsFileBrowser
     CHECK_EQ(ed.saveAsFileName_, "abc");
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
+
     // Prefix (Ctrl+K) cancela el modal
     press(ed, InputEventType::Prefix);
     CHECK(static_cast<int>(ed.state_) != static_cast<int>(State::SaveAsFileBrowser));
 }
 
-// Contrato basename: '/' y '\' se filtran del input (el directorio solo
-// cambia navegando carpetas con Enter, nunca editando el nombre).
-TEST(save_as_filebrowser_rejects_slashes_in_filename) {
+// Contrato basename:
+// '/' y '\' se filtran del input
+// (el directorio solo cambia navegando carpetas con Enter, nunca editando el nombre).
+TEST(buffers_save_as_filebrowser_rejects_slashes_in_filename) {
     Editor ed;
+
     openSaveAs(ed);
     clearPrompt(ed);
     typePrompt(ed, "a/b\\c");
     CHECK_EQ(ed.saveAsFileName_, "abc");
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
-    // Hay pista visible de por que no entro el caracter.
     CHECK(ed.statusMessage_.text.find("carpeta") != std::string::npos);
 }
 
-// Contrato basename: "." y ".." no se confirman (escaparian del directorio
-// seleccionado). El modal se queda, no se escribe nada y el input se
-// conserva para corregir.
-TEST(save_as_filebrowser_dot_names_rejected_on_commit) {
+// Contrato basename:
+// "." y ".." no se confirman
+// (escaparian del directorio seleccionado).
+// El modal se queda, no se escribe nada y el input se conserva para corregir.
+TEST(buffers_save_as_filebrowser_dot_names_rejected_on_commit) {
+    Editor ed;
     TempDir t;
     CwdGuard g;
     g.enter(t.path);
 
-    Editor ed;
     type(ed, "x");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -866,14 +993,15 @@ TEST(save_as_filebrowser_dot_names_rejected_on_commit) {
     CHECK_EQ(ed.fileBrowser.path_, pathBefore);
 }
 
-TEST(save_as_ctrl_s_saves_file) {
-    // Directorio aislado: el browser arranca en cwd y el nombre se resuelve
-    // contra el (sin rutas fijas en /tmp que colisionen entre corridas).
+// Directorio aislado:
+// el browser arranca en cwd y el nombre se resuelve contra el
+// (sin rutas fijas en /tmp que colisionen entre corridas).
+TEST(buffers_save_as_ctrl_s_saves_file) {
+    Editor ed;
     TempDir t;
     CwdGuard g;
     g.enter(t.path);
 
-    Editor ed;
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -881,11 +1009,11 @@ TEST(save_as_ctrl_s_saves_file) {
     typePrompt(ed, "nuevo.txt");
     saveAsConfirm(ed);  // Ctrl+S
     CHECK(!ed.active().modified);
+
     const std::string expected = t.path + "/nuevo.txt";
     CHECK_EQ(ed.active().filename, expected);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::Navegacion));
     CHECK(ed.statusMessage_.text.find("Guardado") != std::string::npos);
-
     CHECK_EQ(fileContent(expected), "hola");
 
     type(ed, "!");
@@ -895,19 +1023,18 @@ TEST(save_as_ctrl_s_saves_file) {
     CHECK_EQ(ed.statusMessage_, "Guardado.");
 }
 
-// Ctrl+K n -> escribir -> Ctrl+K Save As -> guardar. Al confirmar:
-// filename actualizado, SinNombre deja de mostrarse, modified == false.
+// Ctrl+K n -> escribir -> Ctrl+K Save As -> guardar.
+// Al confirmar: filename actualizado, SinNombre deja de mostrarse, modified == false.
 // Luego Ctrl+K Ctrl+S guarda de nuevo en el mismo path (sin prompt).
-TEST(save_as_on_new_buffer_updates_name_and_display) {
+TEST(buffers_save_as_on_new_buffer_updates_name_and_display) {
+    Editor ed;
     TempFile f;
-    // El browser arranca en cwd para buffers sin nombre: entrar al
-    // directorio padre del destino (RAII restaura cwd aunque falle un CHECK).
     CwdGuard g;
     g.enter(std::filesystem::path(f.path).parent_path().string());
 
-    Editor ed;
     newBuffer(ed);
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
+
     type(ed, "hello");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().filename.empty());
@@ -917,10 +1044,10 @@ TEST(save_as_on_new_buffer_updates_name_and_display) {
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
     clearPrompt(ed);
     typePrompt(ed, std::filesystem::path(f.path).filename().string());
-    saveAsConfirm(ed);  // Ctrl+S
-
+    saveAsConfirm(ed);
     CHECK(!ed.active().filename.empty());
     CHECK_EQ(ed.active().filename, f.path);
+
     const std::string base = f.path.substr(f.path.find_last_of('/') + 1);
     CHECK_EQ(ed.active().displayName(), base);
     CHECK(!ed.active().modified);
@@ -933,30 +1060,31 @@ TEST(save_as_on_new_buffer_updates_name_and_display) {
     CHECK(!ed.active().modified);
 
     std::ifstream in(f.path);
-    std::string content((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK_EQ(content, "hello!");
 }
 
-// Ctrl+K n -> escribir -> Ctrl+K Save As -> Esc: se cancela sin perder nada.
-// El buffer sigue sin nombre (SinNombre), el contenido esta intacto y el
-// estado sigue marcado como modificado.
-TEST(save_as_cancel_keeps_new_buffer_untouched) {
+// Ctrl+K n -> escribir -> Ctrl+K Save As -> Esc:
+// se cancela sin perder nada.
+// El buffer sigue sin nombre (SinNombre),
+// el contenido esta intacto y el estado sigue marcado como modificado.
+TEST(buffers_save_as_cancel_keeps_new_buffer_untouched) {
     TempFile f;
     Editor ed;
+
     newBuffer(ed);
     type(ed, "hello");
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.active().document.lineAt(0), "hello");
     CHECK(ed.active().modified);
-    const size_t undoSize = ed.active().undoStack.size();
 
+    const size_t undoSize = ed.active().undoStack.size();
     openSaveAs(ed);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
+
     clearPrompt(ed);
     typePrompt(ed, std::filesystem::path(f.path).filename().string());
     press(ed, InputEventType::Escape);
-
     CHECK_EQ(ed.active().filename, std::string());
     CHECK_EQ(ed.active().unnamedName, "SinNombre1");
     CHECK_EQ(ed.active().displayName(), "SinNombre1");
@@ -966,9 +1094,10 @@ TEST(save_as_cancel_keeps_new_buffer_untouched) {
     CHECK(!std::ifstream(f.path).good());
 }
 
-TEST(save_as_cancel_with_escape) {
+TEST(buffers_save_as_cancel_with_escape) {
     TempFile f;
     Editor ed;
+
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -984,18 +1113,21 @@ TEST(save_as_cancel_with_escape) {
     CHECK(!in.is_open());
 }
 
-TEST(save_as_cancel_returns_to_prior_mode) {
-    // Abierto desde Interaccion, ESC devuelve a Interaccion.
+// Abierto desde Interaccion, ESC devuelve a Interaccion.
+TEST(buffers_save_as_cancel_returns_to_prior_mode) {
     Editor ed;
+
     type(ed, "hola");                       // Interaccion
     openSaveAs(ed);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
+
     press(ed, InputEventType::Escape);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::Interaccion));
 }
 
-TEST(save_as_empty_filename_stays_in_filebrowser) {
+TEST(buffers_save_as_empty_filename_stays_in_filebrowser) {
     Editor ed;
+
     openSaveAs(ed);
     clearPrompt(ed);
     saveAsConfirm(ed);  // Ctrl+S con nombre vacío
@@ -1004,16 +1136,16 @@ TEST(save_as_empty_filename_stays_in_filebrowser) {
     CHECK(ed.statusMessage_.text.find("vacio") != std::string::npos);
 }
 
-TEST(save_as_directory_rejected) {
-    // Una carpeta existente no puede convertirse en destino de archivo:
-    // el nombre se trata como basename y el commit rechaza lo que resuelve
-    // a un directorio (rama isDirectory de commitSaveAsFileBrowser).
+// Una carpeta existente no puede convertirse en destino de archivo:
+// el nombre se trata como basename y el commit rechaza lo que resuelve
+// a un directorio (rama isDirectory de commitSaveAsFileBrowser).
+TEST(buffers_save_as_directory_rejected) {
+    Editor ed;
     TempDir t;
     CwdGuard g;
     g.enter(t.path);
     std::filesystem::create_directories(t.path + "/sub");
 
-    Editor ed;
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -1029,12 +1161,12 @@ TEST(save_as_directory_rejected) {
     CHECK(std::filesystem::is_directory(t.path + "/sub"));  // sigue siendo dir
 }
 
-TEST(save_as_resolves_relative_path_against_cwd) {
+TEST(buffers_save_as_resolves_relative_path_against_cwd) {
+    Editor ed;
     TempDir t;
     CwdGuard g;
     g.enter(t.path);
 
-    Editor ed;
     type(ed, "rel");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
@@ -1046,25 +1178,25 @@ TEST(save_as_resolves_relative_path_against_cwd) {
     CHECK_EQ(fileContent(t.path + "/notas.txt"), "rel");
 }
 
-TEST(save_as_unnamed_prefills_empty_filename) {
+// saveAsFileName_ está vacío para buffer sin nombre
+TEST(buffers_save_as_unnamed_prefills_empty_filename) {
     Editor ed;
     openSaveAs(ed);
-    // saveAsFileName_ está vacío para buffer sin nombre
     CHECK_EQ(ed.saveAsFileName_, "");
 }
 
-TEST(save_as_unnamed_editable_filename) {
+TEST(buffers_save_as_unnamed_editable_filename) {
+    Editor ed;
     TempFile f;
     // El browser arranca en cwd: entrar al directorio del destino.
     CwdGuard g;
     g.enter(std::filesystem::path(f.path).parent_path().string());
-
-    Editor ed;
     type(ed, "hi");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
     // saveAsFileName_ está vacío inicialmente
     CHECK_EQ(ed.saveAsFileName_, "");
+
     clearPrompt(ed);
     typePrompt(ed, std::filesystem::path(f.path).filename().string());
     saveAsConfirm(ed);  // Ctrl+S
@@ -1072,47 +1204,56 @@ TEST(save_as_unnamed_editable_filename) {
     CHECK(!ed.active().modified);
 }
 
-TEST(save_as_copy_prefills_current_filename) {
+TEST(buffers_save_as_copy_prefills_current_filename) {
     TempFile f;
     f.write("x");
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     openSaveAs(ed);
     // saveAsFileName_ se prefill con el nombre del archivo actual
     CHECK_EQ(ed.saveAsFileName_, std::filesystem::path(f.path).filename().string());
 }
 
-// Núcleo del UX SaveAs, verificado a la vez: buffer con nombre en
-// <dir>/foo/bar.txt -> el browser arranca en <dir>/foo (directorio del
-// archivo, no cwd) Y el input se prellena con "bar.txt".
-TEST(save_as_starts_in_file_directory_with_prefilled_name) {
+// Núcleo del UX SaveAs, verificado a la vez:
+// buffer con nombre en <dir>/foo/bar.txt -> el browser arranca en <dir>/foo
+// (directorio del archivo, no cwd) Y el input se prellena con "bar.txt".
+TEST(buffers_save_as_starts_in_file_directory_with_prefilled_name) {
     TempDir t;
     std::filesystem::create_directories(t.path + "/foo");
     const std::string orig = t.path + "/foo/bar.txt";
-    { std::ofstream f(orig, std::ios::binary); f << "x"; }
+    {
+        std::ofstream f(orig, std::ios::binary);
+        f << "x";
+    }
 
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(orig));
+
     openSaveAs(ed);
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::SaveAsFileBrowser));
     CHECK_EQ(ed.fileBrowser.path_, t.path + "/foo");
     CHECK_EQ(ed.saveAsFileName_, "bar.txt");
 }
 
-TEST(save_as_copy_allows_editing_filename) {
-    // Fuente dentro del dir aislado: el browser arranca en el dir del
-    // archivo abierto, asi el nombre editado cae tambien ahi.
+// Fuente dentro del dir aislado:
+// el browser arranca en el dir del archivo abierto, asi el nombre editado cae tambien ahi.
+TEST(buffers_save_as_copy_allows_editing_filename) {
+    Editor ed;
     TempDir t;
     const std::string orig = t.path + "/orig.txt";
-    { std::ofstream f(orig, std::ios::binary); f << "x"; }
+    {
+        std::ofstream f(orig, std::ios::binary);
+        f << "x";
+    }
     CwdGuard g;
     g.enter(t.path);
-
-    Editor ed;
     CHECK(ed.loadIntoActiveBuffer(orig));
+
     openSaveAs(ed);
     // saveAsFileName_ tiene el nombre del archivo original
     CHECK_EQ(ed.saveAsFileName_, "orig.txt");
+
     clearPrompt(ed);
     typePrompt(ed, "copia.txt");
     saveAsConfirm(ed);  // Ctrl+S
@@ -1122,26 +1263,29 @@ TEST(save_as_copy_allows_editing_filename) {
     CHECK_EQ(fileContent(orig), "x");  // el original intacto
 }
 
-TEST(save_as_unnamed_user_can_change_directory) {
-    // Flujo real de cambio de directorio por navegacion: crear temp/sub/,
-    // abrir Save As en temp, seleccionar sub/, Enter, escribir copia.txt,
-    // Ctrl+S => temp/sub/copia.txt.
+// Flujo real de cambio de directorio por navegacion:
+// crear temp/sub/, abrir Save As en temp, seleccionar sub/,
+// Enter, escribir copia.txt,
+// Ctrl+S => temp/sub/copia.txt.
+TEST(buffers_save_as_unnamed_user_can_change_directory) {
+    Editor ed;
     TempDir t;
     CwdGuard g;
     g.enter(t.path);
     std::filesystem::create_directories(t.path + "/sub");
 
-    Editor ed;
     type(ed, "data");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);
     CHECK_EQ(ed.fileBrowser.path_, t.path);
+
     int dirIdx = -1;
     for (int i = 0; i < static_cast<int>(ed.fileBrowser.entries_.size()); ++i) {
         const auto& e = ed.fileBrowser.entries_[static_cast<size_t>(i)];
         if (e.isDirectory && e.name == "sub") { dirIdx = i; break; }
     }
     CHECK(dirIdx >= 0);
+
     while (ed.fileBrowser.index_ < dirIdx) press(ed, InputEventType::MoveDown);
     while (ed.fileBrowser.index_ > dirIdx) press(ed, InputEventType::MoveUp);
     press(ed, InputEventType::MoveRight);  // Flecha derecha: entra a sub
@@ -1157,7 +1301,7 @@ TEST(save_as_unnamed_user_can_change_directory) {
     CHECK(static_cast<int>(ed.state_) == static_cast<int>(State::Navegacion));
 }
 
-TEST(invariants_always_at_least_one_buffer) {
+TEST(buffers_invariants_always_at_least_one_buffer) {
     Editor ed;
     newBuffer(ed);
     newBuffer(ed);
@@ -1167,15 +1311,15 @@ TEST(invariants_always_at_least_one_buffer) {
     press(ed, InputEventType::Escape);
     closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
+
     assertBuffersConsistent(ed);
     // El editor sigue operable tras "cerrar todo".
     type(ed, "sigo vivo");
     CHECK_EQ(ed.active().document.lineAt(0), "sigo vivo");
 }
 
-TEST(invariants_switch_never_mixes_selection) {
-    // Escenario del punto 13: seleccionar todo en A, cambiar a B y la
-    // seleccion no puede aparecer en B.
+// Escenario del punto 13: seleccionar todo en A, cambiar a B y la seleccion no puede aparecer en B.
+TEST(buffers_invariants_switch_never_mixes_selection) {
     Editor ed;
     type(ed, "aaaaaaaa");
     press(ed, InputEventType::Escape);
@@ -1183,14 +1327,16 @@ TEST(invariants_switch_never_mixes_selection) {
     pressEvent(ed, insert('s'));
     pressEvent(ed, insert('a'));            // seleccion total en B0
     CHECK(ed.hasSelection());
+
     newBuffer(ed);
     CHECK(!ed.hasSelection());         // B1 sin seleccion
     CHECK(!ed.active().selection.has_value());
+
     ed.activateBuffer(0);
     CHECK(ed.hasSelection());          // B0 la conserva
 }
 
-TEST(buffer_stress_mixed_operations) {
+TEST(buffers_buffer_stress_mixed_operations) {
     Editor ed;
     type(ed, "hola");
     newBuffer(ed);
@@ -1244,23 +1390,22 @@ TEST(buffer_stress_mixed_operations) {
     }
 }
 
-TEST(renderer_buffer_list_marks_selected) {
+TEST(buffers_renderer_buffer_list_marks_selected) {
     TtyRenderer tr;
     std::string out = tr.buildBufferListScreen({"a.txt", "b.txt", "SinNombre"}, 1, 0, 80, 10);
     // El item activo de la lista lleva el mismo gris que la fila del cursor
-    // (listSelected == currentLine: lenguaje ACTIVO unificado), no video
-    // inverso. El fondo debe cubrir TODO el ancho de la fila, no solo el
-    // texto: en vez de asumir el ancho exacto del area de contenido (que
-    // depende de computeLayout), se verifica la FORMA: estilo, texto,
-    // padding de espacios, y reciEN despues el reset.
+    // (listSelected == currentLine: lenguaje ACTIVO unificado)
+    // El fondo debe cubrir TODO el ancho de la fila, no solo el texto
+    // en vez de asumir el ancho exacto del area de contenido
+    // se verifica la FORMA: estilo, texto, padding de espacios, y recien despues el reset.
     std::string styledText = std::string(kListSelectedStyle) + "  b.txt";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
-    size_t textEnd = stylePos + styledText.size();
 
-    // El reset no debe estar pegado inmediatamente al texto: tiene que
-    // haber padding (espacios) entre medio, prueba de que el fondo cubre
-    // el resto de la fila.
+    size_t textEnd = stylePos + styledText.size();
+    // El reset no debe estar pegado inmediatamente al texto:
+    // tiene que haber padding (espacios) entre medio,
+    // prueba de que el fondo cubre el resto de la fila.
     CHECK(out.compare(textEnd, tr.theme().reset.size(), tr.theme().reset) != 0);
 
     size_t resetPos = out.find(tr.theme().reset, textEnd);
@@ -1278,33 +1423,37 @@ TEST(renderer_buffer_list_marks_selected) {
     CHECK(contains(out, "2/3"));
 }
 
-TEST(renderer_buffer_list_first_selected) {
+TEST(buffers_renderer_buffer_list_first_selected) {
     TtyRenderer tr;
+
     std::string out = tr.buildBufferListScreen({"a.txt", "b.txt"}, 0, 0, 80, 10);
     std::string styledText = std::string(kListSelectedStyle) + "  a.txt";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
+
     size_t textEnd = stylePos + styledText.size();
     // Mismo criterio: reset no pegado, hay padding antes.
     CHECK(out.compare(textEnd, tr.theme().reset.size(), tr.theme().reset) != 0);
+
     size_t resetPos = out.find(tr.theme().reset, textEnd);
     CHECK(resetPos != std::string::npos && resetPos > textEnd);
-
     CHECK(!contains(out, std::string(kListSelectedStyle) + "  b.txt"));
 }
 
-// El selector mantiene el aspecto del editor: filas vacias con "~". Ya no
-// dibuja su propia barra en video inverso (MULTIBUFFER): produce datos
-// (Buffers | SELECCIONAR | n/total) y se los entrega al chrome comun.
-TEST(renderer_buffer_list_only_unified_bar) {
+// El selector mantiene el aspecto del editor:
+// filas vacias con "~". Ya no dibuja su propia barra en video inverso (MULTIBUFFER):
+// produce datos (Buffers | SELECCIONAR | n/total) y se los entrega al chrome comun.
+TEST(buffers_renderer_buffer_list_only_unified_bar) {
     TtyRenderer tr;
     std::string out = tr.buildBufferListScreen({"a.txt", "b.txt"}, 1, 0, 80, 10);
+
     // Filas vacias con el marcador del editor, alineado con las entradas
     // (misma indentacion de 2 espacios) y sin el texto "BUFFERS".
     CHECK(contains(out, "\x1b[K  " + std::string(kMarkerStyle) + "~" + std::string(tr.theme().reset) + "\r\n"));
     CHECK(!contains(out, "~ BUFFERS"));
-    // Ya no hay barra en video inverso MULTIBUFFER: la barra es la del
-    // chrome comun (fondo gris 60%) con Buffers/SELECCIONAR y el
+
+    // Ya no hay barra en video inverso MULTIBUFFER:
+    // la barra es la del chrome comun con Buffers/SELECCIONAR
     // contador estilo editor, sin Linea/Col ni la ruta del buffer.
     CHECK(!contains(out, "\x1b[7mMULTIBUFFER"));
     CHECK(contains(out, kStatusBarStyle));
@@ -1316,10 +1465,10 @@ TEST(renderer_buffer_list_only_unified_bar) {
     CHECK(!contains(out, "a.txt - "));
 }
 
-TEST(buffer_names_include_modified_marker) {
+TEST(buffers_buffer_names_include_modified_marker) {
     Editor ed;
-    type(ed, "x");                       // B0 modificado
-    newBuffer(ed);                       // B1 limpio
+    type(ed, "x"); // B0 modificado
+    newBuffer(ed); // B1 limpio
     std::vector<std::string> names = ed.bufferNames();
     CHECK_EQ(names.size(), size_t(2));
     // Orden MRU: el activo (B1) primero y el anterior (B0) despues.
@@ -1330,15 +1479,16 @@ TEST(buffer_names_include_modified_marker) {
 // ---------------------------------------------------------------------------
 // Orden MRU compartido: activo primero, anterior segundo.
 // ---------------------------------------------------------------------------
-TEST(mru_order_follows_activation_history) {
+
+TEST(buffers_mru_order_follows_activation_history) {
     Editor ed;
     ed.active().unnamedName = "a";
     newBuffer(ed); ed.active().unnamedName = "d";
     newBuffer(ed); ed.active().unnamedName = "c";
     newBuffer(ed); ed.active().unnamedName = "b";
-    ed.activateBuffer(0);                 // a activo
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"a", "b", "c", "d"}));
+    // a activo
+    ed.activateBuffer(0);
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"a", "b", "c", "d"}));
 
     // Abrir d: pasa al frente.
     int dIdx = -1;
@@ -1346,35 +1496,33 @@ TEST(mru_order_follows_activation_history) {
         if (ed.buffers.at(i).unnamedName == "d") dIdx = i;
     CHECK(dIdx >= 0);
     ed.activateBuffer(dIdx);
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"d", "a", "b", "c"}));
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"d", "a", "b", "c"}));
 
     // Abrir a: pasa al frente.
     ed.activateBuffer(0);
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"a", "d", "b", "c"}));
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"a", "d", "b", "c"}));
 
     // El selector arranca en el anterior (d) y Enter lo activa.
     openSelector(ed);
     CHECK_EQ(ed.bufferSelectorIndex_, 1);
     CHECK_EQ(ed.active().unnamedName, "a");
+
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.active().unnamedName, "d");
     CHECK(ed.bufferNames().front() == "d");
     assertBuffersConsistent(ed);
 }
 
-TEST(mru_new_buffer_goes_to_front_and_active_reopen_is_noop) {
+TEST(buffers_mru_new_buffer_goes_to_front_and_active_reopen_is_noop) {
     Editor ed;
+
     ed.active().unnamedName = "a";
     newBuffer(ed);
     ed.active().unnamedName = "b";
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"b", "a"}));
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"b", "a"}));
 
-    ed.activateBuffer(0);                 // a
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"a", "b"}));
+    ed.activateBuffer(0);
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"a", "b"}));
 
     // Reactivar el activo no reordena ni cambia el frente.
     const std::vector<int> before = ed.buffers.mru_;
@@ -1383,14 +1531,16 @@ TEST(mru_new_buffer_goes_to_front_and_active_reopen_is_noop) {
     assertBuffersConsistent(ed);
 }
 
-TEST(mru_open_existing_file_moves_to_front_without_duplicate) {
+TEST(buffers_mru_open_existing_file_moves_to_front_without_duplicate) {
     TempDir t;
     const std::string a = t.file("a.txt");
     const std::string b = t.file("b.txt");
     Editor ed;
+
     ed.openFileInBuffer(a);               // crea buffer
     ed.openFileInBuffer(b);               // crea buffer
     CHECK_EQ(ed.buffers.count(), 3);      // SinNombre + a + b
+
     ed.openFileInBuffer(a);               // reusa el de a
     CHECK_EQ(ed.buffers.count(), 3);      // no duplica
     CHECK_EQ(ed.active().filename, a);
@@ -1399,13 +1549,16 @@ TEST(mru_open_existing_file_moves_to_front_without_duplicate) {
     assertBuffersConsistent(ed);
 }
 
-TEST(mru_selector_uses_id_not_display_name) {
+TEST(buffers_mru_selector_uses_id_not_display_name) {
     TempDir t;
     const std::string d1 = t.dir("uno");
     const std::string d2 = t.dir("dos");
     const std::string p1 = d1 + "/same.txt";
     const std::string p2 = d2 + "/same.txt";
-    { std::ofstream(p1) << "uno"; std::ofstream(p2) << "dos"; }
+    {
+        std::ofstream(p1) << "uno";
+        std::ofstream(p2) << "dos";
+    }
 
     Editor ed;
     ed.openFileInBuffer(p1);              // activo p1
@@ -1413,33 +1566,32 @@ TEST(mru_selector_uses_id_not_display_name) {
     CHECK_EQ(ed.active().displayName(), "same.txt");
     CHECK_EQ(ed.active().filename, p2);
 
-    // Dos nombres visibles iguales: el selector debe activar por ID/posicion,
-    // no buscar por texto.
+    // Dos nombres visibles iguales: el selector debe activar por ID/posicion, no buscar por texto.
     openSelector(ed);
     CHECK_EQ(ed.bufferSelectorIndex_, 1);
+
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.active().filename, p1);
+
     assertBuffersConsistent(ed);
 }
 
-TEST(mru_close_active_activates_previous) {
+TEST(buffers_mru_close_active_activates_previous) {
     Editor ed;
     ed.active().unnamedName = "a";
     newBuffer(ed); ed.active().unnamedName = "b";
     newBuffer(ed); ed.active().unnamedName = "c";
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"c", "b", "a"}));
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"c", "b", "a"}));
 
     ed.active().modified = false;
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     closeBuffer(ed);
-    CHECK(ed.bufferNames() ==
-          (std::vector<std::string>{"b", "a"}));
+    CHECK(ed.bufferNames() == (std::vector<std::string>{"b", "a"}));
     CHECK_EQ(ed.active().unnamedName, "b");
     assertBuffersConsistent(ed);
 }
 
-TEST(mru_reset_last_buffer_keeps_id_and_single_mru) {
+TEST(buffers_mru_reset_last_buffer_keeps_id_and_single_mru) {
     Editor ed;
     const int id = ed.active().id;
     closeBuffer(ed);
@@ -1450,9 +1602,10 @@ TEST(mru_reset_last_buffer_keeps_id_and_single_mru) {
     assertBuffersConsistent(ed);
 }
 
-TEST(ctrl_k_b_single_buffer_no_change) {
+TEST(buffers_activity_single_buffer_no_change) {
     Editor ed;
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK(ed.state_ == State::Navegacion);
@@ -1460,7 +1613,7 @@ TEST(ctrl_k_b_single_buffer_no_change) {
     CHECK(ed.statusMessage_ == "No hay buffer anterior.");
 }
 
-TEST(ctrl_k_b_two_buffers_toggle) {
+TEST(buffers_activity_two_buffers_toggle) {
     Editor ed;
     type(ed, "A");                       // B0
     press(ed, InputEventType::Escape);
@@ -1479,7 +1632,7 @@ TEST(ctrl_k_b_two_buffers_toggle) {
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
-TEST(ctrl_k_b_three_buffers_last_activated) {
+TEST(buffers_activity_three_buffers_last_activated) {
     Editor ed;
     type(ed, "A");                       // B0
     press(ed, InputEventType::Escape);
@@ -1495,7 +1648,7 @@ TEST(ctrl_k_b_three_buffers_last_activated) {
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
-TEST(ctrl_k_b_via_selector_updates_history) {
+TEST(buffers_activity_via_selector_updates_history) {
     Editor ed;
     type(ed, "A");                       // B0
     press(ed, InputEventType::Escape);
@@ -1522,7 +1675,7 @@ TEST(ctrl_k_b_via_selector_updates_history) {
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
-TEST(ctrl_k_b_previous_buffer_closed) {
+TEST(buffers_activity_previous_buffer_closed) {
     Editor ed;
     type(ed, "A");                       // B0
     press(ed, InputEventType::Escape);
@@ -1545,7 +1698,7 @@ TEST(ctrl_k_b_previous_buffer_closed) {
     CHECK_EQ(ed.statusMessage_, "No hay buffer anterior.");
 }
 
-TEST(ctrl_k_b_previous_buffer_closed_falls_back_to_next_mru) {
+TEST(buffers_activity_previous_buffer_closed_falls_back_to_next_mru) {
     Editor ed;
     type(ed, "A");                       // B0
     press(ed, InputEventType::Escape);
@@ -1576,7 +1729,7 @@ TEST(ctrl_k_b_previous_buffer_closed_falls_back_to_next_mru) {
     CHECK_EQ(ed.active().document.lineAt(0), "A");
 }
 
-TEST(ctrl_k_b_three_new_buffers_toggle_via_b) {
+TEST(buffers_activity_three_new_buffers_toggle_via_b) {
     Editor ed;
     type(ed, "A");
     press(ed, InputEventType::Escape);
@@ -1588,18 +1741,21 @@ TEST(ctrl_k_b_three_new_buffers_toggle_via_b) {
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
     CHECK_EQ(ed.active().document.lineAt(0), "C");
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "B");
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
     CHECK_EQ(ed.active().document.lineAt(0), "C");
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
-TEST(ctrl_k_b_selector_open_without_selection_preserves_history) {
+TEST(buffers_activity_selector_open_without_selection_preserves_history) {
     Editor ed;
     type(ed, "A");
     press(ed, InputEventType::Escape);
@@ -1610,20 +1766,24 @@ TEST(ctrl_k_b_selector_open_without_selection_preserves_history) {
     type(ed, "C");
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
+
     const int prevIdBefore = ed.buffers.mru_[1];
     CHECK(prevIdBefore != -1);
+
     openSelector(ed);
     CHECK(ed.state_ == State::BufferSelector);
+
     press(ed, InputEventType::Escape);
     CHECK(ed.state_ == State::Navegacion);
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
     CHECK_EQ(ed.buffers.mru_[1], prevIdBefore);
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
-TEST(ctrl_k_b_after_close_active_uses_new_previous) {
+TEST(buffers_activity_after_close_active_uses_new_previous) {
     Editor ed;
     type(ed, "A");
     press(ed, InputEventType::Escape);
@@ -1634,26 +1794,29 @@ TEST(ctrl_k_b_after_close_active_uses_new_previous) {
     type(ed, "C");
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.buffers.activeBuffer_, 2);
+
     ed.active().modified = false;
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     closeBuffer(ed);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "B");
+
     // El anterior ahora es A: Ctrl+K b alterna B <-> A.
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK_EQ(ed.active().document.lineAt(0), "A");
+
     previousBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK_EQ(ed.active().document.lineAt(0), "B");
 }
 
 // ---------------------------------------------------------------------------
-// Ctrl+K b : mode reconciliation with buffer state
+// mode reconciliation with buffer state
 // ---------------------------------------------------------------------------
 
-TEST(ctrl_k_b_reconciles_mode_selection) {
+TEST(buffers_activity_reconciles_mode_selection) {
     Editor ed;
     type(ed, "hello world");             // B0
     press(ed, InputEventType::Escape);
@@ -1664,7 +1827,8 @@ TEST(ctrl_k_b_reconciles_mode_selection) {
     CHECK(ed.state_ == State::Seleccion);
     CHECK(ed.hasSelection());
 
-    newBuffer(ed);                       // B1 activo, sin seleccion
+    // B1 activo, sin seleccion
+    newBuffer(ed);
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK(ed.state_ == State::Navegacion);
     CHECK(!ed.hasSelection());
@@ -1674,25 +1838,24 @@ TEST(ctrl_k_b_reconciles_mode_selection) {
     CHECK_EQ(ed.buffers.activeBuffer_, 0);
     CHECK(ed.state_ == State::Seleccion);
     CHECK(ed.hasSelection());
+
     // seleccion intacta
     auto sel = ed.selection();
     CHECK(sel.has_value());
-    CHECK_EQ(ed.active().document.lineAt(sel->start.line)
-                 .substr(sel->start.col, sel->end.col - sel->start.col),
-             "world");
+    CHECK_EQ(ed.active().document.lineAt(sel->start.line).substr(sel->start.col, sel->end.col - sel->start.col),"world");
 }
 
-TEST(ctrl_k_b_reconciles_mode_interaction) {
+TEST(buffers_activity_reconciles_mode_interaction) {
     Editor ed;
-    type(ed, "hello");                   // B0 en Interaccion
+    type(ed, "hello");                       // B0 en Interaccion
     CHECK(ed.state_ == State::Interaccion);
     CHECK_EQ(ed.active().document.lineAt(0), "hello");
 
-    newBuffer(ed);                       // B1
-    type(ed, "xyz");                     // B1 con contenido
+    newBuffer(ed);                            // B1
+    type(ed, "xyz");                          // B1 con contenido
     press(ed, InputEventType::Escape);        // -> Navegacion, cursor al final
     press(ed, InputEventType::MoveLeft);      // cursor a 'z'
-    pressEvent(ed, insert('s'));         // B1 en Seleccion, anchor en 'z'
+    pressEvent(ed, insert('s'));              // B1 en Seleccion, anchor en 'z'
     press(ed, InputEventType::MoveRight);     // extiende seleccion
     CHECK_EQ(ed.buffers.activeBuffer_, 1);
     CHECK(ed.state_ == State::Seleccion);
@@ -1706,19 +1869,18 @@ TEST(ctrl_k_b_reconciles_mode_interaction) {
     CHECK(!ed.hasSelection());
 }
 
-// ---------------------------------------------------------------------------
-// Fase E paso 5: la vuelta del modal al editor es rebuild total, por la
+// la vuelta del modal al editor es rebuild total, por la
 // invalidación en la transición (no por invalidar en cada frame modal).
-// ---------------------------------------------------------------------------
-TEST(editor_modal_exit_rebuilds_full_frame) {
+TEST(buffers_editor_modal_exit_rebuilds_full_frame) {
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
-    newBuffer(ed);  // 2 buffers: el selector abre (con 1 es no-op)
+    newBuffer(ed);     // 2 buffers: el selector abre (con 1 es no-op)
     StringSink sink;
     ed.setSink(sink);
     ed.renderFrame();  // editor: prima el diff
     openSelector(ed);  // Ctrl+K t -> BufferSelector
     CHECK(ed.state_ == State::BufferSelector);
+
     ed.renderFrame();  // modal (transición de entrada: invalida)
     ed.renderFrame();  // modal (sin invalidación extra)
     press(ed, InputEventType::Escape);  // sale del modal
@@ -1726,4 +1888,3 @@ TEST(editor_modal_exit_rebuilds_full_frame) {
     ed.renderFrame();  // editor: rebuild total por transición de salida
     CHECK(sink.buf.find("\x1b[2J") != std::string::npos);
 }
-
