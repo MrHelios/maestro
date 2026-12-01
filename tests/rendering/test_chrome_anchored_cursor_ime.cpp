@@ -1,4 +1,23 @@
-// Tests de cursor e IME con chrome anclado.
+// El chrome inferior (StatusBar + MessageBar) puede quedar anclado al borde
+// inferior cuando el layout cubre la ventana. Estos tests aíslan la parte
+// visual que más se rompe con ese anclaje: la celda del cursor y el
+// rectángulo del ancla IME. 
+// IME = Input Method Editor (editor de método de entrada). 
+//
+// Casos probados
+// --------------
+//   - chrome_anchored_cursor_rect
+//       cursor Block en StatusBar y Bar en MessageBar
+//   - chrome_anchored_ime_rect_matches_cursor
+//       en StatusBar y MessageBar el rect IME coincide con la celda del cursor
+//   - chrome_anchored_title_inset_applied_once
+//       el inset de la barra de título se suma UNA sola vez, tanto para el cursor como para el IME
+//   - chrome_anchored_legacy_not_anchored_keeps_old_behavior
+//       con geometría NO anclada se conserva el camino legacy fila * ch, para cursor e IME.
+//
+// Invariante central: 
+// cursor e IME se calculan sobre la misma fila visual;
+// el inset no se duplica y el chrome no altera las coordenadas lógicas del contenido.
 
 #include "test_framework.h"
 
@@ -30,8 +49,8 @@ FrameCursor makeCursor(int row, int col, FrameCursorShape shape = FrameCursorSha
     return c;
 }
 
-// Fila visual (en píxeles) de una celda lógica. 
-// Es la lógica compartida por cursorPixelRect() e imeRectPx(): 
+// Fila visual (en píxeles) de una celda lógica.
+// Es la lógica compartida por cursorPixelRect() e imeRectPx():
 // ambos deben consultar la misma geometría.
 // El topInset se suma UNA sola vez, aquí.
 int cellTopPx(const FrameCursor& cur, const Layout& lo, const BottomChromeGeometry& geom, int topInset) {
@@ -66,7 +85,7 @@ GuiPixelRect imeRect(const FrameCursor& cur, const Layout& lo, const BottomChrom
 
 } // namespace
 
-// verificamos que se cree un cursor en el messagebar
+// verificamos que se crea un cursor en el messagebar
 TEST(chrome_anchored_cursor_rect) {
     const Layout lo = makeLayout(20);
     const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
@@ -137,7 +156,7 @@ TEST(chrome_anchored_title_inset_applied_once) {
     const int topInset = 28;
     const Layout lo = makeLayout(20);
     const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
-    
+
     CHECK(geom.anchored);
 
     const FrameCursor cur = makeCursor(lo.chrome.row + 1, 7);
