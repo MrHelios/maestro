@@ -1,0 +1,670 @@
+// Tests de GuiFont — guardar y reutilizar los textos ya dibujados.
+//
+// Esta parte necesita una pantalla, pero no una ventana visible: se usa una
+// pantalla simulada para comprobar el comportamiento sin abrir nada. Si el
+// entorno no puede simularla, los tests se omiten sin fallar.
+//
+// Qué se prueba:
+//   - Al cambiar de pantalla, los textos guardados de la anterior no se
+//     reutilizan: se preparan de nuevo para la pantalla nueva.
+//   - Una letra ocupa exactamente una celda; un carácter ancho, dos.
+//   - Pedir dos veces el mismo texto devuelve lo mismo y cuenta como
+//     reutilización.
+//   - Al pasar del límite de textos guardados se descarta el más antiguo, de
+//     a uno, sin borrar todo.
+//   - Un texto reutilizado pasa a ser el más reciente y tarda más en
+//     descartarse.
+//   - Cambiar de pantalla o vaciar la memoria obliga a preparar de nuevo el
+//     texto, nunca reutiliza lo viejo.
+//   - Cambiar la fuente o el tamaño también obliga a preparar de nuevo el
+//     texto.
+//   - Cerrar el objeto con textos guardados no libera dos veces ni se cae.
+//   - Se prepara un fragmento de texto aunque no termine en fin de cadena.
+//
+// Lo que siempre debe cumplirse:
+//   - Un texto preparado pertenece a la pantalla que lo pidió y nunca se usa en
+//     otra.
+//   - Una letra mide una celda de ancho y de alto; un carácter ancho mide dos
+//     de ancho.
+//   - Nunca se guardan más textos que el límite y se descarta uno por vez.
+//   - Cada texto se libera exactamente una vez, aunque se vacíe o se cierre
+//     varias veces.
+//   - Cambiar de fuente, de tamaño o de pantalla invalida lo guardado y obliga
+//     a prepararlo de nuevo.
+//   - Un fragmento de texto se reconoce igual que la cadena completa
+//     equivalente.
+//   - Cerrar con textos pendientes no provoca errores ni dobles liberaciones.
+
+#include "test_framework.h"
+
+#include "rendering/gui/GuiFont.h"
+
+#ifdef HAVE_SDL2
+#include <SDL2/SDL.h>
+#endif
+
+#include <cstdlib>
+#include <string>
+
+#if defined(HAVE_SDL2) && defined(HAVE_SDL2_TTF)
+
+namespace {
+
+// Video SDL hermético para tests: driver "dummy" (sin ventana real).
+// Restaura SDL_VIDEODRIVER previo al salir.
+struct DummyVideo {
+    bool ok = false;
+    std::string prevDriver;
+    bool hadPrev = false;
+    
+    DummyVideo() {
+        if (const char* p = std::getenv("SDL_VIDEODRIVER")) {
+            prevDriver = p;
+            hadPrev = true;
+        }
+        ::setenv("SDL_VIDEODRIVER", "dummy", 1);
+        ok = (SDL_Init(SDL_INIT_VIDEO) == 0);
+    }
+    
+    ~DummyVideo() {
+        if (ok) SDL_Quit();
+        if (hadPrev)
+            ::setenv("SDL_VIDEODRIVER", prevDriver.c_str(), 1);
+        else
+            ::unsetenv("SDL_VIDEODRIVER");
+    }
+    
+    DummyVideo(const DummyVideo&) = delete;
+    DummyVideo& operator=(const DummyVideo&) = delete;
+};
+
+// Pareja de ventana+renderer software sobre video dummy 
+// (no-owned respecto a GuiFont: las texturas se destruyen con unload() antes que esto salga).
+struct DummyPair {
+    SDL_Window* wA = nullptr;
+    SDL_Window* wB = nullptr;
+    SDL_Renderer* rA = nullptr;
+    SDL_Renderer* rB = nullptr;
+    bool ok = false;
+    
+    DummyPair() {
+        wA = SDL_CreateWindow("maestro-test-a", 0, 0, 64, 64, SDL_WINDOW_HIDDEN);
+        wB = SDL_CreateWindow("maestro-test-b", 0, 0, 64, 64, SDL_WINDOW_HIDDEN);
+        if (!wA || !wB) return;
+        rA = SDL_CreateRenderer(wA, -1, SDL_RENDERER_SOFTWARE);
+        rB = SDL_CreateRenderer(wB, -1, SDL_RENDERER_SOFTWARE);
+        ok = (rA != nullptr && rB != nullptr);
+    }
+    
+    ~DummyPair() {
+        if (rA) SDL_DestroyRenderer(rA);
+        if (rB) SDL_DestroyRenderer(rB);
+        if (wA) SDL_DestroyWindow(wA);
+        if (wB) SDL_DestroyWindow(wB);
+    }
+    
+    DummyPair(const DummyPair&) = delete;
+    DummyPair& operator=(const DummyPair&) = delete;
+};
+
+}  // namespace
+
+// renderer A -> textTexture("abc") -> renderer B -> textTexture("abc"):
+// la segunda llamada nunca debe devolver la textura creada para A.
+TEST(guifont_sdl_cambio_renderer_invalida_cache) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* rA = win.rA;
+    SDL_Renderer* rB = win.rB;
+
+    void* tA1 = f.textTexture(static_cast<void*>(rA), "abc", 0xD4, 0xD4, 0xD4);
+    if (!tA1) SKIP("el renderer dummy no crea texturas");
+    
+    void* tA2 = f.textTexture(static_cast<void*>(rA), "abc", 0xD4, 0xD4, 0xD4);
+    CHECK(tA1 == tA2);  // hit: mismo renderer, misma clave
+    
+    // Prueba conductual de pertenencia: SDL rechaza texturas creadas para
+    // otro renderer, así que RenderCopy==0 demuestra que tA1 es de rA.
+    if (SDL_RenderCopy(rA, static_cast<SDL_Texture*>(tA1), nullptr, nullptr) != 0)
+        SKIP("el renderer dummy no soporta RenderCopy (chequeo conductual)");
+
+    // Cambio de renderer: el caché debe invalidarse. 
+    // Sin invalidación, tB sería tA1 (de rA) y el RenderCopy sobre rB fallaría.
+    void* tB = f.textTexture(static_cast<void*>(rB), "abc", 0xD4, 0xD4, 0xD4);
+    CHECK(tB != nullptr);
+    CHECK(SDL_RenderCopy(rB, static_cast<SDL_Texture*>(tB), nullptr, nullptr) == 0);
+    
+    void* tB2 = f.textTexture(static_cast<void*>(rB), "abc", 0xD4, 0xD4, 0xD4);
+    CHECK(tB == tB2);  // el nuevo renderer ya tiene su propio caché
+
+    // Y de vuelta a A: también debe fallar la búsqueda 
+    // (el paso por B lo vació) y la textura resultante pertenecer a rA.
+    void* tA3 = f.textTexture(static_cast<void*>(rA), "abc", 0xD4, 0xD4, 0xD4);
+    CHECK(tA3 != nullptr);
+    CHECK(SDL_RenderCopy(rA, static_cast<SDL_Texture*>(tA3), nullptr, nullptr) == 0);
+
+    // Destruye las texturas ANTES que los renderers 
+    // (los RAII de arriba salen después, en orden inverso).
+    f.unload();
+    CHECK(!f.ok());
+}
+
+// Dimensiones de textura == grilla de celdas: 
+// contrato que sostiene al cursor Block (y a paintText). 
+// Ambos dibujan la textura tal cual con dst = tw×th de SDL_QueryTexture, sin recorte: 
+// si una textura de 1 columna no midiera exactamente cw×ch invadiría celdas vecinas o se
+// desalinearía en Y. 
+// Se congela para ASCII (siempre) y para un carácter ancho real 
+// (si la fuente lo avanza doble; si no, se skipea esa parte).
+TEST(guifont_sdl_textura_1col_mide_celda_exacta) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    const int cw = f.cellW(), ch = f.cellH();
+    
+    // Avance == celda (requisito monospace del producto, ver GuiFont.h).
+    CHECK_EQ(f.textWidth("h"), cw);
+    for (const char* s : {"h", "M", "~", "{", "b"}) {
+        void* t = f.textTexture(static_cast<void*>(r), s, 0xD4, 0xD4, 0xD4);
+        if (!t) SKIP("el renderer dummy no crea texturas");
+        int tw = 0, th = 0;
+        SDL_QueryTexture(static_cast<SDL_Texture*>(t), nullptr, nullptr, &tw, &th);
+        CHECK_EQ(tw, cw);
+        CHECK_EQ(th, ch);
+    }
+    f.unload();
+}
+
+TEST(guifont_sdl_textura_ancha_mide_doble_celda_exacta) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    const int cw = f.cellW(), ch = f.cellH();
+    const char* kWide[] = {
+        u8"\u6F22",  // 漢 CJK
+        u8"\u1100",  // ᄀ jamo hangul
+        u8"\u2B1B",  // ⬛
+        u8"\u2B50",  // ⭐
+        u8"\u3002",  // 。
+        u8"\uFF21",  // Ａ fullwidth
+    };
+    
+    std::string wide;
+    for (const char* cand : kWide) {
+        if (f.textWidth(cand) == 2 * cw) {
+            wide = cand;
+            break;
+        }
+    }
+    if (wide.empty()) SKIP("fuente sin avance doble para anchos");
+    
+    void* t = f.textTexture(static_cast<void*>(r), wide, 0xD4, 0xD4, 0xD4);
+    if (!t) SKIP("el renderer dummy no crea texturas");
+    
+    int tw = 0, th = 0;
+    SDL_QueryTexture(static_cast<SDL_Texture*>(t), nullptr, nullptr, &tw, &th);
+    CHECK_EQ(tw, 2 * cw);
+    CHECK_EQ(th, ch);
+    f.unload();
+}
+
+// LRU acotada: hit devuelve la misma textura viva y cuenta recencia.
+TEST(guifont_sdl_lru_hit_misma_textura_y_contadores) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    void* t1 = f.textTexture(static_cast<void*>(r), "lru-hit", 0xD4, 0xD4, 0xD4);
+    
+    if (!t1) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    
+    void* t2 = f.textTexture(static_cast<void*>(r), "lru-hit", 0xD4, 0xD4, 0xD4);
+    CHECK(t1 == t2);
+    CHECK(f.cacheHits() >= 1);
+    CHECK(f.cacheMisses() >= 1);
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t2), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// LRU acotada: 
+// superar el tope evicta de a una (sin flush total).
+// Con flush-total, tras 600 distintas el tamaño sería 600-512=88;
+// con LRU debe quedar clavado en el tope y las recientes deben seguir en hit.
+TEST(guifont_sdl_lru_eviccion_acotada_sin_flush) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    const size_t max = f.maxCacheSize();
+    CHECK(max == 512u);
+    
+    for (size_t i = 0; i < max + 80; ++i) {
+        void* t = f.textTexture(static_cast<void*>(r),
+                                "lru-fill-" + std::to_string(i), 0xD4, 0xD4, 0xD4);
+        if (!t) SKIP("el renderer dummy no crea texturas");
+    }
+    CHECK_EQ(f.cacheSize(), max);
+    CHECK(f.cacheEvictions() >= 80);
+    
+    // La última insertada sigue viva (hit, mismo puntero, usable).
+    void* last1 = f.textTexture(static_cast<void*>(r), "lru-fill-591", 0xD4, 0xD4, 0xD4);
+    void* last2 = f.textTexture(static_cast<void*>(r), "lru-fill-591", 0xD4, 0xD4, 0xD4);
+    CHECK(last1 == last2);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(last2), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// Promoción LRU: 
+// el hit sube a MRU y sobrevive a la siguiente evicción, mientras la verdadera LRU cae. 
+// Verifica además que no se devuelve una textura ya destruida (la re-creada es usable y distinta).
+TEST(guifont_sdl_lru_promocion_sobrevive_eviccion) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    const size_t max = f.maxCacheSize();
+    void* t0 = f.textTexture(static_cast<void*>(r), "lru-prom-0", 0xD4, 0xD4, 0xD4);
+    if (!t0) SKIP("el renderer dummy no crea texturas");
+    
+    void* t1 = f.textTexture(static_cast<void*>(r), "lru-prom-1", 0xD4, 0xD4, 0xD4);
+    if (!t1) SKIP("el renderer dummy no crea texturas");
+    
+    for (size_t i = 2; i < max; ++i) {
+        void* t = f.textTexture(static_cast<void*>(r),"lru-prom-" + std::to_string(i), 0xD4, 0xD4, 0xD4);
+        if (!t) SKIP("el renderer dummy no crea texturas");
+    }
+    
+    CHECK_EQ(f.cacheSize(), max);
+    // Promociona k0 a MRU; k1 queda como LRU.
+    CHECK(f.textTexture(static_cast<void*>(r), "lru-prom-0", 0xD4, 0xD4, 0xD4) == t0);
+    
+    // Una inserción nueva debe evictar k1, no k0.
+    void* tn = f.textTexture(static_cast<void*>(r), "lru-prom-nueva", 0xD4, 0xD4, 0xD4);
+    CHECK(tn != nullptr);
+    CHECK_EQ(f.cacheSize(), max);
+    
+    // k0 sigue viva (mismo puntero, usable): no fue evictada.
+    void* t0b = f.textTexture(static_cast<void*>(r), "lru-prom-0", 0xD4, 0xD4, 0xD4);
+    CHECK(t0b == t0);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t0b), nullptr, nullptr) == 0);
+    
+    // k1 fue evictada: se re-crea (miss, no hit sobre la entrada destruida)
+    // y es usable. Sin desigualdad de punteros: la dirección puede
+    // reutilizarse tras liberar y haría flaky al test.
+    const unsigned long long missAntes = f.cacheMisses();
+    const unsigned long long evAntes = f.cacheEvictions();
+    void* t1b = f.textTexture(static_cast<void*>(r), "lru-prom-1", 0xD4, 0xD4, 0xD4);
+    CHECK(t1b != nullptr);
+    CHECK_EQ(f.cacheMisses(), missAntes + 1);
+    CHECK(f.cacheEvictions() > evAntes);  // la reinserción sobre el tope evicta otra
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t1b), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// Cambio de renderer y clear: liberan una sola vez y nunca devuelven texturas viejas.
+TEST(guifont_sdl_lru_renderer_distinto_y_clear) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    void* tA = f.textTexture(static_cast<void*>(win.rA), "lru-ctx", 0xD4, 0xD4, 0xD4);
+    if (!tA) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    
+    void* tB = f.textTexture(static_cast<void*>(win.rB), "lru-ctx", 0xD4, 0xD4, 0xD4);
+    CHECK(tB != nullptr);
+    
+    // Nunca se devuelve la textura del otro renderer: el cambio vacía el
+    // caché y re-rasteriza (miss, no hit) en el renderer nuevo; el RenderCopy
+    // prueba pertenencia (con una textura de rA fallaría). Sin desigualdad
+    // de punteros: la dirección puede reutilizarse tras liberar.
+    CHECK_EQ(f.cacheMisses(), 2u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK(SDL_RenderCopy(win.rB, static_cast<SDL_Texture*>(tB), nullptr, nullptr) == 0);
+    
+    f.clearCache();
+    CHECK_EQ(f.cacheSize(), 0u);
+    
+    f.clearCache();  // repetible, sin doble-free
+    void* tB2 = f.textTexture(static_cast<void*>(win.rB), "lru-ctx", 0xD4, 0xD4, 0xD4);
+    CHECK(tB2 != nullptr);
+    CHECK(SDL_RenderCopy(win.rB, static_cast<SDL_Texture*>(tB2), nullptr, nullptr) == 0);
+    
+    f.unload();
+    CHECK_EQ(f.cacheSize(), 0u);
+}
+
+// Cambio de cara o talla re-rasteriza: 
+// load()/loadWithPath() vacían el caché vía unload, así la misma clave vuelve como miss 
+// (no hit sobre el ráster viejo) y usable. 
+// Aserción por contadores (determinista), no por punteros
+// (la dirección puede reutilizarse tras liberar).
+TEST(guifont_sdl_lru_cambio_fuente_o_talla_re_rasteriza) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    void* t1 = f.textTexture(static_cast<void*>(r), "lru-inv", 0xD4, 0xD4, 0xD4);
+    if (!t1) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK_EQ(f.cacheMisses(), 1u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    
+    // Otra talla: invalida; la misma clave re-rasteriza (miss, no hit).
+    if (!f.load(20)) SKIP("sin fuentes del sistema para GuiFont");
+    CHECK_EQ(f.cacheSize(), 0u);
+    
+    void* t2 = f.textTexture(static_cast<void*>(r), "lru-inv", 0xD4, 0xD4, 0xD4);
+    if (!t2) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK_EQ(f.cacheMisses(), 2u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t2), nullptr, nullptr) == 0);
+    
+    // Reapertura a la misma talla: también vacía (unload previo al abrir).
+    if (!f.load(20)) SKIP("sin fuentes del sistema para GuiFont");
+    CHECK_EQ(f.cacheSize(), 0u);
+    
+    void* t3 = f.textTexture(static_cast<void*>(r), "lru-inv", 0xD4, 0xD4, 0xD4);
+    if (!t3) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheMisses(), 3u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t3), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// clearCache olvida renderer y contenido: 
+// la próxima petición re-rasteriza (miss) en vez de devolver la textura vieja. 
+// Es la disciplina de detach-antes-de-destruir
+TEST(guifont_sdl_lru_clear_olvida_y_no_reutiliza) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    void* t1 = f.textTexture(static_cast<void*>(r), "lru-detach", 0xD4, 0xD4, 0xD4);
+    if (!t1) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheMisses(), 1u);
+    
+    f.clearCache();
+    CHECK_EQ(f.cacheSize(), 0u);
+    void* t2 = f.textTexture(static_cast<void*>(r), "lru-detach", 0xD4, 0xD4, 0xD4);
+    if (!t2) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK_EQ(f.cacheMisses(), 2u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t2), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// Destructor con entradas vivas: no debe hacer doble-free ni crashear.
+// Si hubiera doble liberación, ASan/lo vería; acá al menos no cuelga ni aborta.
+TEST(guifont_sdl_lru_destructor_con_entradas_vivas_no_crashea) {
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    {
+        GuiFont f;
+        if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+        
+        for (int i = 0; i < 16; ++i) {
+            void* t = f.textTexture(static_cast<void*>(win.rA),"lru-dtor-" + std::to_string(i), 0xD4, 0xD4, 0xD4);
+            if (!t) SKIP("el renderer dummy no crea texturas");
+        }
+        CHECK_EQ(f.cacheSize(), 16u);
+        // Sale de scope sin unload()/clearCache(): el destructor libera una vez.
+    }
+}
+
+// LRU determinista mínima (tope 3 vía hook de tests):
+// 1. Crear A, B, C. 
+// 2. Re-acceder A (pasa a MRU). 
+// 3. Insertar D sobre el tope. 
+// 4. Se expulsa B (la verdadera LRU), no A. 
+// La promoción ya mueve A al frente, así que el back es B. 
+// Se verifica por hits/misses (determinista, sin comparar punteros: la dirección puede reutilizarse tras liberar) 
+// y por usabilidad conductual (RenderCopy sobre el renderer dueño).
+TEST(guifont_sdl_lru_determinista_abc_touch_a_evicta_b) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    f.setMaxCacheSizeForTests(3);
+    CHECK_EQ(f.maxCacheSize(), 3u);
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    void* tA = f.textTexture(static_cast<void*>(r), "lru-det-A", 0xD4, 0xD4, 0xD4);
+    if (!tA) SKIP("el renderer dummy no crea texturas");
+    void* tB = f.textTexture(static_cast<void*>(r), "lru-det-B", 0xD4, 0xD4, 0xD4);
+    void* tC = f.textTexture(static_cast<void*>(r), "lru-det-C", 0xD4, 0xD4, 0xD4);
+    CHECK(tB != nullptr);
+    CHECK(tC != nullptr);
+    CHECK_EQ(f.cacheSize(), 3u);
+    CHECK_EQ(f.cacheEvictions(), 0u);
+    CHECK_EQ(f.cacheDestroys(), 0u);
+
+    // Re-acceso a A: hit, pasa a MRU; orden MRU->LRU: A, C, B.
+    const unsigned long long hitsAntes = f.cacheHits();
+    void* tA2 = f.textTexture(static_cast<void*>(r), "lru-det-A", 0xD4, 0xD4, 0xD4);
+    CHECK(tA2 == tA);
+    CHECK_EQ(f.cacheHits(), hitsAntes + 1);
+    CHECK_EQ(f.cacheSize(), 3u);
+
+    // Insertar D sobre el tope: una sola evicción (B), una sola destrucción.
+    void* tD = f.textTexture(static_cast<void*>(r), "lru-det-D", 0xD4, 0xD4, 0xD4);
+    CHECK(tD != nullptr);
+    CHECK_EQ(f.cacheSize(), 3u);
+    CHECK_EQ(f.cacheEvictions(), 1u);
+    CHECK_EQ(f.cacheDestroys(), 1u);
+
+    // A sobrevivió (hit, misma textura viva y usable en su renderer).
+    void* tA3 = f.textTexture(static_cast<void*>(r), "lru-det-A", 0xD4, 0xD4, 0xD4);
+    CHECK(tA3 == tA);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(tA3), nullptr, nullptr) == 0);
+
+    // B fue expulsada: re-pedirla es miss (re-rasteriza, usable) y evicta otra
+    // (una destrucción más, tamaño clavado en el tope).
+    const unsigned long long missAntes = f.cacheMisses();
+    const unsigned long long evAntes = f.cacheEvictions();
+    const unsigned long long desAntes = f.cacheDestroys();
+    void* tB2 = f.textTexture(static_cast<void*>(r), "lru-det-B", 0xD4, 0xD4, 0xD4);
+    CHECK(tB2 != nullptr);
+    CHECK_EQ(f.cacheMisses(), missAntes + 1);
+    CHECK_EQ(f.cacheEvictions(), evAntes + 1);
+    CHECK_EQ(f.cacheDestroys(), desAntes + 1);
+    CHECK_EQ(f.cacheSize(), 3u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(tB2), nullptr, nullptr) == 0);
+
+    f.setMaxCacheSizeForTests(0);
+    CHECK_EQ(f.maxCacheSize(), 512u);
+    f.unload();
+}
+
+// Cada textura expulsada/liberada se destruye exactamente una vez:
+// destroys == 1 tras la evicción de D; 
+// clearCache suma las 3 vivas (total 4);
+// reconstruir + unload suma la última (total 5); 
+// los clear/unload repetidos no destruyen nada más (sin doble-free).
+TEST(guifont_sdl_lru_destroys_exactamente_una_vez) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    f.setMaxCacheSizeForTests(3);
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    for (const char* k : {"lru-1vez-A", "lru-1vez-B", "lru-1vez-C"}) {
+        if (!f.textTexture(static_cast<void*>(r), k, 0xD4, 0xD4, 0xD4))
+            SKIP("el renderer dummy no crea texturas");
+    }
+    CHECK_EQ(f.cacheDestroys(), 0u);
+    
+    if (!f.textTexture(static_cast<void*>(r), "lru-1vez-A", 0xD4, 0xD4, 0xD4))
+        SKIP("el renderer dummy no crea texturas");
+        
+    if (!f.textTexture(static_cast<void*>(r), "lru-1vez-D", 0xD4, 0xD4, 0xD4))
+        SKIP("el renderer dummy no crea texturas");
+        
+    CHECK_EQ(f.cacheEvictions(), 1u);
+    CHECK_EQ(f.cacheDestroys(), 1u);
+    CHECK_EQ(f.cacheSize(), 3u);
+
+    // clearCache libera las 3 vivas (1+3=4) y es repetible sin doble-free.
+    f.clearCache();
+    CHECK_EQ(f.cacheSize(), 0u);
+    CHECK_EQ(f.cacheDestroys(), 4u);
+    
+    f.clearCache();
+    CHECK_EQ(f.cacheDestroys(), 4u);
+
+    // Reconstrucción tras clear: re-rasteriza (miss) y queda usable.
+    void* t = f.textTexture(static_cast<void*>(r), "lru-1vez-A", 0xD4, 0xD4, 0xD4);
+    if (!t) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheSize(), 1u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t), nullptr, nullptr) == 0);
+
+    // unload libera la viva (total 5); repetido no suma (sin doble-free).
+    f.unload();
+    CHECK_EQ(f.cacheSize(), 0u);
+    CHECK_EQ(f.cacheDestroys(), 5u);
+    
+    f.unload();
+    CHECK_EQ(f.cacheDestroys(), 5u);
+    f.setMaxCacheSizeForTests(0);
+}
+
+// Destrucción de la fuente y reconstrucción posterior: 
+// unload() vacía el caché (size 0); 
+// tras load() la misma clave re-rasteriza como miss 
+// (no hit sobre el ráster viejo) y es usable en el mismo renderer.
+TEST(guifont_sdl_lru_destruccion_fuente_y_reconstruccion) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    void* t1 = f.textTexture(static_cast<void*>(r), "lru-recon", 0xD4, 0xD4, 0xD4);
+    if (!t1) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheMisses(), 1u);
+    
+    f.unload();
+    CHECK(!f.ok());
+    CHECK_EQ(f.cacheSize(), 0u);
+
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+    CHECK_EQ(f.cacheSize(), 0u);
+    
+    void* t2 = f.textTexture(static_cast<void*>(r), "lru-recon", 0xD4, 0xD4, 0xD4);
+    if (!t2) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheMisses(), 2u);
+    CHECK_EQ(f.cacheHits(), 0u);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(t2), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+// textTexture con string_view no NUL-terminado: 
+// respeta la longitud y la vista comparte entrada de caché con el std::string equivalente 
+// (misma textura). La medición pura de textWidth está en test_guifont.cpp.
+TEST(guifont_sdl_stringview_textura_no_nul_respeta_longitud) {
+    GuiFont f;
+    if (!f.load(16)) SKIP("sin fuentes del sistema para GuiFont");
+
+    // Segmento interior sin NUL al final de la vista.
+    const std::string big = "xxHELLOyy";
+    const std::string_view viewHello(big.data() + 2, 5);  // "HELLO"
+    CHECK(big.data()[7] == 'y');  // el byte tras la vista no es NUL
+    CHECK_EQ(f.textWidth(viewHello), f.textWidth("HELLO"));
+
+    DummyVideo video;
+    if (!video.ok) SKIP("SDL video no disponible en este entorno");
+    
+    DummyPair win;
+    if (!win.ok) SKIP("renderer software dummy no disponible");
+    
+    SDL_Renderer* r = win.rA;
+    const unsigned long long missAntes = f.cacheMisses();
+    void* tView = f.textTexture(static_cast<void*>(r), viewHello, 0xD4, 0xD4, 0xD4);
+    if (!tView) SKIP("el renderer dummy no crea texturas");
+    CHECK_EQ(f.cacheMisses(), missAntes + 1);
+    
+    // Misma clave lógica: hit, mismo puntero, usable.
+    void* tStr = f.textTexture(static_cast<void*>(r), "HELLO", 0xD4, 0xD4, 0xD4);
+    CHECK(tStr == tView);
+    CHECK(SDL_RenderCopy(r, static_cast<SDL_Texture*>(tStr), nullptr, nullptr) == 0);
+    f.unload();
+}
+
+#endif  // HAVE_SDL2 && HAVE_SDL2_TTF
