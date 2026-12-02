@@ -1,0 +1,273 @@
+// ---------------------------------------------------------------------------
+// Chrome / barra de estado de dos filas.
+// Prefijo de tests: rchrome_
+//
+// Resumen:
+//   Verifica los bytes ANSI y el layout de la barra fija y de la fila de
+//   mensajes: formato nombre-ruta-ESTADO, indicador de modificado, bloques
+//   fijos (Ln,Col) y porcentaje, y la politica de sacrificio en terminales
+//   angostas.
+//
+// Casos que cubre:
+//   - presencia de las dos filas y estilo de la barra fija;
+//   - formato "nombre - ruta - ESTADO" y los cuatro estados;
+//   - indicador [*] (reserva, ajuste exacto y sin espacio disponible);
+//   - relleno hasta el ancho completo y terminales muy angostas;
+//   - bloque derecho (fila,columna) y porcentaje vertical;
+//   - sacrificio de la ruta antes que el nombre;
+//   - la fila de mensajes no compite con la barra fija.
+//
+// Invariantes:
+//   - la barra nunca desborda viewport.width;
+//   - nombre y estado se reservan antes que la ruta; el nombre no se corta
+//     para dejar entrar la ruta;
+//   - [*] se reserva entero cuando hay lugar y no se parte;
+//   - el bloque derecho permanece visible aunque el ancho sea minimo;
+//   - la segunda fila (mensajes) se trunca de forma independiente.
+//
+// Ejecutar solo este grupo:  make test-one FILTER='rchrome_*'
+// ---------------------------------------------------------------------------
+#include "test_framework.h"
+#include "helpers/renderer_test_fixtures.h"
+
+using namespace renderertest;
+
+// Debe haber exactamente una fila fija (fondo gris 60%) y una fila de
+// mensajes (sin estilo). El texto del mensaje no debe estar estilizado.
+TEST(rchrome_two_rows_present) {
+    std::string out = barFrame("/a/b.txt", false, "hola", State::Navegacion, 200);
+    CHECK(contains(out, kStatusBarStyle));
+    CHECK(contains(out, "hola"));
+    CHECK(!contains(out, std::string(kStatusBarStyle) + "hola"));
+}
+
+// <nombre> - <ruta> - <ESTADO>, en ese orden. Se compara sobre el texto plano (stripAnsi): 
+// los fragmentos llevan colores distintos
+// (nombre blanco, estado dorado) que rompen la contiguedad cruda.
+TEST(rchrome_left_format_name_path_estado) {
+    std::string out = barFrame("/home/alice/proyecto/odo.txt", false, "", State::Navegacion, 200);
+    CHECK(contains(stripAnsi(out), "odo.txt - /home/alice/proyecto - NAVEGACION"));
+}
+
+TEST(rchrome_modified_indicator) {
+    // Un cambio sin guardar agrega [*] junto al nombre
+    std::string out = barFrame("/home/a/x.cc", true, "", State::Navegacion, 200);
+    CHECK(contains(stripAnsi(out), "x.cc [*] - /home/a - NAVEGACION"));
+}
+
+// Un nombre de archivo largo + modified=true: el sufijo [*]
+// se RESERVA entero y NO debe perderse ni cortarse.
+// La parte del nombre es la que cede (se trunca), nunca el indicador,
+// para que el usuario siempre sepa que hay cambios sin guardar.
+TEST(rchrome_modified_indicator_survives_long_name) {
+    const std::string nombre = "un_archivo_muy_muy_largo_para_verificar_"
+                               "el_indicador_de_modificado_en_la_barra.txt";
+    std::string out = barFrame("/dir/" + nombre, true, "", State::Navegacion, 200);
+
+    CHECK(contains(out, "[*]"));
+    CHECK(!contains(out, "[*" ANSI_RESET));
+
+    // Con el mismo nombre pero sin cambios, el indicador no debe estar.
+    std::string limpio = barFrame("/dir/" + nombre, false, "", State::Navegacion, 200);
+    CHECK(!contains(limpio, "[*]"));
+}
+
+TEST(rchrome_modified_marker_exact_fit) {
+    std::string out = barFrame("/a/x.cc", true, "", State::Navegacion, 29);
+    CHECK(contains(out, " [*]"));
+    CHECK(contains(stripAnsi(out), "NAVEGACION"));
+    CHECK_EQ(barVisibleCols(out), 29);
+}
+
+TEST(rchrome_modified_marker_no_room_uses_modified_color) {
+    std::string out = barFrame("/a/x.cc", true, "", State::Navegacion, 28);
+    CHECK(!contains(stripAnsi(out), " [*]"));
+    CHECK(contains(out, std::string(kStatusBarModified)));
+    CHECK_EQ(barVisibleCols(out), 28);
+}
+
+// Caso extremo de la revision: 
+// ancho de terminal apenas mayor que la etiqueta de estado 
+// (Seleccion -> "SELECCION", 9 columnas).
+// Ahi partsBudget = budget - estadoW - sep podia volverse negativo y el
+// bloque final (" - SELECCION") exceder viewport.width.
+// El bloque Ln/Col fijo a la derecha tambien exige ancho: por eso recursemos la
+// ventana de anchos donde el presupuesto izquierdo queda en esa banda.
+TEST(rchrome_label_fills_whole_width_edge) {
+    for (int width = 15; width <= 40; ++width) {
+        std::string out = barFrame("/a/archivo.txt", false, "", State::Seleccion, width);
+        int barW = barVisibleCols(out);
+        CHECK(barW <= width); // nunca debe desbordar el ancho de la terminal
+    }
+}
+
+TEST(rchrome_label_fills_whole_width_edge_normal) {
+    // Mismo chequeo con NAVEGACION (10 cols), cuya banda desbordada cae en
+    // anchos un poco menores.
+    for (int width = 15; width <= 34; ++width) {
+        std::string out = barFrame("/a/archivo.txt", false, "", State::Navegacion, width);
+        int barW = barVisibleCols(out);
+        CHECK(barW <= width);
+    }
+}
+
+TEST(rchrome_state_labels) {
+    // SELECCION y COMANDO se mapean 1 a 1 con los estados Seleccion y Prefix.
+    std::string sel = barFrame("/a.txt", false, "", State::Seleccion, 200);
+    CHECK(contains(stripAnsi(sel), "a.txt - / - SELECCION"));
+
+    std::string pre = barFrame("/a.txt", false, "", State::Prefix, 200);
+    CHECK(contains(stripAnsi(pre), "a.txt - / - COMANDO"));
+}
+
+TEST(rchrome_right_block_always_visible) {
+    // (fila,columna) y el porcentaje de altura siempre se muestran, anclados
+    // a la derecha, incluso en una terminal estrecha: no es un derrota del
+    // sacrificio. Con un documento de una sola linea, la posicion del cursor
+    // (linea 0) es 0% del archivo.
+    std::string out = barFrame(
+        "/data/muy/largo/dir/de/archivos/nombre.txt", false, "",
+        State::Navegacion, 20);
+    CHECK(contains(out, "(1,1)"));
+    CHECK(contains(stripAnsi(out), "0%"));
+}
+
+// El bloque derecho conserva (fila,columna) y agrega la posicion vertical
+// del cursor como porcentaje del archivo: 
+// 0% en la primera linea, 100% en la ultima. 
+// En un doc de 6 lineas, la linea 2 esta al 40% (2 / (6-1)).
+TEST(rchrome_cursor_percentage_position) {
+    const int lines = 6;
+    for (int cursorLine : {0, 2, 5}) {
+        Document doc;
+        doc.restore(std::vector<std::string>(static_cast<size_t>(lines), "x"));
+        Viewport v;
+        v.top = 0;
+        v.height = 1;
+        v.width = 200;
+        Cursor c;
+        c.line = cursorLine;
+        c.col = 0;
+        TtyRenderer r;
+        
+        int expected = (cursorLine * 100) / (lines - 1);
+        std::string out = r.buildScreen(doc, c, v, "/a.txt", false,
+                                        makeChromeRequest("", State::Navegacion),
+                                        std::nullopt);
+        CHECK(contains(stripAnsi(out), std::to_string(expected) + "%"));
+    }
+}
+
+// Terminal no muy ancha: 
+// la ruta cede con "..." al inicio, el nombre y los bloques (linea,col) / % se mantienen enteros.
+TEST(rchrome_path_sacrificed_before_name) {
+    std::string out = barFrame(
+        "/a/very/long/directory/chain/for/the/path/iz/archivo.txt", false, "", State::Navegacion, 55);
+    CHECK(contains(out, "archivo.txt"));     // nombre intacto
+    CHECK(contains(out, "..."));             // la ruta se corto con "..." al inicio
+    CHECK(contains(out, "NAVEGACION"));      // etiqueta de estado intacta
+    CHECK(contains(out, "(1,1)"));
+}
+
+// El nombre se reserva primero; 
+// la ruta toma SOLO lo que sobra y se agota (hasta "..." ) antes de tocar el nombre. 
+// En un presupuesto apretado, el nombre queda completo y la ruta se reduce a lo minimo.
+// (El ancho considera el padding de la barra y el bloque %:
+// con mas columnas la ruta mostraria mas alla de "...".)
+TEST(rchrome_path_uses_rest_after_name_reserved) {
+    std::string out = barFrame("/some/verylongdirectorychainloading/ending.txt", false, "", State::Navegacion, 41);
+    CHECK(contains(stripAnsi(out), "ending.txt - ... - NAVEGACION"));
+    // La ruta casi no deja componente visible: su nombre de archivo no debe colarse en el recorte.
+    CHECK(!contains(out, "verylongdirectory"));
+}
+
+TEST(rchrome_second_row_message_independent) {
+    // La MessageBar es propia: se muestra tal cual y se trunca al
+    // ancho de la terminal (descontando el padding de la barra superior)
+    // sin competir con la barra fija.
+    std::string out = barFrame("/a.txt", false, "mensaje de estado", State::Navegacion, 15);
+    CHECK(contains(out, "mensaje de "));           // truncado a 11 columnas (15 - 1 izq - 3 der)
+    CHECK(!contains(out, "mensaje de estado"));    // el texto sigue alineado con la barra
+    // La barra fija tiene su propio ancho: en 15 columnas el bloque
+    // (fila,col) cabe (no depende del mensaje).
+    CHECK(contains(out, "(1,1)"));
+}
+
+// Los 4 estados producen su etiqueta, mapeando State -> text.
+TEST(rchrome_state_label_all_states) {
+    struct Case { 
+        State s;
+        const char* label;
+    };
+
+    Case cases[] = {
+        {State::Navegacion, "NAVEGACION"},
+        {State::Interaccion, "INTERACCION"},
+        {State::Seleccion, "SELECCION"},
+        {State::Prefix, "COMANDO"},
+    };
+
+    for (const auto& c : cases) {
+        std::string out = barFrame("/a.txt", false, "", c.s, 200);
+        CHECK(contains(out, " - " + std::string(c.label)));
+        std::string expected = " - " + std::string(c.label);
+        CHECK(contains(out, expected));
+    }
+}
+
+// La etiqueta de estado no se pierde ni se convierte en otra cosa
+// cuando hay [*] ambos coexisten.
+TEST(rchrome_state_label_persists_across_modified) {
+    std::string out = barFrame("/a/b.txt", true, "", State::Interaccion, 200);
+    CHECK(contains(out, "[*]"));
+    CHECK(contains(out, "INTERACCION"));
+}
+
+// El mensaje de estado (MessageBar, sin inverso)
+// no pisa la etiqueta de la barra fija: ambas filas coexisten.
+TEST(rchrome_state_label_not_overwritten_by_message) {
+    std::string out = barFrame("/a/b.txt", false, "mensaje de estado", State::Seleccion, 200);
+    CHECK(contains(out, "SELECCION"));
+    CHECK(contains(out, "mensaje de estado"));
+}
+
+// Terminal angosta: 
+// la etiqueta de estado es de bajo sacrificio y, por encima de la cota minima del bloque Ln/Col, 
+// la barra nunca debe desbordar la terminal.
+TEST(rchrome_state_label_survives_narrow_terminal) {
+    for (int width = 15; width <= 30; ++width) {
+        std::string out = barFrame("/a/archivo.txt", false, "", State::Prefix, width);
+        int barW = barVisibleCols(out);
+        CHECK(barW <= width);
+    }
+}
+
+TEST(rchrome_state_label_with_long_filename) {
+    // Nombre de archivo largo: se trunca el nombre/ruta, no el estado.
+    const std::string nombre = "un_archivo_absurdamente_largo_para_la_barra_"
+                               "de_estado_del_editor_de_texto_en_cpp.txt";
+    std::string out = barFrame("/dir/" + nombre, false, "", State::Seleccion, 200);
+    CHECK(contains(out, "SELECCION"));
+}
+
+// Combinacion estado + modified: 
+// con cualquiera de los 4 estados la barra muestra [*] y la etiqueta correcta a la vez.
+TEST(rchrome_state_and_modified_each_state) {
+    struct Case { 
+        State s;
+        const char* label;
+    };
+    
+    Case cases[] = {
+        {State::Navegacion, "NAVEGACION"},
+        {State::Interaccion, "INTERACCION"},
+        {State::Seleccion, "SELECCION"},
+        {State::Prefix, "COMANDO"},
+    };
+    
+    for (const auto& c : cases) {
+        std::string out = barFrame("/a/b.txt", true, "", c.s, 200);
+        CHECK(contains(out, "[*]"));
+        CHECK(contains(out, " - " + std::string(c.label)));
+    }
+}

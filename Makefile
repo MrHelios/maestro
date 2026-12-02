@@ -403,8 +403,8 @@ test-one-flags = $(if $(SAN),$(CXXFLAGS) $(SANFLAGS),$(CXXFLAGS))
 
 test-one: $(test-one-core-objs) | $(test-one-build-dir)
 	@if [ -z "$(FILTER)" ]; then \
-		echo "Error: Debes especificar FILTER. Ejemplo: make test-one FILTER='renderer_no_selection'"; \
-		echo "  FILTER usa patron gtest ( * : - ). Ej: '*renderer*', 'renderer_*:-*utf8*'"; \
+		echo "Error: Debes especificar FILTER. Ejemplo: make test-one FILTER='rsel_no_selection'"; \
+		echo "  FILTER usa patron gtest ( * : - ). Ej: '*renderer*', 'rsel_*:-*utf8*'"; \
 		echo "  Opcional: SAN=1 para sanitizers"; \
 		exit 1; \
 	fi

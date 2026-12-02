@@ -3,9 +3,9 @@
 #include <vector>
 
 // Constantes legacy del TtyTheme dark (valores del esquema anterior).
-// Fuente unica para los tests que verifican colores ANSI: test_renderer,
-// test_theme y los tests de interaction via test_support.h (que incluye
-// este helper en vez de redefinirlas).
+// Fuente unica para los tests que verifican colores ANSI: la suite de
+// rendering (test_renderer_*.cpp), test_theme y los tests de interaction via
+// test_support.h (que incluye este helper en vez de redefinirlas).
 constexpr const char* kCurrentLineStyle =
     "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m";
 constexpr const char* kListSelectedStyle =
