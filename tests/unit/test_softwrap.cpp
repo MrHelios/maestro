@@ -3,6 +3,7 @@
 
 #include "test_framework.h"
 
+#include "base/utf8.h"
 #include "document/Document.h"
 #include "document/Position.h"
 #include "layout/SoftWrap.h"
@@ -13,6 +14,71 @@ Document docOf(const std::vector<std::string>& lines) {
     Document d;
     d.restore(lines);
     return d;
+}
+
+// Garantia que consume el render: byteBegin/byteEnd delimitan exactamente la
+// fila visual, empiezan/terminan en celdas UTF-8 validas, son contiguos entre
+// filas de la misma linea y columnBegin/columnEnd corresponden a esos bytes.
+// Un rango no vacio (byteEnd > byteBegin) es la convencion que indica que los
+// offsets vienen del indice y son utilizables.
+void checkVisualRowByteGuarantee(const Document& doc,
+                                 const softwrap::Index& idx,
+                                 int& rows, int& continuations) {
+    for (int lineIdx = 0; lineIdx < doc.lineCount(); ++lineIdx) {
+        const std::string& line = doc.lineAt(lineIdx);
+        const int n = static_cast<int>(line.size());
+        const int totalCols = utf8::columnOf(line, n);
+
+        CHECK(idx.coversLine(lineIdx));
+        const int first = idx.firstRowOfLine(lineIdx);
+        const int count = idx.rowsInLine(lineIdx);
+        CHECK(first >= 0);
+        CHECK(count >= 1);
+
+        int prevEndByte = 0;
+        int prevEndCol = 0;
+        for (int k = 0; k < count; ++k) {
+            const softwrap::VisualRow& vr = idx.rowAt(first + k);
+            CHECK_EQ(vr.docLine, lineIdx);
+            CHECK(vr.byteBegin >= 0);
+            CHECK(vr.byteEnd >= vr.byteBegin);
+            CHECK(vr.byteEnd <= n);
+            CHECK(utf8::isCellStart(line, vr.byteBegin) || vr.byteBegin == n);
+            CHECK(utf8::isCellStart(line, vr.byteEnd) || vr.byteEnd == n);
+            CHECK_EQ(utf8::columnOf(line, vr.byteBegin), vr.columnBegin);
+            CHECK_EQ(utf8::columnOf(line, vr.byteEnd), vr.columnEnd);
+            CHECK_EQ(vr.firstOfLine, k == 0);
+            CHECK_EQ(vr.lastOfLine, k == count - 1);
+
+            if (k == 0) {
+                CHECK_EQ(vr.byteBegin, 0);
+                CHECK_EQ(vr.columnBegin, 0);
+            } else {
+                CHECK_EQ(vr.byteBegin, prevEndByte);
+                CHECK_EQ(vr.columnBegin, prevEndCol);
+            }
+            if (k + 1 == count) {
+                CHECK_EQ(vr.byteEnd, n);
+                CHECK_EQ(vr.columnEnd, totalCols);
+            }
+
+            // La convencion solo es valida si las filas no vacias traen rango.
+            if (n > 0) CHECK(vr.byteEnd > vr.byteBegin);
+
+            // El texto por bytes debe coincidir con el que resolverian las
+            // columnas (camino anterior del render).
+            CHECK_EQ(
+                std::string(line.substr(
+                    static_cast<size_t>(vr.byteBegin),
+                    static_cast<size_t>(vr.byteEnd - vr.byteBegin))),
+                std::string(utf8::range(line, vr.columnBegin, vr.columnEnd)));
+
+            prevEndByte = vr.byteEnd;
+            prevEndCol = vr.columnEnd;
+            ++rows;
+            if (vr.byteBegin > 0) ++continuations;
+        }
+    }
 }
 
 } // namespace
@@ -85,6 +151,54 @@ TEST(softwrap_rows_and_boundary_affinity) {
     CHECK(idx.positionAt(d, 1, 0) == (Position{0, 5}));
     // En la última fila de la línea sí se alcanza el fin exclusivo.
     CHECK(idx.positionAt(d, 1, 5) == (Position{0, 10}));
+}
+
+TEST(softwrap_visual_row_byte_ranges_are_exact) {
+    Document d = docOf({
+        "int main() { return 42; }",
+        "  return \u00e1\u00e9\tfin;",
+        "",
+        "\t\tx = 1; // \u4e2d\u6587",
+        "\u4e2d\u6587\u5b57\u7b26\u6d4b\u8bd5",
+        "\U0001F600 emoji \U0001F600",
+        std::string("bad ") + '\xFF' + '\xFE' + '\x80' + '\xC3' + '\x28',
+        "    \t  wide\tand\tmore",
+    });
+
+    for (int width : {1, 2, 3, 5, 7, 12, 20}) {
+        softwrap::Index idx;
+        CHECK(idx.ensure(d, width, true, 0, 1000));
+        CHECK(idx.enabled());
+
+        int rows = 0;
+        int continuations = 0;
+        checkVisualRowByteGuarantee(d, idx, rows, continuations);
+
+        CHECK(rows >= d.lineCount());
+        if (width <= 12) CHECK(continuations > 0);
+    }
+}
+
+TEST(softwrap_visual_row_byte_ranges_survive_incremental_update) {
+    Document d = docOf({"abc", "x"});
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, 5, true, 0, 1000));
+
+    int rows = 0;
+    int continuations = 0;
+    checkVisualRowByteGuarantee(d, idx, rows, continuations);
+    CHECK(continuations == 0);
+
+    // La linea crece con UTF-8, tab y emoji: updateLine debe mantener la
+    // misma garantia de offsets que la construccion inicial.
+    d.restore({"\u00e1\u00e9\t\u4e2d\u6587 \U0001F600 incremental", "x"});
+    idx.markLineDirty(0);
+    CHECK(idx.ensure(d, 5, true, 0, 1000));
+
+    rows = 0;
+    continuations = 0;
+    checkVisualRowByteGuarantee(d, idx, rows, continuations);
+    CHECK(continuations > 0);
 }
 
 TEST(softwrap_incremental_update_shifts_later_lines) {

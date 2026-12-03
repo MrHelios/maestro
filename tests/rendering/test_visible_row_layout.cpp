@@ -13,10 +13,14 @@
 //   - conversion columna->bytes del rango visible;
 //   - uso del hint de soft-wrap (byteBegin/columnBegin) sin cambiar el
 //     resultado;
+//   - uso directo de byteBegin/byteEnd para el texto visible de la fila;
+//   - rango de bytes sin wrap derivado una sola vez del scroll horizontal;
 //   - buildContentRow contra la implementacion de referencia, con seleccion,
 //     busqueda, brackets, solapamientos y cortes dentro de celdas UTF-8;
 //   - filas obtenidas de un softwrap::Index real, validando los campos de
-//     VisualRow en vez de geometrias de continuacion sinteticas.
+//     VisualRow en vez de geometrias de continuacion sinteticas;
+//   - filtrado por bytes de overlays/spans reales que caen antes, despues y
+//     cruzando los bordes de una fila de soft-wrap.
 //
 // Invariantes:
 //   - clampedColumnOfByte() coincide con utf8::columnOf() dentro de la region
@@ -77,7 +81,6 @@ std::vector<std::string> buildCorpus() {
     return lines;
 }
 
-
 bool sameStyledRow(const StyledRow& a, const StyledRow& b) {
     if (a.isCurrentLine != b.isCurrentLine) return false;
     if (a.segs.size() != b.segs.size()) return false;
@@ -92,18 +95,30 @@ bool sameStyledRow(const StyledRow& a, const StyledRow& b) {
     return true;
 }
 
+std::string contentText(const StyledRow& row) {
+    std::string out;
+    for (const auto& s : row.segs) {
+        if (s.role == StyleRole::Gutter || s.role == StyleRole::GutterCurrent ||
+            s.role == StyleRole::GutterBlank)
+            continue;
+        out.append(s.text.data(), s.text.size());
+    }
+    return out;
+}
+
 struct Geo { int begin; int end; int textWidth; bool first; };
 
 std::vector<Geo> buildGeometries(const std::string& line) {
     std::vector<Geo> g;
     auto add = [&](int b, int e) {
-        const int tw = (e > b) ? (e - b) : 20;   // columnEnd <= columnBegin => textWidth
+        const int tw = (e > b) ? (e - b) : 20;    // columnEnd <= columnBegin => textWidth
         g.push_back({b, e, tw, b == 0});
     };
     add(0, 5); add(0, 20);
     add(3, 8); add(5, 10); add(6, 26);            // cortan celdas anchas y tabs
     add(40, 60);                                  // linea mas corta que visBegin
     add(7, 0);                                    // columnEnd invalido => visBegin + textWidth
+
     // Continuaciones reales de softwrap, ancho 5, hasta cubrir la linea.
     const int total = utf8::columnOf(line, static_cast<int>(line.size()));
     for (int b = 5; b < total; b += 5) add(b, b + 5);
@@ -293,6 +308,92 @@ TEST(vrow_layout_equivalencia_utf8) {
     }
 }
 
+// El render usa directamente byteBegin/byteEnd cuando el indice de soft-wrap
+// ya resolvio la fila. Geometrias sinteticas con columnas distintas prueban
+// que el texto visible sale de los bytes, no de re-resolver el rango.
+TEST(vrow_usa_bytes_directos_de_softwrap) {
+    Document doc;
+    doc.restore({"abcdef"});
+    FrameBuilder fb;
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 5;
+    vp.width = 80;
+    const int gutterW = gutterWidth(doc.lineCount(), vp.width);
+    Cursor cur;
+    cur.line = -1;
+
+    // Bytes [2,5) = "cde"; columnas [4,7) deliberadamente distintas.
+    softwrap::VisualRow vr{0, 2, 5, 4, 7, false, false};
+    StyledRow row = fb.buildContentRow(
+        doc, cur, vp, std::nullopt, std::nullopt, std::nullopt,
+        std::nullopt, vr, gutterW, 20);
+    CHECK_EQ(contentText(row), std::string("cde"));
+}
+
+// Sin wrap, el rango visible de bytes se deriva una sola vez de las columnas
+// (scroll horizontal incluido) y debe coincidir con la referencia UTF-8.
+TEST(vrow_sin_wrap_bytes_scroll_horizontal) {
+    const auto lines = buildCorpus();
+    for (int li = 0; li < static_cast<int>(lines.size()); ++li) {
+        Document doc;
+        doc.restore(lines);
+        FrameBuilder fb;
+        fb.activeCache().setLanguage(SyntaxLanguage::Cpp);
+        fb.activeCache().ensureValid(doc, doc.lineCount());
+        const auto& spans = fb.activeCache().spansFor(li);
+
+        Viewport vp;
+        vp.top = 0;
+        vp.left = 0;
+        vp.height = 5;
+        vp.width = 80;
+        const int gutterW = gutterWidth(doc.lineCount(), vp.width);
+        const auto cand = candidateOffsets(lines[static_cast<size_t>(li)]);
+        const int c0 = cand[cand.size() / 2];
+        const int c1 = cand.back();
+        const std::vector<Overlays> overlays = {
+            {std::nullopt, std::nullopt, std::nullopt, std::nullopt, "none"},
+            {span1(li, c0, c1), std::nullopt, std::nullopt, std::nullopt, "sel"},
+            {std::nullopt, span1(li, c0, c1), std::nullopt, std::nullopt, "search"},
+            {std::nullopt, std::nullopt, span1(li, c0, c0 + 1),
+             span1(li, c1, c1 + 1), "brackets"},
+            {span1(li, c0, c1), span1(li, c1, c0 + 1),
+             span1(li, c0, c0 + 1), std::nullopt, "all"},
+        };
+
+        for (int cursorLine : {li, -1}) {
+            Cursor cur;
+            cur.line = cursorLine;
+            cur.col = 0;
+            for (int left : {0, 1, 2, 3, 5, 6, 10, 40}) {
+                Viewport vpL = vp;
+                vpL.left = left;
+                for (int textWidth : {1, 5, 20}) {
+                    softwrap::VisualRow refVrow{
+                        li, 0, 0, left, left + textWidth, true, true};
+                    for (const auto& ov : overlays) {
+                        StyledRow neu = fb.buildContentRow(
+                            doc, cur, vpL, ov.sel, ov.search, ov.brOpen,
+                            ov.brClose, li, gutterW, textWidth);
+                        StyledRow ref = test_support::buildContentRowReference(
+                            doc, cur, vpL, ov.sel, ov.search, ov.brOpen,
+                            ov.brClose, refVrow, gutterW, textWidth, spans);
+                        const bool ok = sameStyledRow(ref, neu);
+                        if (!ok)
+                            std::fprintf(stderr,
+                                "DIFF nonwrap line=%d cursor=%d left=%d tw=%d overlay=%s\n",
+                                li, cursorLine, left, textWidth, ov.name);
+                        CHECK(ok);
+                    }
+                }
+            }
+        }
+    }
+}
+
 // El hint (byteBegin/columnBegin del indice de soft-wrap) debe saltar el
 // prefijo sin cambiar la tabla dentro de la ventana ni el rango visible.
 TEST(vrow_hint_softwrap) {
@@ -336,6 +437,168 @@ TEST(vrow_hint_softwrap) {
             }
         }
     }
+}
+
+// Filtrado por bytes con filas reales de softwrap::Index.
+//
+// Para cada fila se generan overlays que caen completamente antes del inicio
+// de la fila, que cruzan cada borde y que caen completamente despues del
+// final. El prefiltro por bytes solo puede descartar lo que no tiene
+// representacion visible; el resultado debe seguir coincidiendo con la
+// implementacion de referencia. Tambien se cuentan los spans sintacticos
+// reales para garantizar que las cuatro situaciones ocurren de verdad.
+TEST(vrow_integracion_filtrado_bytes_softwrap_real) {
+    // Corpus propio: cada linea contiene tokens/strings/comentarios mas
+    // largos que el ancho de wrap, asi los spans de sintaxis se parten entre
+    // filas y se ejercitan los cruces de borde en todos los anchos.
+    const std::vector<std::string> src = {
+        "int alpha = 1; // a very long trailing comment that soft wrap splits",
+        "const char* s = \"a long string literal crossing every wrap boundary\";",
+        "int beta = 2; const char* t = \"another long literal crossing rows\"; // tail",
+        "struct Thing { int field; }; // comment with enough words to split here",
+        "int gamma = 3;",
+    };
+    Document doc;
+    doc.restore(src);
+
+    FrameBuilder fb;
+    fb.activeCache().setLanguage(SyntaxLanguage::Cpp);
+    fb.activeCache().ensureValid(doc, doc.lineCount());
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 24;
+    vp.width = 80;
+    const int gutterW = gutterWidth(doc.lineCount(), vp.width);
+
+    Cursor cur;
+    cur.line = 0;
+    cur.col = 0;
+
+    // Cobertura observada sobre los spans reales de sintaxis.
+    int spanBefore = 0, spanCrossLeft = 0, spanInside = 0;
+    int spanCrossRight = 0, spanAfter = 0;
+    // Cobertura con overlays explicitos.
+    int overlayBefore = 0, overlayAfter = 0;
+    int overlayCrossLeft = 0, overlayCrossRight = 0;
+
+    for (int textWidth : {4, 6, 8, 12, 20}) {
+        softwrap::Index idx;
+        CHECK(idx.ensure(doc, textWidth, true, 0, 1000));
+        CHECK(idx.enabled());
+
+        for (int r = 0; r < idx.rowCount(); ++r) {
+            const softwrap::VisualRow& vr = idx.rowAt(r);
+            if (vr.docLine >= doc.lineCount()) continue;
+            const std::string& line = doc.lineAt(vr.docLine);
+            const int n = static_cast<int>(line.size());
+            // La convencion de VisualRow solo garantiza offsets para filas
+            // no vacias.
+            if (vr.byteEnd <= vr.byteBegin) continue;
+            const auto& spans = fb.activeCache().spansFor(vr.docLine);
+
+            for (const auto& sp : spans) {
+                const int sb = static_cast<int>(sp.begin);
+                const int se = static_cast<int>(sp.end);
+                if (se <= vr.byteBegin) ++spanBefore;
+                else if (sb >= vr.byteEnd) ++spanAfter;
+                else {
+                    if (sb < vr.byteBegin) ++spanCrossLeft;
+                    if (se > vr.byteEnd) ++spanCrossRight;
+                    if (sb >= vr.byteBegin && se <= vr.byteEnd) ++spanInside;
+                }
+            }
+
+            auto compare = [&](const std::optional<Normalized>& sel,
+                               const std::optional<Normalized>& search,
+                               const std::optional<Normalized>& brOpen,
+                               const std::optional<Normalized>& brClose,
+                               const char* label) {
+                StyledRow ref = test_support::buildContentRowReference(
+                    doc, cur, vp, sel, search, brOpen, brClose, vr, gutterW,
+                    textWidth, spans);
+                StyledRow neu = fb.buildContentRow(
+                    doc, cur, vp, sel, search, brOpen, brClose, vr, gutterW,
+                    textWidth);
+                const bool ok = sameStyledRow(ref, neu);
+                if (!ok)
+                    std::fprintf(
+                        stderr,
+                        "DIFF filtro row=%d line=%d bytes=[%d,%d) cols=[%d,%d) tw=%d %s\n",
+                        r, vr.docLine, vr.byteBegin, vr.byteEnd, vr.columnBegin,
+                        vr.columnEnd, textWidth, label);
+                CHECK(ok);
+            };
+
+            compare(std::nullopt, std::nullopt, std::nullopt, std::nullopt,
+                    "none");
+
+            // Completamente antes del inicio de la fila.
+            if (vr.byteBegin > 0) {
+                ++overlayBefore;
+                compare(span1(vr.docLine, 0, vr.byteBegin), std::nullopt,
+                        std::nullopt, std::nullopt, "sel antes");
+                compare(std::nullopt, std::nullopt,
+                        span1(vr.docLine, 0, vr.byteBegin), std::nullopt,
+                        "bracket antes");
+            }
+
+            // Empieza antes del inicio y termina dentro de la fila.
+            if (vr.byteBegin > 0) {
+                ++overlayCrossLeft;
+                const int end = std::min(vr.byteEnd, vr.byteBegin + 1);
+                compare(span1(vr.docLine, vr.byteBegin - 1, end), std::nullopt,
+                        std::nullopt, std::nullopt, "sel cruza inicio");
+            }
+
+            // Empieza dentro de la fila y termina despues del final.
+            if (vr.byteEnd < n) {
+                ++overlayCrossRight;
+                const int begin = std::max(vr.byteBegin, vr.byteEnd - 1);
+                compare(std::nullopt,
+                        span1(vr.docLine, begin, std::min(n, vr.byteEnd + 1)),
+                        std::nullopt, std::nullopt, "search cruza fin");
+            }
+
+            // Completamente despues del final de la fila.
+            if (vr.byteEnd < n) {
+                ++overlayAfter;
+                compare(std::nullopt,
+                        span1(vr.docLine, vr.byteEnd,
+                              std::min(n, vr.byteEnd + 1)),
+                        std::nullopt, std::nullopt, "search despues");
+                compare(std::nullopt, std::nullopt, std::nullopt,
+                        span1(vr.docLine, vr.byteEnd,
+                              std::min(n, vr.byteEnd + 1)),
+                        "bracket despues");
+            }
+
+            // Seleccion a un lado, search y brackets al otro: mezcla de
+            // intervalos descartados y conservados en el mismo render.
+            if (vr.byteBegin > 0 && vr.byteEnd < n) {
+                compare(span1(vr.docLine, 0, vr.byteBegin),
+                        span1(vr.docLine, vr.byteEnd,
+                              std::min(n, vr.byteEnd + 1)),
+                        span1(vr.docLine, vr.byteBegin - 1, vr.byteBegin),
+                        span1(vr.docLine, vr.byteEnd,
+                              std::min(n, vr.byteEnd + 1)),
+                        "sel+bracket ambos lados");
+            }
+        }
+    }
+
+    // El prefiltro por bytes se ejerce en los cuatro frentes, con spans
+    // reales de sintaxis y con overlays explicitos.
+    CHECK(spanBefore > 0);
+    CHECK(spanCrossLeft > 0);
+    CHECK(spanInside > 0);
+    CHECK(spanCrossRight > 0);
+    CHECK(spanAfter > 0);
+    CHECK(overlayBefore > 0);
+    CHECK(overlayCrossLeft > 0);
+    CHECK(overlayCrossRight > 0);
+    CHECK(overlayAfter > 0);
 }
 
 // Integracion real:

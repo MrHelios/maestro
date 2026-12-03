@@ -17,6 +17,12 @@ namespace softwrap {
 // ---------------------------------------------------------------------------
 struct VisualRow {
     int docLine = 0;            // línea del documento (0-based)
+    // Rango de bytes de la fila visual, válido cuando lo proporciona SoftWrap:Index.
+    // En el modo sin wrap ambos campos permanecen en cero.
+    // Un rango no vacío (byteEnd > byteBegin) indica que los offsets están disponibles
+    // el render lo usa directamente (line.substr) en vez de volver a resolverlo por columnas.
+    // El índice garantiza que ambos son límites de celda UTF-8, que son contiguos entre filas de la misma
+    // línea y que columnBegin/columnEnd corresponden a esos bytes.
     int byteBegin = 0;          // byte inicial en la línea (inclusive)
     int byteEnd = 0;            // byte final en la línea (exclusive)
     int columnBegin = 0;        // columna visual absoluta en la línea (inclusive)
@@ -25,10 +31,11 @@ struct VisualRow {
     bool lastOfLine = true;     // última fila visual de la línea lógica
 };
 
-// Afinidad visual en los límites del wrap. Una misma Position lógica puede
-// representar el final de una fila visual y el comienzo de la siguiente.
+// Afinidad visual en los límites del wrap.
+// Una misma Position logica puede representar el final de una fila visual 
+// y el comienzo de la siguiente.
 //   Start: en un límite pertenece a la fila siguiente (cursor que avanza).
-//   End:   en un límite pertenece a la fila anterior (cursor al final).
+//   End:   en un límite pertenece a la fila anterior  (cursor al final).
 enum class VisualAffinity { Start, End };
 
 inline bool isMarkdownFilename(const std::string& filename) {

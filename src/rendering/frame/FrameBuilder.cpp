@@ -385,32 +385,65 @@ StyledRow FrameBuilder::buildContentRow(
         emit.emitAt(s, gutterRole);
     }
 
-    // Para wrap: viewport.left = 0, rango visual es la fila visual completa
+    // Rango visible de esta fila
+    // Con soft-wrap lo aporta el indice (byteBegin/byteEnd)
+    // sin wrap se deriva UNA sola vez de las columnas visibles (scroll horizontal incluido)
+    // y se reutiliza para el texto y para descartar overlays/spans por interseccion de bytes.
     int absoluteVisStart = vrow.columnBegin;
     int absoluteVisEnd = vrow.columnEnd;
     if (absoluteVisEnd <= absoluteVisStart) absoluteVisEnd = absoluteVisStart + textWidth;
+
+    const int lineSize = static_cast<int>(line.size());
+    // Convencion de VisualRow:
+    // un rango no vacio indica que SoftWrap::Index aporto los offsets
+    // sin wrap ambos campos quedan en cero.
+    const bool hasRowBytes = vrow.byteEnd > vrow.byteBegin;
+    const bool needsColumnMap = mergedCount > 0 || bracketCount > 0 || !spans.empty();
+    int visibleByteBegin = 0;
+    int visibleByteEnd = 0;
+    bool exactByteBegin = false;
+
     instrument::setTag(instrument::Utf8Tag::RangeVisibleRaw);
-    // Con soft-wrap, byteBegin/columnBegin son el checkpoint exacto del inicio de esta fila visual:
-    // evita recorrer desde byte 0 el prefijo ya resuelto por el indice
-    // En el wrapper sin wrap byteBegin == 0 (columnBegin es el scroll horizontal),
-    // asi que arrancamos desde 0 para no confundir ambos.
-    const int hintByte = vrow.byteBegin;
-    const int hintCol = hintByte > 0 ? vrow.columnBegin : 0;
-    layout_.build(line, absoluteVisStart, absoluteVisEnd, hintByte, hintCol);
-    const auto [vb, ve] = layout_.byteRange(absoluteVisStart, absoluteVisEnd);
-    const std::string_view visibleRaw(line.data() + vb, static_cast<size_t>(ve - vb));
+    if (hasRowBytes) {
+        // El indice ya calculo los bytes de la fila:
+        // usarlos directamente evita volver a resolver el rango por columnas.
+        // Solo se construye la tabla byte->columna si hay overlays o spans que la necesiten.
+        visibleByteBegin = std::clamp(vrow.byteBegin, 0, lineSize);
+        visibleByteEnd = std::clamp(vrow.byteEnd, visibleByteBegin, lineSize);
+        exactByteBegin = true;
+        if (needsColumnMap)
+            layout_.build(line, absoluteVisStart, absoluteVisEnd, visibleByteBegin, vrow.columnBegin);
+    } else {
+        // Sin wrap: 
+        // un unico barrido hasta absoluteVisEnd resuelve el rango visible de bytes 
+        // (incluido el caso de una celda ancha que cruza el borde izq)
+        // y deja la tabla lista para los overlays.
+        layout_.build(line, absoluteVisStart, absoluteVisEnd);
+        const auto [vb, ve] = layout_.byteRange(absoluteVisStart, absoluteVisEnd);
+        visibleByteBegin = vb;
+        visibleByteEnd = ve;
+        exactByteBegin = visibleByteBegin == lineSize ||
+                         layout_.clampedColumnOfByte(visibleByteBegin) == absoluteVisStart;
+    }
     instrument::clearTag();
+
+    const bool useByteFilter = visibleByteBegin < visibleByteEnd;
+    const std::string_view visibleRaw(
+        line.data() + visibleByteBegin,
+        static_cast<size_t>(visibleByteEnd - visibleByteBegin));
     instrument::setTag(instrument::Utf8Tag::ExpandTabs);
     const size_t vstart = row.arena.size();
     utf8::expandTabsInto(row.arena, visibleRaw, absoluteVisStart);
     instrument::clearTag();
-    const std::string_view visible(row.arena.data() + vstart,
-                                   row.arena.size() - vstart);
+    const std::string_view visible(row.arena.data() + vstart, row.arena.size() - vstart);
 
     std::pair<int, int> visibleSel[2];
     int visibleSelCount = 0;
     for (int i = 0; i < mergedCount; ++i) {
         auto p = merged[i];
+        // Interseccion por bytes antes de convertir a columnas.
+        if (useByteFilter && ((exactByteBegin && p.second <= visibleByteBegin) || p.first >= visibleByteEnd))
+            continue;
         instrument::setTag(instrument::Utf8Tag::ColumnOfSelection);
         int absoluteSc = layout_.clampedColumnOfByte(p.first);
         int absoluteEc = layout_.clampedColumnOfByte(p.second);
@@ -426,6 +459,8 @@ StyledRow FrameBuilder::buildContentRow(
     int visibleBracketCount = 0;
     for (int i = 0; i < bracketCount; ++i) {
         auto p = bracketIntervals[i];
+        if (useByteFilter && ((exactByteBegin && p.second <= visibleByteBegin) || p.first >= visibleByteEnd))
+            continue;
         instrument::setTag(instrument::Utf8Tag::ColumnOfBracket);
         int absoluteSc = layout_.clampedColumnOfByte(p.first);
         int absoluteEc = layout_.clampedColumnOfByte(p.second);
@@ -440,11 +475,18 @@ StyledRow FrameBuilder::buildContentRow(
     synVis_.clear();
     synVis_.reserve(spans.size());
     for (auto& sp : spans) {
-        instrument::setTag(instrument::Utf8Tag::ColumnOfSyntax);
         const int sb = static_cast<int>(sp.begin);
+        const int se = static_cast<int>(sp.end);
+        // Interseccion por bytes: 
+        // descarta los spans fuera de la fila antes de convertirlos a columnas. 
+        // Con rango visible vacio se conserva el camino por columnas 
+        // (un span puede cruzar la ventana por una celda ancha y el resultado no debe cambiar).
+        if (useByteFilter && ((exactByteBegin && se <= visibleByteBegin) || sb >= visibleByteEnd))
+            continue;
+        instrument::setTag(instrument::Utf8Tag::ColumnOfSyntax);
         if (layout_.beyondWindow(sb)) { instrument::clearTag(); continue; }
         int aSc = layout_.clampedColumnOfByte(sb);
-        int aEc = layout_.clampedColumnOfByte(static_cast<int>(sp.end));
+        int aEc = layout_.clampedColumnOfByte(se);
         instrument::clearTag();
         if (aEc <= absoluteVisStart || aSc >= absoluteVisEnd) continue;
         int vs = std::max(aSc, absoluteVisStart) - absoluteVisStart;
