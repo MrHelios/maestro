@@ -524,6 +524,70 @@ TEST(utf8_range_never_produces_invalid_utf8) {
     }
 }
 
+TEST(utf8_range_ascii_long_fast_path) {
+    const std::string s = "abcdefghijklmnop";
+
+    CHECK_EQ(utf8::range(s, 0, 8), "abcdefgh");
+    CHECK_EQ(utf8::range(s, 3, 11), "defghijk");
+    CHECK_EQ(utf8::range(s, 8, 16), "ijklmnop");
+    CHECK_EQ(utf8::range(s, 5, 99), "fghijklmnop");
+    CHECK_EQ(utf8::range(s, 9, 99), "jklmnop");
+    CHECK_EQ(utf8::range(s, 7, 8), "h");
+}
+
+TEST(utf8_range_ascii_tab_boundary) {
+    const std::string s = "abcdefg\thi";
+
+    // El fast-path ASCII se corta en el TAB y el recorrido por celdas resuelve
+    // el tabstop: el tab que empieza en la columna 7 cubre hasta la 8.
+    CHECK_EQ(utf8::range(s, 0, 8), "abcdefg\t");
+    CHECK_EQ(utf8::range(s, 0, 9), "abcdefg\th");
+    CHECK_EQ(utf8::range(s, 7, 8), "\t");
+    CHECK_EQ(utf8::range(s, 8, 9), "h");
+}
+
+TEST(utf8_range_with_offsets_matches_full_scan) {
+    const std::string cases[] = {
+        "abcdefghijklmnop",
+        "caf" UTF8_E_ACUTE " abc " U_DASH " def",
+        "ab\tcd efgh ijk",
+        "  " U_EMOJI " hola mundo " UTF8_E_ACUTE,
+    };
+
+    for (const std::string& s : cases) {
+        const int n = static_cast<int>(s.size());
+        const int total = utf8::columnOf(s, n);
+        for (int startByte = 0; startByte <= n; ++startByte) {
+            if (startByte < n && !utf8::isCellStart(s, startByte)) continue;
+            const int startCol = utf8::columnOf(s, startByte);
+            for (int from = startCol; from <= total + 1; ++from) {
+                for (int to = from; to <= total + 2; ++to) {
+                    CHECK_EQ(
+                        std::string(utf8::range(s, from, to, startByte, startCol)),
+                        std::string(utf8::range(s, from, to)));
+                }
+            }
+        }
+    }
+}
+
+TEST(utf8_truncate_ascii_long_fast_path) {
+    const std::string s = "abcdefghijklmnop";
+
+    CHECK_EQ(utf8::truncate(s, 99), s);
+    CHECK_EQ(utf8::truncate(s, 16), s);
+    CHECK_EQ(utf8::truncate(s, 8), "abcdefgh");
+    CHECK_EQ(utf8::truncate(s, 13), "abcdefghijklm");
+    CHECK_EQ(utf8::truncate(s, 9), "abcdefghi");
+}
+
+TEST(utf8_expandTabs_ascii_long_fast_path) {
+    const std::string s = "abcdefghijklmnop";
+
+    CHECK_EQ(utf8::expandTabs(s), s);
+    CHECK_EQ(utf8::expandTabs("abcdefg\thi"), "abcdefg hi");
+}
+
 TEST(utf8_cellStartBefore_orphan_overflow_at_zero_consistent) {
     std::string s0 = std::string("\xC3\x80\x80", 3);
     std::string s1 = std::string("a\xC3\x80\x80", 4);

@@ -13,6 +13,23 @@
 
 namespace utf8 {
 
+namespace detail {
+// 8 bytes ASCII (<0x80) sin TAB. En ASCII cada celda ocupa 1 columna y 1
+// byte, asi que un bloque valido se puede avanzar sin decodificar celda por
+// celda. Se usa en los fast-paths de columnOf/range/truncate/expandTabs.
+inline bool asciiNoTab8(uint64_t v) {
+    if ((v & 0x8080808080808080ULL) != 0) return false;
+    const uint64_t x = v ^ 0x0909090909090909ULL;
+    return ((x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL) == 0;
+}
+
+// Mascara con el bit alto de cada byte que sea espacio (' ').
+inline uint64_t spaces8(uint64_t v) {
+    const uint64_t x = v ^ 0x2020202020202020ULL;
+    return (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
+}
+} // namespace detail
+
 // ---------------------------------------------------------------------------
 // Celda (modelo byte-safe, decision documentada en README y Document.h)
 // ---------------------------------------------------------------------------
@@ -118,8 +135,20 @@ inline int codepointWidth(uint32_t cp) {
         {0x1F980, 0x1F99E}, {0x1F99F, 0x1F99F}, {0x1F9C0, 0x1F9C0}, {0x1F9D0, 0x1F9E6}, {0x1FA70, 0x1FA7C}, {0x1FA80, 0x1FA8A}, {0x1FA8E, 0x1FAC6},
         {0x1FAEF, 0x1FAF8}, {0x20000, 0x2FFFD}, {0x30000, 0x3FFFD},
     };
-    for (auto r : wide) if (cp >= r.first && cp <= r.last) return 2;
-    return 1;
+    // Las wide[] estan ordenadas por `first` y no se solapan: buscar el ultimo
+    // rango cuyo inicio <= cp y comprobar su fin. Antes era un recorrido
+    // lineal de ~96 rangos en cada codepoint ancho.
+    constexpr size_t count = sizeof(wide) / sizeof(wide[0]);
+    size_t lo = 0;
+    size_t hi = count;
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (wide[mid].first <= cp) lo = mid + 1;
+        else hi = mid;
+    }
+    if (lo == 0) return 1;
+    const WidthRange& r = wide[lo - 1];
+    return cp <= r.last ? 2 : 1;
 }
 
 // Decodifica el codepoint UTF-8 que comienza en `pos` de `line` (n = size).
@@ -223,12 +252,7 @@ inline int columnOf(std::string_view line, int byteCol) {
         if (i + 8 <= limit) {
             uint64_t v;
             std::memcpy(&v, line.data() + i, 8);
-            if ((v & 0x8080808080808080ULL) == 0) {
-                constexpr uint64_t kTab = 0x0909090909090909ULL;
-                uint64_t x = v ^ kTab;
-                bool hasTab = ((x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL) != 0;
-                if (!hasTab) { col += 8; i += 8; continue; }
-            }
+            if (detail::asciiNoTab8(v)) { col += 8; i += 8; continue; }
         }
         if (line[i] == '\t') {
             col = ((col / TAB_WIDTH) + 1) * TAB_WIDTH;
@@ -273,6 +297,16 @@ inline std::string truncate(std::string_view line, int maxCols) {
     size_t i = 0;
     int n = static_cast<int>(line.size());
     while (i < line.size()) {
+        // Fast-path ASCII: 8 columnas = 8 bytes, sin decodificar.
+        if (i + 8 <= line.size() && col + 8 <= maxCols) {
+            uint64_t v;
+            std::memcpy(&v, line.data() + i, 8);
+            if (detail::asciiNoTab8(v)) {
+                col += 8;
+                i += 8;
+                continue;
+            }
+        }
         if (!isCellStart(line, static_cast<int>(i))) { ++i; continue; }
         int w = cellWidth(line, static_cast<int>(i), n);
         if (line[i] == '\t') w = ((col / TAB_WIDTH) + 1) * TAB_WIDTH - col;
@@ -299,6 +333,17 @@ inline void expandTabsInto(std::string& out, std::string_view line, int startCol
     int n = static_cast<int>(line.size());
     int i = 0;
     while (i < n) {
+        // Fast-path ASCII sin tabs: copiar 8 bytes tal cual.
+        if (i + 8 <= n) {
+            uint64_t v;
+            std::memcpy(&v, line.data() + i, 8);
+            if (detail::asciiNoTab8(v)) {
+                out.append(line.data() + i, 8);
+                col += 8;
+                i += 8;
+                continue;
+            }
+        }
         if (line[i] == '\t') {
             int w = ((col / TAB_WIDTH) + 1) * TAB_WIDTH - col;
             out.append(w, ' ');
@@ -326,40 +371,59 @@ inline std::string expandTabs(std::string_view line) {
     return out;
 }
 
+inline std::string_view range(std::string_view line, int fromCol, int toCol,
+                              int startByte, int startCol);
+
 inline std::string_view range(std::string_view line, int fromCol, int toCol) {
+    return range(line, fromCol, toCol, 0, 0);
+}
+
+// Variante con offset conocido: `startByte` debe ser inicio de celda y
+// `startCol == columnOf(line, startByte)`. Permite saltar el prefijo anterior
+// cuando el caller ya lo tiene (p.ej. soft-wrap) en vez de recorrerlo desde 0.
+// El resultado es identico a range(line, fromCol, toCol) si fromCol >= startCol.
+inline std::string_view range(std::string_view line, int fromCol, int toCol,
+                              int startByte, int startCol) {
     bool doInstr = instrument::isEnabled();
     uint64_t t0 = doInstr ? instrument::nowNanos() : 0;
     if (toCol <= fromCol) {
-        if (doInstr) {
-            uint64_t ns = instrument::nowNanos() - t0;
-            instrument::recordRange(0, ns);
-        }
+        if (doInstr) instrument::recordRange(0, instrument::nowNanos() - t0);
         return "";
     }
-    int n = static_cast<int>(line.size());
-    int col = 0;
-    size_t startByte = line.size();
-    size_t endByte = line.size();
-    int i = 0;
+    const int n = static_cast<int>(line.size());
+    int i = std::clamp(startByte, 0, n);
+    int col = i == 0 ? 0 : std::max(0, startCol);
+    size_t start = line.size();
+    size_t end = line.size();
     while (i < n) {
-        if (col >= fromCol && startByte == line.size()) startByte = i;
-        if (col >= toCol) { endByte = i; break; }
+        if (start == line.size() && col >= fromCol) start = static_cast<size_t>(i);
+        if (col >= toCol) { end = static_cast<size_t>(i); break; }
+        if (i + 8 <= n && col + 8 <= toCol) {
+            uint64_t v;
+            std::memcpy(&v, line.data() + i, 8);
+            if (detail::asciiNoTab8(v)) {
+                if (start == line.size() && col + 8 > fromCol)
+                    start = static_cast<size_t>(i + (fromCol - col));
+                col += 8;
+                i += 8;
+                continue;
+            }
+        }
         int w = cellWidth(line, i, n);
         if (line[i] == '\t') w = ((col / TAB_WIDTH) + 1) * TAB_WIDTH - col;
         col += w;
         i += cellLen(line, i, n);
-        if (col >= toCol && endByte == line.size()) { endByte = i; break; }
+        if (col >= toCol && end == line.size()) { end = static_cast<size_t>(i); break; }
     }
-    // i = bytes escaneados hasta toCol (mas preciso que limit)
     if (doInstr) {
         uint64_t ns = instrument::nowNanos() - t0;
         instrument::recordRange(static_cast<uint64_t>(i), ns);
     }
-    if (startByte == line.size()) return "";
-    if (endByte == line.size() && col < toCol) endByte = line.size();
+    if (start == line.size()) return "";
+    if (end == line.size() && col < toCol) end = line.size();
     if (col < fromCol) return "";
-    if (startByte > endByte) return "";
-    return line.substr(startByte, endByte - startByte);
+    if (start > end) return "";
+    return line.substr(start, end - start);
 }
 
 // Normaliza `col` al inicio de la celda que contiene.

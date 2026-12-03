@@ -153,6 +153,34 @@ TEST(softwrap_rows_and_boundary_affinity) {
     CHECK(idx.positionAt(d, 1, 5) == (Position{0, 10}));
 }
 
+TEST(softwrap_ascii_breaks_on_spaces_fast_path) {
+    Document d = docOf({"aaaa bbbb cccc dddd"});
+    softwrap::Index idx;
+
+    CHECK(idx.ensure(d, 9, true, 0, 100));
+    CHECK(idx.enabled());
+    CHECK_EQ(idx.rowsInLine(0), 3);
+
+    // Los cortes conservan el espacio final de cada fila (misma politica que
+    // el recorrido previo) y los offsets siguen siendo contiguos.
+    const softwrap::VisualRow& r0 = idx.rowAt(0);
+    const softwrap::VisualRow& r1 = idx.rowAt(1);
+    const softwrap::VisualRow& r2 = idx.rowAt(2);
+    CHECK_EQ(r0.byteBegin, 0);
+    CHECK_EQ(r0.byteEnd, 5);
+    CHECK_EQ(r0.columnEnd, 5);
+    CHECK_EQ(r1.byteBegin, 5);
+    CHECK_EQ(r1.byteEnd, 10);
+    CHECK_EQ(r1.columnEnd, 10);
+    CHECK_EQ(r2.byteBegin, 10);
+    CHECK_EQ(r2.byteEnd, 19);
+    CHECK_EQ(r2.columnEnd, 19);
+
+    int rows = 0;
+    int continuations = 0;
+    checkVisualRowByteGuarantee(d, idx, rows, continuations);
+}
+
 TEST(softwrap_visual_row_byte_ranges_are_exact) {
     Document d = docOf({
         "int main() { return 42; }",

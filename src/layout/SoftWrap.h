@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -427,6 +428,30 @@ private:
             int lastBreakCol = -1;
 
             while (i < n) {
+                // Fast-path ASCII sin tabs: 8 columnas = 8 bytes. Si el bloque
+                // tiene espacios, el ultimo sigue siendo un punto de corte
+                // valido (se resuelve por offset dentro del bloque).
+                if (i + 8 <= n && col + 8 <= limitCol) {
+                    uint64_t v;
+                    std::memcpy(&v, line.data() + i, 8);
+                    if (utf8::detail::asciiNoTab8(v)) {
+                        // spaces8 puede dar falsos positivos por el borrow del
+                        // truco haszero; se usa solo como prefiltro y se
+                        // confirma el byte exacto antes de mover el corte.
+                        if (utf8::detail::spaces8(v) != 0) {
+                            for (int p = 7; p >= 0; --p) {
+                                if (line[i + p] == ' ') {
+                                    lastBreakByte = i + p + 1;
+                                    lastBreakCol = col + p + 1;
+                                    break;
+                                }
+                            }
+                        }
+                        col += 8;
+                        i += 8;
+                        continue;
+                    }
+                }
                 int w = utf8::cellWidth(line, i, n);
                 if (line[i] == '\t') {
                     w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
