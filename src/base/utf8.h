@@ -6,6 +6,7 @@
 #include <string_view>
 #include <algorithm>
 #include <vector>
+
 #include "diagnostics/Instrument.h"
 
 // Utilitarios UTF-8 puros (sin dependencias del renderer): el renderer
@@ -14,19 +15,20 @@
 namespace utf8 {
 
 namespace detail {
-// 8 bytes ASCII (<0x80) sin TAB. En ASCII cada celda ocupa 1 columna y 1
-// byte, asi que un bloque valido se puede avanzar sin decodificar celda por
-// celda. Se usa en los fast-paths de columnOf/range/truncate/expandTabs.
+// 8 bytes ASCII (<0x80) sin TAB. 
+// cellWidth() devuelve 1 para todo byte < 0x80 (incluidos NUL, controles C0 y DEL, sin tratamiento especial)
+// y ningun byte ASCII forma parte de una celda multibyte, asi que cada byte es una celda de 1 columna. 
+// TAB se excluye porque los llamadores lo expanden aparte.
 inline bool asciiNoTab8(uint64_t v) {
     if ((v & 0x8080808080808080ULL) != 0) return false;
     const uint64_t x = v ^ 0x0909090909090909ULL;
     return ((x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL) == 0;
 }
 
-// Mascara con el bit alto de cada byte que sea espacio (' ').
 inline uint64_t spaces8(uint64_t v) {
     const uint64_t x = v ^ 0x2020202020202020ULL;
-    return (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
+    const uint64_t t = (x & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL;
+    return ~(t | x | 0x7F7F7F7F7F7F7F7FULL);
 }
 } // namespace detail
 
@@ -392,6 +394,7 @@ inline std::string_view range(std::string_view line, int fromCol, int toCol,
     }
     const int n = static_cast<int>(line.size());
     int i = std::clamp(startByte, 0, n);
+    const int initialByte = i;
     int col = i == 0 ? 0 : std::max(0, startCol);
     size_t start = line.size();
     size_t end = line.size();
@@ -417,7 +420,9 @@ inline std::string_view range(std::string_view line, int fromCol, int toCol,
     }
     if (doInstr) {
         uint64_t ns = instrument::nowNanos() - t0;
-        instrument::recordRange(static_cast<uint64_t>(i), ns);
+        instrument::recordRange(
+            static_cast<uint64_t>(i - initialByte), ns
+        );
     }
     if (start == line.size()) return "";
     if (end == line.size() && col < toCol) end = line.size();

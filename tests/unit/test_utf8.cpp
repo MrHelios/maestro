@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "test_framework.h"
@@ -927,6 +928,20 @@ TEST(utf8_codepointWidth_eaw_gap_boundaries) {
     CHECK_EQ(utf8::codepointWidth(0x1F947), 2);
     CHECK_EQ(utf8::codepointWidth(0x1F99F), 2);
     CHECK_EQ(utf8::codepointWidth(0x1FA00), 1);
+}
+
+TEST(utf8_asciiNoTab8_all_ascii_bytes) {
+    // Cada byte ASCII distinto de TAB en un bloque de 8 debe ser reconocido
+    // como ASCII puro sin tabs por asciiNoTab8, y cada celda debe tener ancho 1.
+    for (int b = 0; b < 0x80; ++b) {
+        if (b == '\t') continue;
+        std::string s(8, static_cast<char>(b));
+        uint64_t v;
+        std::memcpy(&v, s.data(), 8);
+        CHECK(utf8::detail::asciiNoTab8(v));
+        for (int i = 0; i < 8; ++i)
+            CHECK_EQ(utf8::cellWidth(s, i, 8), 1);
+    }
 }
 
 // ---------------------------------------------------------------------------
