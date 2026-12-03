@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "document/Cursor.h"
 #include "document/Document.h"
@@ -13,6 +14,7 @@
 #include "platform/CellPos.h"
 #include "rendering/ChromeRequest.h"
 #include "rendering/frame/Frame.h"
+#include "rendering/frame/VisibleRowLayout.h"
 #include "syntax/SyntaxCache.h"
 #include "syntax/SyntaxHighlighter.h"
 #include "syntax/SyntaxSpan.h"
@@ -161,9 +163,22 @@ public:
                               const ChromeRequest& chrome) const;
 
 private:
+    struct SynVis {
+        int s;
+        int e;
+        SyntaxToken tok;
+    };
+
+    // Buffers de trabajo por fila: clear() conserva la capacidad.
+    mutable std::vector<SynVis> synVis_;
+    mutable std::vector<int> bounds_;
+
     mutable SyntaxHighlighter syntaxHighlighter_;
     mutable SyntaxCache syntaxCache_;
     mutable SyntaxCache* externalCache_ = nullptr;
+    // Tabla byte->columna reutilizada entre filas (mismo criterio de mutable
+    // que syntaxCache_: el cache muta entre filas, no por hilo nuevo).
+    mutable VisibleRowLayout layout_;
 
     SyntaxState syntaxStateAt(const Document& doc, int targetLine) const;
 };

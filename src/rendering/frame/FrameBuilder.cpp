@@ -390,7 +390,15 @@ StyledRow FrameBuilder::buildContentRow(
     int absoluteVisEnd = vrow.columnEnd;
     if (absoluteVisEnd <= absoluteVisStart) absoluteVisEnd = absoluteVisStart + textWidth;
     instrument::setTag(instrument::Utf8Tag::RangeVisibleRaw);
-    std::string_view visibleRaw = utf8::range(line, absoluteVisStart, absoluteVisEnd);
+    // Con soft-wrap, byteBegin/columnBegin son el checkpoint exacto del inicio de esta fila visual:
+    // evita recorrer desde byte 0 el prefijo ya resuelto por el indice
+    // En el wrapper sin wrap byteBegin == 0 (columnBegin es el scroll horizontal),
+    // asi que arrancamos desde 0 para no confundir ambos.
+    const int hintByte = vrow.byteBegin;
+    const int hintCol = hintByte > 0 ? vrow.columnBegin : 0;
+    layout_.build(line, absoluteVisStart, absoluteVisEnd, hintByte, hintCol);
+    const auto [vb, ve] = layout_.byteRange(absoluteVisStart, absoluteVisEnd);
+    const std::string_view visibleRaw(line.data() + vb, static_cast<size_t>(ve - vb));
     instrument::clearTag();
     instrument::setTag(instrument::Utf8Tag::ExpandTabs);
     const size_t vstart = row.arena.size();
@@ -404,8 +412,8 @@ StyledRow FrameBuilder::buildContentRow(
     for (int i = 0; i < mergedCount; ++i) {
         auto p = merged[i];
         instrument::setTag(instrument::Utf8Tag::ColumnOfSelection);
-        int absoluteSc = utf8::columnOf(line, p.first);
-        int absoluteEc = utf8::columnOf(line, p.second);
+        int absoluteSc = layout_.clampedColumnOfByte(p.first);
+        int absoluteEc = layout_.clampedColumnOfByte(p.second);
         instrument::clearTag();
         if (absoluteEc <= absoluteVisStart || absoluteSc >= absoluteVisEnd) continue;
         int visibleSc = std::max(absoluteSc, absoluteVisStart) - absoluteVisStart;
@@ -419,8 +427,8 @@ StyledRow FrameBuilder::buildContentRow(
     for (int i = 0; i < bracketCount; ++i) {
         auto p = bracketIntervals[i];
         instrument::setTag(instrument::Utf8Tag::ColumnOfBracket);
-        int absoluteSc = utf8::columnOf(line, p.first);
-        int absoluteEc = utf8::columnOf(line, p.second);
+        int absoluteSc = layout_.clampedColumnOfByte(p.first);
+        int absoluteEc = layout_.clampedColumnOfByte(p.second);
         instrument::clearTag();
         if (absoluteEc <= absoluteVisStart || absoluteSc >= absoluteVisEnd) continue;
         int visibleSc = std::max(absoluteSc, absoluteVisStart) - absoluteVisStart;
@@ -429,25 +437,22 @@ StyledRow FrameBuilder::buildContentRow(
             visibleBracket[visibleBracketCount++] = {visibleSc, visibleEc};
     }
 
-    struct SynVis {
-        int s;
-        int e;
-        SyntaxToken tok;
-    };
-    std::vector<SynVis> synVis;
-    synVis.reserve(spans.size());
+    synVis_.clear();
+    synVis_.reserve(spans.size());
     for (auto& sp : spans) {
         instrument::setTag(instrument::Utf8Tag::ColumnOfSyntax);
-        int aSc = utf8::columnOf(line, static_cast<int>(sp.begin));
-        int aEc = utf8::columnOf(line, static_cast<int>(sp.end));
+        const int sb = static_cast<int>(sp.begin);
+        if (layout_.beyondWindow(sb)) { instrument::clearTag(); continue; }
+        int aSc = layout_.clampedColumnOfByte(sb);
+        int aEc = layout_.clampedColumnOfByte(static_cast<int>(sp.end));
         instrument::clearTag();
         if (aEc <= absoluteVisStart || aSc >= absoluteVisEnd) continue;
         int vs = std::max(aSc, absoluteVisStart) - absoluteVisStart;
-        int ve = std::min(aEc, absoluteVisEnd) - absoluteVisStart;
-        if (vs < ve) synVis.push_back({vs, ve, sp.token});
+        int ve2 = std::min(aEc, absoluteVisEnd) - absoluteVisStart;
+        if (vs < ve2) synVis_.push_back({vs, ve2, sp.token});
     }
 
-    if (visibleSelCount == 0 && visibleBracketCount == 0 && synVis.empty()) {
+    if (visibleSelCount == 0 && visibleBracketCount == 0 && synVis_.empty()) {
         if (isCurrentLine) {
             instrument::setTag(instrument::Utf8Tag::TruncateFilled);
             std::string truncated = utf8::truncate(visible, textWidth);
@@ -468,39 +473,47 @@ StyledRow FrameBuilder::buildContentRow(
         return row;
     }
 
-    std::vector<int> bounds;
-    bounds.reserve(2 + visibleSelCount * 2 + visibleBracketCount * 2 +
-                   synVis.size() * 2 + 2);
-    bounds.push_back(0);
-    bounds.push_back(textWidth);
+    bounds_.clear();
+    // Cota superior: los extremos fuera de [0, textWidth] se descartan en
+    // addBound, pero reservar de mas evita realocaciones durante el warm-up.
+    bounds_.reserve(2 + visibleSelCount * 2 + visibleBracketCount * 2 +
+                    synVis_.size() * 2);
+
+    auto addBound = [&](int v) {
+        if (v >= 0 && v <= textWidth)
+            bounds_.push_back(v);
+    };
+
+    addBound(0);
+    addBound(textWidth);
+
     for (int i = 0; i < visibleSelCount; ++i) {
-        bounds.push_back(visibleSel[i].first);
-        bounds.push_back(visibleSel[i].second);
-    }
-    for (int i = 0; i < visibleBracketCount; ++i) {
-        bounds.push_back(visibleBracket[i].first);
-        bounds.push_back(visibleBracket[i].second);
-    }
-    for (auto& sv : synVis) {
-        bounds.push_back(sv.s);
-        bounds.push_back(sv.e);
-    }
-    std::sort(bounds.begin(), bounds.end());
-    bounds.erase(std::unique(bounds.begin(), bounds.end()), bounds.end());
-    std::vector<int> clipped;
-    clipped.reserve(bounds.size());
-    for (int v : bounds)
-        if (v >= 0 && v <= textWidth) clipped.push_back(v);
-    bounds.swap(clipped);
-    if (bounds.empty()) {
-        bounds.push_back(0);
-        bounds.push_back(textWidth);
+        addBound(visibleSel[i].first);
+        addBound(visibleSel[i].second);
     }
 
+    for (int i = 0; i < visibleBracketCount; ++i) {
+        addBound(visibleBracket[i].first);
+        addBound(visibleBracket[i].second);
+    }
+
+    for (const auto& sv : synVis_) {
+        addBound(sv.s);
+        addBound(sv.e);
+    }
+
+    std::sort(bounds_.begin(), bounds_.end());
+    bounds_.erase(
+        std::unique(bounds_.begin(), bounds_.end()),
+        bounds_.end()
+    );
+
     int used = 0;
-    for (size_t i = 0; i + 1 < bounds.size(); ++i) {
-        int segS = bounds[i];
-        int segE = bounds[i + 1];
+    const int vn = static_cast<int>(visible.size());
+    int cpos = 0, ccol = 0;          // cursor monótono sobre `visible`
+    for (size_t i = 0; i + 1 < bounds_.size(); ++i) {
+        int segS = bounds_[i];
+        int segE = bounds_[i + 1];
         if (segS >= segE) continue;
         if (segS >= textWidth) break;
         if (segE > textWidth) segE = textWidth;
@@ -519,28 +532,34 @@ StyledRow FrameBuilder::buildContentRow(
                     break;
                 }
         instrument::setTag(instrument::Utf8Tag::RangeSegments);
-        std::string_view seg = utf8::range(visible, segS, segE);
+        while (cpos < vn && ccol < segS) {
+            ccol += utf8::cellWidth(visible, cpos, vn);
+            cpos += utf8::cellLen(visible, cpos, vn);
+        }
+        const int sb = cpos;
+        const int colBefore = ccol;
+        while (cpos < vn && ccol < segE) {
+            ccol += utf8::cellWidth(visible, cpos, vn);
+            cpos += utf8::cellLen(visible, cpos, vn);
+        }
         instrument::clearTag();
-        instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
-        bool beyondContent = seg.empty() && segS >= chrome::colCount(visible);
-        instrument::clearTag();
-        if (beyondContent) continue;
-        if (seg.empty()) continue;
+        if (cpos == sb) continue;    // cubre seg.empty() y beyondContent
+        const std::string_view seg =
+            visible.substr(static_cast<size_t>(sb), static_cast<size_t>(cpos - sb));
+
         if (inSel) {
             emit.emitPiece(seg, StyleRole::Selection);
-            instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
-            used += chrome::colCount(seg);
-            instrument::clearTag();
         } else if (inBracket) {
             emit.emitPiece(seg, StyleRole::BracketMatch);
-            instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
-            used += chrome::colCount(seg);
-            instrument::clearTag();
         } else {
             SyntaxToken tok = SyntaxToken::Keyword;
             bool hasSyn = false;
             int bestLen = 0;
-            for (auto& sv : synVis) {
+            // Complejidad actual: O(segmentos * synVis_)
+            // porque cada segmento recorre todos los spans visibles.
+            // bounds_ incluye los extremos de seleccion, brackets y sintaxis, y synVis_ se llena en el orden de `spans`
+            // (los highlighter actuales emiten por inicio creciente, aunque ese invariante no se valida aqui).
+            for (auto& sv : synVis_) {
                 if (segS >= sv.s && segS < sv.e) {
                     int len = sv.e - sv.s;
                     if (!hasSyn || len < bestLen) {
@@ -556,13 +575,13 @@ StyledRow FrameBuilder::buildContentRow(
                 emit.emitPiece(seg, isCurrentLine ? StyleRole::CurrentLine
                                                  : StyleRole::Default);
             }
-            instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
-            used += chrome::colCount(seg);
-            instrument::clearTag();
         }
+        instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
+        used += ccol - colBefore;
+        instrument::clearTag();
     }
     instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
-    int visW = chrome::colCount(visible);
+    const int visW = chrome::colCount(visible);
     instrument::clearTag();
     if (used < visW) used = visW;
     if (isCurrentLine && used < textWidth) {
