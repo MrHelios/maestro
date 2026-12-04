@@ -1,10 +1,72 @@
-// Tests de GUI (chrome + contenido + modales + pintado) 
-// — capa pura, sin ventana SDL. 
-// No requiere HAVE_SDL2 ni driver de video dummy.
+// Resumen:
+//   Comprueba que lo que el usuario ve en pantalla —nombre del archivo,
+//   estado, mensajes, listado de archivos, resaltado de sintaxis y parpadeo
+//   del cursor— se renderiza igual en los temas claro y oscuro, que las
+//   lineas nunca se pasan del ancho pedido y que el texto con acentos o
+//   caracteres asiaticos nunca se parte a la mitad.
+//
+// Prefijo de los casos: "chrome_pure_gui_" (y "chrome_pure_tty_" para
+// las pruebas de paridad con el renderer TTY).
+//
+// Casos:
+//   chrome_pure_gui_statusline_ancho_exacto_y_contenido
+//   chrome_pure_gui_statusline_nunca_excede_con_todo_largo
+//   chrome_pure_gui_messageline_trunca_a_width
+//   chrome_pure_gui_chrome_contrato_ancho_asimetrico
+//   chrome_pure_gui_colores_distinguen_temas_y_roles
+//   chrome_pure_gui_frame_busqueda_cursor_en_messagebar_dentro_del_input
+//   chrome_pure_gui_frame_irafila_cursor_en_messagebar
+//   chrome_pure_gui_frame_renombrar_cursor_en_messagebar
+//   chrome_pure_gui_frame_navegacion_cursor_en_contenido_no_en_messagebar
+//   chrome_pure_gui_render_sin_sdl_no_crashea_y_guarda_chrome
+//   chrome_pure_gui_saveas_cursor_en_messagebar_no_en_lista
+//   chrome_pure_gui_filelist_args_invalidos_ocultan_cursor_y_no_dan_right_negativo
+//   chrome_pure_gui_bufferlist_args_invalidos_ocultan_cursor
+//   chrome_pure_gui_statusline_paridad_con_tty_sin_ansi
+//   chrome_pure_gui_messagebar_truncado_cursor_clampeado_a_visible
+//   chrome_pure_gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes
+//   chrome_pure_gui_paleta_contenido_se_distingue
+//   chrome_pure_gui_contenido_snapshot_con_sintaxis_y_seleccion
+//   chrome_pure_gui_contenido_highlight_busqueda_como_selection
+//   chrome_pure_gui_contenido_bracket_match_en_snapshot
+//   chrome_pure_gui_modal_buffer_selector_lineas_y_cursor
+//   chrome_pure_gui_modal_file_browser_scroll_y_carpetas
+//   chrome_pure_gui_modal_saveas_comparte_lista_cursor_en_messagebar
+//   chrome_pure_gui_modal_tilde_real_no_es_relleno
+//   chrome_pure_gui_mensaje_accion_expira_en_gui
+//   chrome_pure_gui_cursor_glyph_politica_inversion_y_contraste
+//   chrome_pure_tty_gui_bg_policy_parity
+//   chrome_pure_gui_runloop_idle_expira_mensaje
+//   chrome_pure_gui_cursor_block_fijo_bar_parpadea
+//   chrome_pure_gui_cursor_blink_resetea_al_mover
+//   chrome_pure_gui_cursor_rects_e_ime_en_celda
+//   chrome_pure_gui_tema_invariantes_por_familia
+//   chrome_pure_gui_chrome_segments_concat_y_roles
+//   chrome_pure_gui_chrome_segments_boldprefix_no_parte_utf8
+//   chrome_pure_gui_chrome_ancho_visual_utf8_headless
+//   chrome_pure_gui_runloop_idle_anima_blink_bar
+//   chrome_pure_gui_paleta_exhaustiva_todos_los_roles_headless
+//   chrome_pure_gui_stylefor_sigue_rowbgkind_headless
+//   chrome_pure_gui_chrome_segmentos_concatenan_linea_headless
+//   chrome_pure_gui_paleta_valores_congelados_headless
+//   chrome_pure_tty_gui_fg_y_bg_paridad_en_contenido
+//   chrome_pure_tty_gui_status_modified_light_es_rojo
+//   chrome_pure_gui_contraste_texto_fondo_headless
+//
+// Invariantes:
+//   - No requiere ventana SDL: todos los casos se ejecutan en modo
+//     headless (sin HAVE_SDL2 ni driver de video).
+//   - Cada linea de chrome tiene exactamente el ancho solicitado
+//     (statusLine) o a lo sumo ese ancho (messageLine), nunca lo excede.
+//   - El UTF-8 nunca se parte a la mitad de un caracter multibyte.
+//   - El cursor siempre se ubica en la fila y columna correctas,
+//     dentro de la barra de mensaje o del area de contenido.
+//   - Los colores distinguen los temas claro/oscuro y cada rol, salvo
+//     excepciones documentadas (el fondo del bracket no cambia de tema).
 
 #include "helpers/test_gui_chrome_common.h"
 
-TEST(gui_statusline_ancho_exacto_y_contenido) {
+TEST(chrome_pure_gui_statusline_ancho_exacto_y_contenido) {
     StatusBarData st;
     st.name = "archivo.txt";
     st.path = "/home/usuario";
@@ -22,7 +84,7 @@ TEST(gui_statusline_ancho_exacto_y_contenido) {
     CHECK(contains(line, "0% (1,1)"));
 }
 
-TEST(gui_statusline_nunca_excede_con_todo_largo) {
+TEST(chrome_pure_gui_statusline_nunca_excede_con_todo_largo) {
     StatusBarData st;
     st.name = std::string(80, 'n');
     st.path = "/" + std::string(80, 'p');
@@ -37,9 +99,8 @@ TEST(gui_statusline_nunca_excede_con_todo_largo) {
     }
 }
 
-TEST(gui_messageline_trunca_a_width) {
-    MessageBarData msg{std::string("Nombre del Archivo: nuevo.txt (Control+S para Guardar)"),
-                       MessageKind::Prompt};
+TEST(chrome_pure_gui_messageline_trunca_a_width) {
+    MessageBarData msg{std::string("Nombre del Archivo: nuevo.txt (Control+S para Guardar)"), MessageKind::Prompt};
                        
     for (int w : {1, 10, 40, 80}) {
         const std::string line = guichrome::messageLine(msg, w);
@@ -55,7 +116,7 @@ TEST(gui_messageline_trunca_a_width) {
 // statusLine EXACTO width incluso con contenido corto
 // (rellena con fill); messageLine A LO SUMO width 
 // (texto corto => línea corta, sin fill: el fondo ya lo pintó el renderer).
-TEST(gui_chrome_contrato_ancho_asimetrico) {
+TEST(chrome_pure_gui_chrome_contrato_ancho_asimetrico) {
     StatusBarData st;
     st.name = "a";
     st.estado = "E";
@@ -79,14 +140,14 @@ TEST(gui_chrome_contrato_ancho_asimetrico) {
         CHECK(colWidth(guichrome::messageLine(short_, w)) <= w);
 }
 
-TEST(gui_colores_distinguen_temas_y_roles) {
+TEST(chrome_pure_gui_colores_distinguen_temas_y_roles) {
     CHECK(guichrome::background(true) != guichrome::background(false));
     CHECK(guichrome::statusBackground(true) != guichrome::statusBackground(false));
     CHECK(guichrome::colorFor(StyleRole::StatusBase, true) != guichrome::colorFor(StyleRole::AccentNavegacion, true));
     CHECK(guichrome::messageColor(MessageKind::Prompt, true) == guichrome::colorFor(StyleRole::MsgPrompt, true));
 }
 
-TEST(gui_frame_busqueda_cursor_en_messagebar_dentro_del_input) {
+TEST(chrome_pure_gui_frame_busqueda_cursor_en_messagebar_dentro_del_input) {
     GuiRenderer gui;
     Document doc;
     Viewport vp = makeVp();
@@ -118,7 +179,7 @@ TEST(gui_frame_busqueda_cursor_en_messagebar_dentro_del_input) {
     CHECK(f.cursor.cell.col != endCol);
 }
 
-TEST(gui_frame_irafila_cursor_en_messagebar) {
+TEST(chrome_pure_gui_frame_irafila_cursor_en_messagebar) {
     GuiRenderer gui;
     Document doc;
     Viewport vp = makeVp();
@@ -136,7 +197,7 @@ TEST(gui_frame_irafila_cursor_en_messagebar) {
     CHECK(f.cursor.cell == chrome::messageBarCursorCell(f.layout.chrome, cr.message));
 }
 
-TEST(gui_frame_renombrar_cursor_en_messagebar) {
+TEST(chrome_pure_gui_frame_renombrar_cursor_en_messagebar) {
     GuiRenderer gui;
     Document doc;
     Viewport vp = makeVp();
@@ -154,7 +215,7 @@ TEST(gui_frame_renombrar_cursor_en_messagebar) {
     CHECK(f.cursor.cell == chrome::messageBarCursorCell(f.layout.chrome, cr.message));
 }
 
-TEST(gui_frame_navegacion_cursor_en_contenido_no_en_messagebar) {
+TEST(chrome_pure_gui_frame_navegacion_cursor_en_contenido_no_en_messagebar) {
     GuiRenderer gui;
     Document doc;
     Viewport vp = makeVp();
@@ -175,7 +236,7 @@ TEST(gui_frame_navegacion_cursor_en_contenido_no_en_messagebar) {
 }
 
 // sin setSdlRenderer: no-op seguro.
-TEST(gui_render_sin_sdl_no_crashea_y_guarda_chrome) {
+TEST(chrome_pure_gui_render_sin_sdl_no_crashea_y_guarda_chrome) {
     GuiRenderer gui;  
     NullTestSink sink;
     Document doc;
@@ -185,8 +246,7 @@ TEST(gui_render_sin_sdl_no_crashea_y_guarda_chrome) {
     doc.restore({"hola"});
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt, 8, 6};
     ChromeRequest cr = makeChromeRequest(prompt, State::Busqueda);
-    gui.renderScreenDiff(doc, cur, vp, "t", false, cr, sink, std::nullopt,
-                         std::nullopt, std::nullopt);
+    gui.renderScreenDiff(doc, cur, vp, "t", false, cr, sink, std::nullopt, std::nullopt, std::nullopt);
     CHECK_EQ(gui.lastChrome().message.text, "Find: ho");
     CHECK(gui.lastCursor().visible);
     CHECK_EQ(gui.lastCursor().cell.row, gui.lastLayout().chrome.row + 1);
@@ -200,12 +260,11 @@ TEST(gui_render_sin_sdl_no_crashea_y_guarda_chrome) {
     MessageBarData mbar{std::string("ayuda"), MessageKind::Info};
     gui.renderFileList(items, 0, 0, "/tmp", mbar, 40, 5, sink);
     CHECK_EQ(gui.lastChrome().statusBar.estado, "ABRIR ARCHIVO");
-    
     // Abrir: cursor en la lista (contenido).
     CHECK_EQ(gui.lastCursor().cell.row, gui.lastLayout().content.row);
 }
 
-TEST(gui_saveas_cursor_en_messagebar_no_en_lista) {
+TEST(chrome_pure_gui_saveas_cursor_en_messagebar_no_en_lista) {
     GuiRenderer gui;
     NullTestSink sink;
     
@@ -227,7 +286,7 @@ TEST(gui_saveas_cursor_en_messagebar_no_en_lista) {
     }
 }
 
-TEST(gui_filelist_args_invalidos_ocultan_cursor_y_no_dan_right_negativo) {
+TEST(chrome_pure_gui_filelist_args_invalidos_ocultan_cursor_y_no_dan_right_negativo) {
     GuiRenderer gui;
     NullTestSink sink;
     
@@ -266,7 +325,7 @@ TEST(gui_filelist_args_invalidos_ocultan_cursor_y_no_dan_right_negativo) {
     CHECK_EQ(gui.lastChrome().statusBar.right, "3/20");
 }
 
-TEST(gui_bufferlist_args_invalidos_ocultan_cursor) {
+TEST(chrome_pure_gui_bufferlist_args_invalidos_ocultan_cursor) {
     GuiRenderer gui;
     NullTestSink sink;
     
@@ -285,7 +344,7 @@ TEST(gui_bufferlist_args_invalidos_ocultan_cursor) {
 
 // la línea plana de la GUI debe ser byte a byte igual al StatusBar TTY sin ANSI. 
 // Si alguien reintroduce lógica propia en algún backend, este test lo caza.
-TEST(gui_statusline_paridad_con_tty_sin_ansi) {
+TEST(chrome_pure_gui_statusline_paridad_con_tty_sin_ansi) {
     TtyChrome tty;
     std::vector<StatusBarData> cases;
     
@@ -341,7 +400,7 @@ TEST(gui_statusline_paridad_con_tty_sin_ansi) {
 
 // MessageBar angosto + input largo: 
 // el cursor va más allá de lo visible y debe quedar clampeado a lo pintado, nunca fuera de la barra.
-TEST(gui_messagebar_truncado_cursor_clampeado_a_visible) {
+TEST(chrome_pure_gui_messagebar_truncado_cursor_clampeado_a_visible) {
     GuiRenderer gui;
     Document doc;
     Viewport vp = makeVp(5, 20);
@@ -375,7 +434,7 @@ TEST(gui_messagebar_truncado_cursor_clampeado_a_visible) {
 
 // Mismo caso pero UTF-8: 
 // el offset del cursor viene en bytes y debe traducirse a columnas.
-TEST(gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes) {
+TEST(chrome_pure_gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes) {
     GuiRenderer gui;
     Document doc;
     const std::string text = "Nombre: áé漢字.txt";
@@ -383,9 +442,10 @@ TEST(gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes) {
     Cursor cur;
     
     doc.restore({"hola"});
-    // "Nombre: "(8) + á(2B/1C) + é(2B/1C) + 漢(3B/2C) + 字(3B/2C) +
-    // ".txt"(4B/4C) = 22 bytes, 18 columnas. width=16 -> avail=12, visible
-    // "Nombre: áé漢" (15 bytes, 12 cols): 漢 entra justo, 字 ya no.
+    // "Nombre: "(8) + á(2B/1C) + é(2B/1C) + 漢(3B/2C) + 字(3B/2C) + ".txt"(4B/4C) 
+    // = 22 bytes, 18 columnas. width=16 -> avail=12, visible
+    // "Nombre: áé漢" (15 bytes, 12 cols)
+    // entra justo, ya no.
     CHECK_EQ(static_cast<int>(text.size()), 22);
     
     Message prompt{text, MessageKind::Prompt, std::nullopt, static_cast<int>(text.size()), 8};
@@ -395,8 +455,9 @@ TEST(gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes) {
     CHECK_EQ(f.cursor.cell.row, f.layout.chrome.row + 1);
     CHECK(f.cursor.cell == chrome::messageBarCursorCell(f.layout.chrome, cr.message));
     
-    // 18 cols -> clampeado a avail=12: col = chrome.col+1+12. Por bytes
-    // (22) daría chrome.col+1+22, clampeado a la última celda (col+15).
+    // 18 cols -> clampeado a avail=12: 
+    // col = chrome.col+1+12
+    // Por bytes (22) daría chrome.col+1+22, clampeado a la última celda (col+15).
     CHECK_EQ(f.cursor.cell.col, f.layout.chrome.col + 13);
 
     const std::string line = guichrome::messageLine(cr.message, 16);
@@ -409,7 +470,7 @@ TEST(gui_messagebar_truncado_utf8_cursor_en_columnas_no_bytes) {
 // Paleta completa: 
 // cada familia se distingue del texto base y dark!=light donde importa 
 // (contenido, selección, listas, sintaxis).
-TEST(gui_paleta_contenido_se_distingue) {
+TEST(chrome_pure_gui_paleta_contenido_se_distingue) {
     for (bool dark : {true, false}) {
         const GuiColor base = guichrome::colorFor(StyleRole::Default, dark);
         
@@ -448,8 +509,8 @@ TEST(gui_paleta_contenido_se_distingue) {
     CHECK(guichrome::selectionBackground(true) != guichrome::selectionBackground(false));
 }
 
-// Contenido: el snapshot sin SDL lleva sintaxis + selección + currentLine.
-TEST(gui_contenido_snapshot_con_sintaxis_y_seleccion) {
+// el snapshot sin SDL lleva sintaxis + selección + currentLine.
+TEST(chrome_pure_gui_contenido_snapshot_con_sintaxis_y_seleccion) {
     GuiRenderer gui;
     NullTestSink sink;
     
@@ -464,11 +525,10 @@ TEST(gui_contenido_snapshot_con_sintaxis_y_seleccion) {
     ChromeRequest cr = makeChromeRequest(msg, State::Navegacion);
     
     // ???
-    // Selección sobre "return" de la fila 1; la fila 0 queda libre para
-    // sintaxis C++ (.cpp). Priming como test_frame_pure: con el caché
-    // interno frío el isValidThrough heredado salta el primer ensure, así
-    // que se calienta un SyntaxCache externo (igual que el Editor le pasa
-    // el del buffer activo en renderFrame).
+    // Selección sobre "return" de la fila 1; la fila 0 queda libre para sintaxis C++ (.cpp). 
+    // Priming como test_frame_pure: con el caché interno frío el isValidThrough heredado salta el primer ensure, 
+    // así que se calienta un SyntaxCache externo 
+    // (igual que el Editor le pasa el del buffer activo en renderFrame).
     Selection sel{{1, 2}, {1, 8}};
     SyntaxCache warm;
     warm.setLanguage(SyntaxLanguage::Cpp);
@@ -484,7 +544,7 @@ TEST(gui_contenido_snapshot_con_sintaxis_y_seleccion) {
     
     // Sintaxis C++ en archivo .cpp: algún token coloreado en el frame.
     bool hasSyntax = r0.hasRole(StyleRole::SyntaxKeyword) ||
-                     r0.hasRole(StyleRole::SyntaxType) ||
+                     r0.hasRole(StyleRole::SyntaxType)    ||
                      r0.hasRole(StyleRole::SyntaxPreprocessor);
     CHECK(hasSyntax);
     // El texto plano conserva el contenido.
@@ -496,7 +556,7 @@ TEST(gui_contenido_snapshot_con_sintaxis_y_seleccion) {
 // Highlight de búsqueda: 
 // viaja como Selection en el Frame (fusionado por FrameBuilder) 
 // y el snapshot GUI lo expone igual que la selección.
-TEST(gui_contenido_highlight_busqueda_como_selection) {
+TEST(chrome_pure_gui_contenido_highlight_busqueda_como_selection) {
     GuiRenderer gui;
     NullTestSink sink;
     Document doc;
@@ -516,8 +576,9 @@ TEST(gui_contenido_highlight_busqueda_como_selection) {
     CHECK(!gui.lastContentRows()[0].hasRole(StyleRole::Selection));
 }
 
-// Bracket apareado: el snapshot expone BracketMatch para pintarlo destacado.
-TEST(gui_contenido_bracket_match_en_snapshot) {
+// Bracket apareado: 
+// el snapshot expone BracketMatch para pintarlo destacado.
+TEST(chrome_pure_gui_contenido_bracket_match_en_snapshot) {
     GuiRenderer gui;
     NullTestSink sink;
     Document doc;
@@ -537,8 +598,9 @@ TEST(gui_contenido_bracket_match_en_snapshot) {
     CHECK(gui.lastContentRows()[0].hasRole(StyleRole::BracketMatch));
 }
 
-// Modales: BufferSelector deja líneas "  nombre" + relleno y cursor en lista.
-TEST(gui_modal_buffer_selector_lineas_y_cursor) {
+// Modales:
+// BufferSelector deja líneas "  nombre" + relleno y cursor en lista.
+TEST(chrome_pure_gui_modal_buffer_selector_lineas_y_cursor) {
     GuiRenderer gui;
     NullTestSink sink;
     std::vector<std::string> names = {"a.txt", "b.txt"};
@@ -560,7 +622,7 @@ TEST(gui_modal_buffer_selector_lineas_y_cursor) {
 }
 
 // FileBrowser respeta scroll, marca carpetas con "/" y expone DTO.
-TEST(gui_modal_file_browser_scroll_y_carpetas) {
+TEST(chrome_pure_gui_modal_file_browser_scroll_y_carpetas) {
     GuiRenderer gui;
     NullTestSink sink;
     std::vector<FileListItem> items;
@@ -590,7 +652,7 @@ TEST(gui_modal_file_browser_scroll_y_carpetas) {
 }
 
 // SaveAs comparte lista con abrir pero el cursor va al MessageBar.
-TEST(gui_modal_saveas_comparte_lista_cursor_en_messagebar) {
+TEST(chrome_pure_gui_modal_saveas_comparte_lista_cursor_en_messagebar) {
     GuiRenderer gui;
     NullTestSink sink;
     std::vector<FileListItem> items = {{{"a.txt"}, false}, {{"d"}, true}};
@@ -613,7 +675,7 @@ TEST(gui_modal_saveas_comparte_lista_cursor_en_messagebar) {
 
 // Un archivo real llamado "~" produce el mismo texto "  ~" que el relleno,
 // pero viaja con filler=false: es texto normal, no relleno tenue.
-TEST(gui_modal_tilde_real_no_es_relleno) {
+TEST(chrome_pure_gui_modal_tilde_real_no_es_relleno) {
     GuiRenderer gui;
     NullTestSink sink;
     MessageBarData mbar {std::string("ayuda"), MessageKind::Info};
@@ -637,7 +699,7 @@ TEST(gui_modal_tilde_real_no_es_relleno) {
 
 // Mensajes con timeout en GUI: 
 // un mensaje de acción (ej. "Nada que deshacer.") 
-TEST(gui_mensaje_accion_expira_en_gui) {
+TEST(chrome_pure_gui_mensaje_accion_expira_en_gui) {
     auto clipboard = std::make_unique<FakeClipboard>();
     auto watcher = std::make_unique<NullFileWatcher>();
     Editor ed(std::move(clipboard), std::move(watcher));
@@ -669,7 +731,7 @@ TEST(gui_mensaje_accion_expira_en_gui) {
 
 // Las 4 familias de fondo de contenido + lista, en ambos temas: 
 // el fg que decide cursorGlyphFg siempre contrasta con el cursor.
-TEST(gui_cursor_glyph_politica_inversion_y_contraste) {
+TEST(chrome_pure_gui_cursor_glyph_politica_inversion_y_contraste) {
     const RowBgKind kinds[] = {RowBgKind::Content, RowBgKind::CurrentLine,
                                RowBgKind::Selection, RowBgKind::Bracket,
                                RowBgKind::List};
@@ -686,9 +748,7 @@ TEST(gui_cursor_glyph_politica_inversion_y_contraste) {
     
     // Inversión exacta donde hay contraste: el fg es el fondo efectivo.
     for (bool dark : {true, false}) {
-        for (RowBgKind k :
-             {RowBgKind::Content, RowBgKind::CurrentLine, RowBgKind::Selection,
-              RowBgKind::List}) {
+        for (RowBgKind k : {RowBgKind::Content, RowBgKind::CurrentLine, RowBgKind::Selection, RowBgKind::List}) {
             const GuiColor cellBg = guichrome::guiBgFor(k, dark);
             CHECK(guichrome::cursorGlyphFg(cellBg, dark) == cellBg);
         }
@@ -698,32 +758,31 @@ TEST(gui_cursor_glyph_politica_inversion_y_contraste) {
     // bracket amarillo sobre cursor claro en dark no contrasta -> se usa el fondo base.
     {
         const GuiColor bracket = guichrome::guiBgFor(RowBgKind::Bracket, true);
-        CHECK(guichrome::cursorContrastRatio(
-                  bracket, guichrome::cursorColor(true)) < guichrome::kCursorGlyphMinContrast);
+        CHECK(guichrome::cursorContrastRatio(bracket, guichrome::cursorColor(true)) < guichrome::kCursorGlyphMinContrast);
         CHECK(guichrome::cursorGlyphFg(bracket, true) == guichrome::background(true));
-        CHECK(guichrome::cursorContrastRatio(
-                  guichrome::background(true),
-                  guichrome::cursorColor(true)) >= guichrome::kCursorGlyphMinContrast);
+        CHECK(guichrome::cursorContrastRatio(guichrome::background(true),
+              guichrome::cursorColor(true)) >= guichrome::kCursorGlyphMinContrast);
     }
     
-    // En light el bracket sí contrasta con el cursor oscuro: inversión exacta también ahí.
+    // En light el bracket sí contrasta con el cursor oscuro: 
+    // inversión exacta también ahí.
     {
         const GuiColor bracket = guichrome::guiBgFor(RowBgKind::Bracket, false);
         CHECK(guichrome::cursorGlyphFg(bracket, false) == bracket);
     }
 }
 
-// El glifo repintado usa el fondo REAL pintado en la celda (no una
-// abstracción): por cada rol con fondo propio se mide el fondo pintado en
-// una referencia aparcada (moda del píxel, >50%), se deriva el fg esperado
-// con la política y se afirman fill + núcleo de ese color en el cursor.
-// Cierra el triángulo con los otros dos tests: politica_* certifica la
-// función contra familias abstractas, fondos_igualan_stylefor que lo
+// El glifo repintado usa el fondo REAL pintado en la celda 
+// (no una abstracción) 
+// por cada rol con fondo propio se mide el fondo pintado en una referencia aparcada 
+// (moda del píxel, >50%), se deriva el fg esperado con la política 
+// y se afirman fill + núcleo de ese color en el cursor.
+// Cierra el triángulo con los otros dos tests: 
+// politica_* certifica la función contra familias abstractas, fondos_igualan_stylefor que lo
 // pintado == styleFor(rol), y este que el resolver recupera ese mismo RGB
 // (un fondo efectivo erróneo daría otro fg y el conteo caería a ~0).
-// El snapshot fija (rol, carácter) por caso para que el test no sea
-// autoconsistente ante un Frame degenerado.
-TEST(tty_gui_bg_policy_parity) {
+// El snapshot fija (rol, carácter) por caso para que el test no sea autoconsistente ante un Frame degenerado.
+TEST(chrome_pure_tty_gui_bg_policy_parity) {
     const StyleRole roles[] = {
         StyleRole::Default,           StyleRole::Gutter,
         StyleRole::GutterCurrent,     StyleRole::GutterBlank,
@@ -739,9 +798,7 @@ TEST(tty_gui_bg_policy_parity) {
         TtyEncoder enc;
         enc.setTheme(dark ? darkTheme() : lightTheme());
         const TtyTheme& T = enc.theme();
-        const std::string bgCodes[] = {T.currentLine, T.selection,
-                                       T.bracketMatch, T.listSelected,
-                                       T.gutterCurrent};
+        const std::string bgCodes[] = {T.currentLine, T.selection, T.bracketMatch, T.listSelected, T.gutterCurrent};
         for (StyleRole role : roles)
             for (bool cur : {false, true}) {
                 // Lado GUI: cableado a la política compartida.
@@ -784,13 +841,13 @@ TEST(tty_gui_bg_policy_parity) {
     }
 }
 
-// La línea actual cubre TODA la fila visible aunque esté vacía o el texto
-// sea corto: el FrameBuilder incluye fillers CurrentLine hasta el ancho
-// visible (igual que el TTY envuelve toda la fila) y paintFrameContent los
-// pinta. Sin esos fillers, el fondo quedaría cortado tras el último
-// segmento. Se muestrea más allá de todo texto para observar el filler,
-// no los glifos.
-TEST(gui_runloop_idle_expira_mensaje) {
+// La línea actual cubre TODA la fila visible aunque esté vacía o el texto sea corto:
+// el FrameBuilder incluye fillers CurrentLine hasta el ancho visible
+// (igual que el TTY envuelve toda la fila) 
+// y paintFrameContent los pinta
+// Sin esos fillers, el fondo quedaría cortado tras el último segmento
+// Se muestrea más allá de todo texto para observar el filler, no los glifos.
+TEST(chrome_pure_gui_runloop_idle_expira_mensaje) {
     auto clipboard = std::make_unique<FakeClipboard>();
     auto watcher = std::make_unique<NullFileWatcher>();
     Editor ed(std::move(clipboard), std::move(watcher));
@@ -814,8 +871,7 @@ TEST(gui_runloop_idle_expira_mensaje) {
     CHECK(d >= 0);
     CHECK(d <= 30);
 
-    // El idle del loop tras el timeout: tick + renderFrame dejan el
-    // MessageBar vacío.
+    // El idle del loop tras el timeout: tick + renderFrame dejan el MessageBar vacío.
     auto later = now + Editor::kActionMessageTimeout + std::chrono::milliseconds(50);
     loop.idleStep(later);
     CHECK(guiPtr->lastChrome().message.text.empty());
@@ -823,9 +879,9 @@ TEST(gui_runloop_idle_expira_mensaje) {
 
 // Cursor GUI: 
 // Bloque (navegación) fijo, Barra (inserción) parpadea 530ms.
-// El blink sigue al shape (Bar), no al State nominal: cubre Interacción y
-// los 4 prompts con input (que ya llegan como Bar desde cursorShapeFor).
-TEST(gui_cursor_block_fijo_bar_parpadea) {
+// El blink sigue al shape (Bar), no al State nominal: cubre Interacción y los 4 prompts con input
+// (que ya llegan como Bar desde cursorShapeFor).
+TEST(chrome_pure_gui_cursor_block_fijo_bar_parpadea) {
     using clk = std::chrono::steady_clock;
     NullTestSink sink;
     Document doc;
@@ -839,10 +895,10 @@ TEST(gui_cursor_block_fijo_bar_parpadea) {
     // Bloque (navegación): siempre visible, en toda la fase.
     {
         GuiRenderer gui;
+        ChromeRequest chrome = makeChromeRequest(msg, State::Navegacion);
         gui.setBlinkNow(t0);
         gui.renderScreenDiff(doc, cur, vp, "t", false,
-                             makeChromeRequest(msg, State::Navegacion), sink,
-                             std::nullopt, std::nullopt, std::nullopt);
+                             chrome, sink, std::nullopt, std::nullopt, std::nullopt);
         CHECK(gui.lastCursor().shape == FrameCursorShape::Block);
         for (int ms : {0, 200, 529, 530, 800, 1059, 1060, 2000}) {
             gui.setBlinkNow(t0 + std::chrono::milliseconds(ms));
@@ -854,9 +910,9 @@ TEST(gui_cursor_block_fijo_bar_parpadea) {
     // Barra (inserción): 530ms ON / 530ms OFF (periodo 1060ms).
     {
         GuiRenderer gui;
+        ChromeRequest chrome = makeChromeRequest(msg, State::Interaccion);
         gui.setBlinkNow(t0);
-        gui.renderScreenDiff(doc, cur, vp, "t", false,
-                             makeChromeRequest(msg, State::Interaccion), sink,
+        gui.renderScreenDiff(doc, cur, vp, "t", false, chrome, sink,
                              std::nullopt, std::nullopt, std::nullopt);
         CHECK(gui.lastCursor().shape == FrameCursorShape::Bar);
         auto onOff = [&](int ms) {
@@ -881,7 +937,7 @@ TEST(gui_cursor_block_fijo_bar_parpadea) {
 
 // El ancla del blink se resetea al mover el cursor o cambiar de forma:
 // tras moverse, la barra vuelve a ON aunque la fase anterior estuviera OFF.
-TEST(gui_cursor_blink_resetea_al_mover) {
+TEST(chrome_pure_gui_cursor_blink_resetea_al_mover) {
     using clk = std::chrono::steady_clock;
     NullTestSink sink;
     Document doc;
@@ -895,8 +951,8 @@ TEST(gui_cursor_blink_resetea_al_mover) {
     c0.line = 0;
     c0.col = 0;
     gui.setBlinkNow(t0);
-    gui.renderScreenDiff(doc, c0, vp, "t", false,
-                         makeChromeRequest(msg, State::Interaccion), sink,
+    ChromeRequest chrome = makeChromeRequest(msg, State::Interaccion);
+    gui.renderScreenDiff(doc, c0, vp, "t", false, chrome, sink,
                          std::nullopt, std::nullopt, std::nullopt);
                          
     // Fase OFF a los 800ms.
@@ -907,8 +963,8 @@ TEST(gui_cursor_blink_resetea_al_mover) {
     Cursor c1;
     c1.line = 0;
     c1.col = 1;
-    gui.renderScreenDiff(doc, c1, vp, "t", false,
-                         makeChromeRequest(msg, State::Interaccion), sink,
+    chrome = makeChromeRequest(msg, State::Interaccion);
+    gui.renderScreenDiff(doc, c1, vp, "t", false, chrome, sink,
                          std::nullopt, std::nullopt, std::nullopt);
     CHECK(gui.blinkPhaseOn());
     CHECK(gui.cursorShown());
@@ -918,10 +974,11 @@ TEST(gui_cursor_blink_resetea_al_mover) {
     CHECK(!gui.blinkPhaseOn());
 }
 
-// Rects del cursor + ancla IME: celda * tamaño de celda; la barra se pinta
-// de 2px pero el IME ancla la celda completa; el IME sigue al cursor
-// lógico aunque el blink esté OFF.
-TEST(gui_cursor_rects_e_ime_en_celda) {
+// Rects del cursor + ancla IME:
+// celda * tamaño de celda;
+// la barra se pinta de 2px pero el IME ancla la celda completa;
+// el IME sigue al cursor lógico aunque el blink esté OFF.
+TEST(chrome_pure_gui_cursor_rects_e_ime_en_celda) {
     using clk = std::chrono::steady_clock;
     NullTestSink sink;
     Document doc;
@@ -937,8 +994,8 @@ TEST(gui_cursor_rects_e_ime_en_celda) {
     {
         GuiRenderer gui;
         gui.setBlinkNow(t0);
-        gui.renderScreenDiff(doc, cur, vp, "t", false,
-                             makeChromeRequest(msg, State::Navegacion), sink,
+        ChromeRequest chrome = makeChromeRequest(msg, State::Navegacion);
+        gui.renderScreenDiff(doc, cur, vp, "t", false, chrome, sink,
                              std::nullopt, std::nullopt, std::nullopt);
         const CellPos cell = gui.lastCursor().cell;
         CHECK(cell.valid());
@@ -962,8 +1019,8 @@ TEST(gui_cursor_rects_e_ime_en_celda) {
     {
         GuiRenderer gui;
         gui.setBlinkNow(t0);
-        gui.renderScreenDiff(doc, cur, vp, "t", false,
-                             makeChromeRequest(msg, State::Interaccion), sink,
+        ChromeRequest chrome = makeChromeRequest(msg, State::Interaccion);
+        gui.renderScreenDiff(doc, cur, vp, "t", false, chrome, sink,
                              std::nullopt, std::nullopt, std::nullopt);
         const CellPos cell = gui.lastCursor().cell;
         const GuiPixelRect pr = gui.cursorPixelRect();
@@ -992,41 +1049,29 @@ TEST(gui_cursor_rects_e_ime_en_celda) {
     }
 }
 
-TEST(gui_tema_invariantes_por_familia) {
+TEST(chrome_pure_gui_tema_invariantes_por_familia) {
     // Lo que debe adaptarse al tema cambia.
     CHECK(guichrome::background(true) != guichrome::background(false));
-    CHECK(guichrome::statusBackground(true) !=
-          guichrome::statusBackground(false));
-    CHECK(guichrome::messageBackground(true) !=
-          guichrome::messageBackground(false));
+    CHECK(guichrome::statusBackground(true)  != guichrome::statusBackground(false));
+    CHECK(guichrome::messageBackground(true) != guichrome::messageBackground(false));
     CHECK(guichrome::cursorColor(true) != guichrome::cursorColor(false));
-    CHECK(guichrome::currentLineBackground(true) !=
-          guichrome::currentLineBackground(false));
-    CHECK(guichrome::selectionBackground(true) !=
-          guichrome::selectionBackground(false));
-    CHECK(guichrome::colorFor(StyleRole::Default, true) !=
-          guichrome::colorFor(StyleRole::Default, false));
-    CHECK(guichrome::colorFor(StyleRole::Gutter, true) !=
-          guichrome::colorFor(StyleRole::Gutter, false));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, true) !=
-          guichrome::colorFor(StyleRole::SyntaxKeyword, false));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxString, true) !=
-          guichrome::colorFor(StyleRole::SyntaxString, false));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, true) !=
-          guichrome::colorFor(StyleRole::SyntaxNumber, false));
+    CHECK(guichrome::currentLineBackground(true) != guichrome::currentLineBackground(false));
+    CHECK(guichrome::selectionBackground(true)   != guichrome::selectionBackground(false));
+    CHECK(guichrome::colorFor(StyleRole::Default, true) != guichrome::colorFor(StyleRole::Default, false));
+    CHECK(guichrome::colorFor(StyleRole::Gutter, true)  != guichrome::colorFor(StyleRole::Gutter, false));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, true) != guichrome::colorFor(StyleRole::SyntaxKeyword, false));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxString, true)  != guichrome::colorFor(StyleRole::SyntaxString, false));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, true)  != guichrome::colorFor(StyleRole::SyntaxNumber, false));
           
     // Excepción fija documentada: el bracket NO cambia de tema.
     CHECK(guichrome::bracketBackground() == guichrome::bracketBackground());
-    CHECK(guichrome::colorFor(StyleRole::StatusModified, true) !=
-          guichrome::colorFor(StyleRole::StatusModified, false));
+    CHECK(guichrome::colorFor(StyleRole::StatusModified, true) != guichrome::colorFor(StyleRole::StatusModified, false));
     CHECK(guichrome::styleFor(StyleRole::BracketMatch, false, true).bg ==
           guichrome::styleFor(StyleRole::BracketMatch, false, false).bg);
           
     // Colapsos intencionales dentro del mismo tema.
-    CHECK(guichrome::colorFor(StyleRole::AccentNavegacion, true) ==
-          guichrome::colorFor(StyleRole::AccentGuardar, true));
-    CHECK(guichrome::colorFor(StyleRole::AccentNavegacion, false) ==
-          guichrome::colorFor(StyleRole::AccentGuardar, false));
+    CHECK(guichrome::colorFor(StyleRole::AccentNavegacion, true)  == guichrome::colorFor(StyleRole::AccentGuardar, true));
+    CHECK(guichrome::colorFor(StyleRole::AccentNavegacion, false) == guichrome::colorFor(StyleRole::AccentGuardar, false));
           
     // Mensajes base sin color propio (README v0.9): mismo tono que base.
     CHECK(guichrome::colorFor(StyleRole::MsgInfo, true) == guichrome::colorFor(StyleRole::Default, true));
@@ -1038,14 +1083,10 @@ TEST(gui_tema_invariantes_por_familia) {
     CHECK(guichrome::messageColor(MessageKind::Prompt, true) == guichrome::colorFor(StyleRole::MsgPrompt, true));
     // Fondos vía política compartida.
     for (bool dark : {true, false}) {
-        CHECK(guichrome::styleFor(StyleRole::Default, false, dark).bg ==
-              guichrome::background(dark));
-        CHECK(guichrome::styleFor(StyleRole::Selection, false, dark).bg ==
-              guichrome::selectionBackground(dark));
-        CHECK(guichrome::styleFor(StyleRole::ListSelected, false, dark).bg ==
-              guichrome::currentLineBackground(dark));
-        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, true, dark).bg ==
-              guichrome::currentLineBackground(dark));
+        CHECK(guichrome::styleFor(StyleRole::Default, false, dark).bg == guichrome::background(dark));
+        CHECK(guichrome::styleFor(StyleRole::Selection, false, dark).bg == guichrome::selectionBackground(dark));
+        CHECK(guichrome::styleFor(StyleRole::ListSelected, false, dark).bg == guichrome::currentLineBackground(dark));
+        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, true, dark).bg == guichrome::currentLineBackground(dark));
     }
     
     // Toggle invierte el estado opaco y la tabla lo refleja.
@@ -1066,15 +1107,14 @@ TEST(gui_tema_invariantes_por_familia) {
 // anotación sin duplicar layout.
 // concat(segmentos) == línea plana, con roles de paridad TTY. 
 // El ancho se mide en columnas visuales (colCount/truncate), nunca en bytes.
-TEST(gui_chrome_segments_concat_y_roles) {
+TEST(chrome_pure_gui_chrome_segments_concat_y_roles) {
     auto concat = [](const std::vector<guichrome::GuiChromeSeg>& segs) {
         std::string out;
         for (const auto& s : segs) out += s.text;
         return out;
     };
     
-    auto hasRole = [](const std::vector<guichrome::GuiChromeSeg>& segs,
-                      const std::string& needle, StyleRole role) {
+    auto hasRole = [](const std::vector<guichrome::GuiChromeSeg>& segs, const std::string& needle, StyleRole role) {
         for (const auto& s : segs)
             if (s.role == role && contains(s.text, needle)) return true;
         return false;
@@ -1144,24 +1184,21 @@ TEST(gui_chrome_segments_concat_y_roles) {
     
     for (const auto& st : cases) {
         for (int w = 1; w <= 100; ++w) {
-            for (StyleRole accent :
-                 {StyleRole::AccentNavegacion, StyleRole::AccentGuardar,
-                  StyleRole::StatusAccentDefault}) {
-                const std::vector<guichrome::GuiChromeSeg> segs =
-                    guichrome::statusSegments(st, accent, w);
+            for (StyleRole accent : {StyleRole::AccentNavegacion, StyleRole::AccentGuardar, 
+                                     StyleRole::StatusAccentDefault}) {
+                const std::vector<guichrome::GuiChromeSeg> segs = guichrome::statusSegments(st, accent, w);
                 const std::string cat = concat(segs);
                 
-                // La concatenación es la línea plana (sin ocultar desvíos
-                // en el fill: el fill se calcula con plainW de leftText,
-                // no con los segmentos).
+                // La concatenación es la línea plana 
+                // (sin ocultar desvíos en el fill: el fill se calcula con plainW de leftText, no con los segmentos).
                 CHECK_EQ(cat, guichrome::statusLine(st, w));
                 
                 // Garantía de ancho exacto en columnas visuales.
                 CHECK_EQ(colWidth(cat), w);
                 
                 // La suma de anchos por segmento es exactamente width
-                // (la distribución pad/fill/contenido no pierde ni agrega
-                // columnas, incluso con truncados de nombre/ruta/estado).
+                // (la distribución pad/fill/contenido no pierde ni agrega columnas, incluso con truncados de 
+                // nombre/ruta/estado).
                 int sumCols = 0;
                 for (const auto& s : segs) sumCols += colWidth(s.text);
                 CHECK_EQ(sumCols, w);
@@ -1199,15 +1236,14 @@ TEST(gui_chrome_segments_concat_y_roles) {
         CHECK_EQ(concat(segs), guichrome::statusLine(st, 12));
     }
     
-    // MessageBar: concat + roles + boldPrefix 
+    // MessageBar: 
+    // concat + roles + boldPrefix 
     // (misma excepción que TTY: sufijo de Prompt con prefijo va con MsgInfo).
     for (int w : {1, 5, 16, 20, 40, 80}) {
-        for (MessageKind k :
-             {MessageKind::Info, MessageKind::Success, MessageKind::Warning,
-              MessageKind::Error, MessageKind::Prompt}) {
+        for (MessageKind k : {MessageKind::Info, MessageKind::Success, MessageKind::Warning, MessageKind::Error, 
+                              MessageKind::Prompt}) {
             MessageBarData m{std::string("hola mundo"), k};
-            CHECK_EQ(concat(guichrome::messageSegments(m, w)),
-                     guichrome::messageLine(m, w));
+            CHECK_EQ(concat(guichrome::messageSegments(m, w)), guichrome::messageLine(m, w));
         }
         
         MessageBarData prompt{std::string("Find: ho (1/2)"), MessageKind::Prompt};
@@ -1241,12 +1277,13 @@ TEST(gui_chrome_segments_concat_y_roles) {
     CHECK(guichrome::messageSegments(MessageBarData{}, 0).empty());
 }
 
-// boldPrefix a mitad de celda UTF-8: nunca se emiten mitades inválidas.
-// Contrato vigente (ChromeData.h): los productores solo generan límites
-// válidos (etiquetas ASCII); esto es defensa en profundidad ante un futuro
-// productor roto. El corte retrocede al inicio de celda; el concat sigue
-// siendo messageLine.
-TEST(gui_chrome_segments_boldprefix_no_parte_utf8) {
+// boldPrefix a mitad de celda UTF-8: 
+// nunca se emiten mitades inválidas.
+// Contrato vigente (ChromeData.h): 
+// los productores solo generan límites válidos (etiquetas ASCII); 
+// esto es defensa en profundidad ante un futuro productor roto.
+// El corte retrocede al inicio de celda; el concat sigue siendo messageLine.
+TEST(chrome_pure_gui_chrome_segments_boldprefix_no_parte_utf8) {
     // "ab" + á (2B) + "cd": bytes [a b C3 A1 c d], la mitad de á es offset 3.
     const std::string text = std::string("ab") + "\xC3\xA1" + "cd";
     for (int bad : {3}) {
@@ -1265,6 +1302,7 @@ TEST(gui_chrome_segments_boldprefix_no_parte_utf8) {
             concat += s.text;
         }
         CHECK_EQ(concat, guichrome::messageLine(m, 80));
+
         // El prefijo en negrita no contiene la mitad de á: retrocedió a "ab".
         bool foundPrompt = false;
         for (const auto& s : segs)
@@ -1274,6 +1312,7 @@ TEST(gui_chrome_segments_boldprefix_no_parte_utf8) {
             }
         CHECK(foundPrompt);
     }
+
     // Límite válido (tras á, offset 4) sigue exacto: no-op del snap.
     {
         MessageBarData m{text, MessageKind::Prompt};
@@ -1288,13 +1327,14 @@ TEST(gui_chrome_segments_boldprefix_no_parte_utf8) {
     }
 }
 
-// el concat NO basta; el ancho visual por segmento también debe cerrar.
-// Con áé漢字 (bytes != columnas, anchos 1 y 2) se verifica: ancho total
-// dentro del límite, recorte sin partir UTF-8, ancho doble bien contado,
-// suma por segmento == ancho del concat, cada segmento UTF-8 válido (un ancho
-// doble partido entre segmentos daría mitades inválidas) y ancho<=0 vacío
-// sin accesos fuera de rango.
-TEST(gui_chrome_ancho_visual_utf8_headless) {
+// el concat NO basta; 
+// el ancho visual por segmento también debe cerrar.
+// Con áé漢字 (bytes != columnas, anchos 1 y 2) se verifica: 
+// ancho total dentro del límite, recorte sin partir UTF-8, ancho doble bien contado,
+// suma por segmento == ancho del concat, cada segmento UTF-8 válido 
+// (un ancho doble partido entre segmentos daría mitades inválidas) 
+// y ancho<=0 vacío sin accesos fuera de rango.
+TEST(chrome_pure_gui_chrome_ancho_visual_utf8_headless) {
     auto segWidth = [](const std::vector<guichrome::GuiChromeSeg>& segs) {
         int sum = 0;
         for (const auto& s : segs) {
@@ -1350,8 +1390,10 @@ TEST(gui_chrome_ancho_visual_utf8_headless) {
     }
     
     // Frontera de ancho doble: "ab漢cd" = 1+1+2+1+1 = 6 columnas.
-    // avail=3 no admite 漢 (quedaría 1 columna suelta): se excluye entero.
-    // avail=4 lo admite justo. Nunca hay mitades UTF-8 ni exceso de ancho.
+    // avail=3 no admite
+    // (quedaría 1 columna suelta): se excluye entero.
+    // avail=4 lo admite justo. 
+    // Nunca hay mitades UTF-8 ni exceso de ancho.
     {
         CHECK_EQ(colWidth("ab漢cd"), 6);
         const std::string t3 = utf8::truncate("ab漢cd", 3);
@@ -1396,9 +1438,9 @@ TEST(gui_chrome_ancho_visual_utf8_headless) {
     }
 }
 
-// El idle del loop inyecta el tiempo de blink: la barra (Interacción)
-// se apaga sola tras 530ms sin eventos, el bloque nunca.
-TEST(gui_runloop_idle_anima_blink_bar) {
+// El idle del loop inyecta el tiempo de blink:
+// la barra se apaga sola tras 530ms sin eventos, el bloque nunca.
+TEST(chrome_pure_gui_runloop_idle_anima_blink_bar) {
     using clk = std::chrono::steady_clock;
     auto clipboard = std::make_unique<FakeClipboard>();
     auto watcher = std::make_unique<NullFileWatcher>();
@@ -1421,8 +1463,8 @@ TEST(gui_runloop_idle_anima_blink_bar) {
     CHECK(guiPtr->lastCursor().shape == FrameCursorShape::Bar);
     CHECK(guiPtr->cursorShown());
     
-    // 800ms después sin eventos: fase OFF (el loop repinta cada ≤30ms en
-    // producción, acá se ejercita el mismo idleStep con tiempo controlado).
+    // 800ms después sin eventos: fase OFF 
+    // (el loop repinta cada ≤30ms en producción, acá se ejercita el mismo idleStep con tiempo controlado).
     loop.idleStep(t0 + std::chrono::milliseconds(800));
     CHECK(guiPtr->lastCursor().visible);
     CHECK(!guiPtr->blinkPhaseOn());
@@ -1433,9 +1475,9 @@ TEST(gui_runloop_idle_anima_blink_bar) {
 
 // --- Headless extra (sin ventana): paleta exhaustiva por rol ---
 // colorFor cubre TODOS los StyleRole sin caer en el default por accidente:
-// cada familia clave se distingue del texto base y messageColor mapea cada
-// MessageKind a su rol. Sin SDL: solo tablas RGB puras.
-TEST(gui_paleta_exhaustiva_todos_los_roles_headless) {
+// cada familia clave se distingue del texto base y messageColor mapea cada MessageKind a su rol. 
+// Sin SDL: solo tablas RGB puras.
+TEST(chrome_pure_gui_paleta_exhaustiva_todos_los_roles_headless) {
     const StyleRole all[] = {
         StyleRole::Default, StyleRole::Gutter, StyleRole::GutterCurrent,
         StyleRole::GutterBlank, StyleRole::Marker, StyleRole::CurrentLine,
@@ -1479,24 +1521,18 @@ TEST(gui_paleta_exhaustiva_todos_los_roles_headless) {
     }
     
     // messageColor cubre cada MessageKind (sin default silencioso).
-    CHECK(guichrome::messageColor(MessageKind::Prompt, true) ==
-          guichrome::colorFor(StyleRole::MsgPrompt, true));
-    CHECK(guichrome::messageColor(MessageKind::Success, true) ==
-          guichrome::colorFor(StyleRole::MsgSuccess, true));
-    CHECK(guichrome::messageColor(MessageKind::Warning, true) ==
-          guichrome::colorFor(StyleRole::MsgWarning, true));
-    CHECK(guichrome::messageColor(MessageKind::Error, true) ==
-          guichrome::colorFor(StyleRole::MsgError, true));
-    CHECK(guichrome::messageColor(MessageKind::Info, true) ==
-          guichrome::colorFor(StyleRole::MsgInfo, true));
-    CHECK(guichrome::messageColor(MessageKind::Info, true) !=
-          guichrome::messageColor(MessageKind::Info, false));
+    CHECK(guichrome::messageColor(MessageKind::Prompt, true) == guichrome::colorFor(StyleRole::MsgPrompt, true));
+    CHECK(guichrome::messageColor(MessageKind::Success, true) == guichrome::colorFor(StyleRole::MsgSuccess, true));
+    CHECK(guichrome::messageColor(MessageKind::Warning, true) == guichrome::colorFor(StyleRole::MsgWarning, true));
+    CHECK(guichrome::messageColor(MessageKind::Error, true) == guichrome::colorFor(StyleRole::MsgError, true));
+    CHECK(guichrome::messageColor(MessageKind::Info, true) == guichrome::colorFor(StyleRole::MsgInfo, true));
+    CHECK(guichrome::messageColor(MessageKind::Info, true) != guichrome::messageColor(MessageKind::Info, false));
 }
 
 // --- Headless extra: styleFor implementa rowBgKindFor para cada rol ---
 // El bg resuelto es exactamente guiBgFor(rowBgKindFor(rol, línea), tema):
 // si el pintor y el resolver del cursor usan la misma llamada, no divergen.
-TEST(gui_stylefor_sigue_rowbgkind_headless) {
+TEST(chrome_pure_gui_stylefor_sigue_rowbgkind_headless) {
     const StyleRole all[] = {
         StyleRole::Default, StyleRole::Gutter, StyleRole::GutterCurrent,
         StyleRole::GutterBlank, StyleRole::Marker, StyleRole::CurrentLine,
@@ -1525,22 +1561,18 @@ TEST(gui_stylefor_sigue_rowbgkind_headless) {
         }
     }
     
-    // Foco: sintaxis en línea actual va envuelta (fondo CurrentLine), 
-    // fuera no; Selection/Bracket/List mandan sobre la línea actual.
+    // Foco: sintaxis en línea actual va envuelta (fondo CurrentLine), fuera no
+    // Selection/Bracket/List mandan sobre la línea actual.
     for (bool dark : {true, false}) {
-        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, true, dark).bg ==
-              guichrome::currentLineBackground(dark));
-        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, false, dark).bg ==
-              guichrome::background(dark));
-        CHECK(guichrome::styleFor(StyleRole::Selection, true, dark).bg ==
-              guichrome::selectionBackground(dark));
-        CHECK(guichrome::styleFor(StyleRole::BracketMatch, true, dark).bg ==
-              guichrome::bracketBackground());
+        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, true, dark).bg == guichrome::currentLineBackground(dark));
+        CHECK(guichrome::styleFor(StyleRole::SyntaxKeyword, false, dark).bg == guichrome::background(dark));
+        CHECK(guichrome::styleFor(StyleRole::Selection, true, dark).bg == guichrome::selectionBackground(dark));
+        CHECK(guichrome::styleFor(StyleRole::BracketMatch, true, dark).bg == guichrome::bracketBackground());
     }
 }
 
 // --- segmentos concatenan la línea plana (UTF-8 incl.) ---
-TEST(gui_chrome_segmentos_concatenan_linea_headless) {
+TEST(chrome_pure_gui_chrome_segmentos_concatenan_linea_headless) {
     auto concat = [](const std::vector<guichrome::GuiChromeSeg>& segs) {
         std::string out;
         for (const auto& s : segs) out += s.text;
@@ -1601,68 +1633,68 @@ TEST(gui_chrome_segmentos_concatenan_linea_headless) {
     CHECK(guichrome::messageSegments({std::string("x"), MessageKind::Info}, 0).empty());
 }
 
-TEST(gui_paleta_valores_congelados_headless) {
+TEST(chrome_pure_gui_paleta_valores_congelados_headless) {
     auto rgb = [](uint8_t r, uint8_t g, uint8_t b) {
         return GuiColor{r, g, b, 0xFF};
     };
         
     // Fondos y cursor por tema.
-    CHECK(guichrome::background(true) == rgb(0x12, 0x13, 0x14));
+    CHECK(guichrome::background(true)  == rgb(0x12, 0x13, 0x14));
     CHECK(guichrome::background(false) == rgb(0xFF, 0xFF, 0xFF));
-    CHECK(guichrome::statusBackground(true) == rgb(0x19, 0x1A, 0x1B));
+    CHECK(guichrome::statusBackground(true)  == rgb(0x19, 0x1A, 0x1B));
     CHECK(guichrome::statusBackground(false) == rgb(0xEC, 0xEC, 0xEC));
     CHECK(guichrome::messageBackground(true) == rgb(0x12, 0x13, 0x14));
     CHECK(guichrome::messageBackground(false) == rgb(0xFF, 0xFF, 0xFF));
-    CHECK(guichrome::cursorColor(true) == rgb(0xD4, 0xD4, 0xD4));
+    CHECK(guichrome::cursorColor(true)  == rgb(0xD4, 0xD4, 0xD4));
     CHECK(guichrome::cursorColor(false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::currentLineBackground(true) == rgb(0x3A, 0x3A, 0x3A));
+    CHECK(guichrome::currentLineBackground(true)  == rgb(0x3A, 0x3A, 0x3A));
     CHECK(guichrome::currentLineBackground(false) == rgb(0xE4, 0xE4, 0xE4));
-    CHECK(guichrome::selectionBackground(true) == rgb(0x5F, 0x5F, 0x87));
+    CHECK(guichrome::selectionBackground(true)  == rgb(0x5F, 0x5F, 0x87));
     CHECK(guichrome::selectionBackground(false) == rgb(0xBD, 0xBD, 0xFF));
     CHECK(guichrome::bracketBackground() == rgb(0xFF, 0xD7, 0x5F));
     
     // Texto base y gutter: Gutter != Default en ambos temas.
-    CHECK(guichrome::colorFor(StyleRole::Default, true) == rgb(0xD4, 0xD4, 0xD4));
+    CHECK(guichrome::colorFor(StyleRole::Default, true)  == rgb(0xD4, 0xD4, 0xD4));
     CHECK(guichrome::colorFor(StyleRole::Default, false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::colorFor(StyleRole::Gutter, true) == rgb(0x6C, 0x6C, 0x6C));
+    CHECK(guichrome::colorFor(StyleRole::Gutter, true)  == rgb(0x6C, 0x6C, 0x6C));
     CHECK(guichrome::colorFor(StyleRole::Gutter, false) == rgb(0x94, 0x94, 0x94));
-    CHECK(guichrome::colorFor(StyleRole::GutterCurrent, true) == rgb(0x51, 0xAF, 0xEF));
+    CHECK(guichrome::colorFor(StyleRole::GutterCurrent, true)  == rgb(0x51, 0xAF, 0xEF));
     CHECK(guichrome::colorFor(StyleRole::GutterCurrent, false) == rgb(0x00, 0x5F, 0xA0));
-    CHECK(guichrome::colorFor(StyleRole::GutterBlank, true) == rgb(0x12, 0x13, 0x14));
+    CHECK(guichrome::colorFor(StyleRole::GutterBlank, true)  == rgb(0x12, 0x13, 0x14));
     CHECK(guichrome::colorFor(StyleRole::GutterBlank, false) == rgb(0xFF, 0xFF, 0xFF));
-    CHECK(guichrome::colorFor(StyleRole::Marker, true) == rgb(0x5F, 0x87, 0x5F));
+    CHECK(guichrome::colorFor(StyleRole::Marker, true)  == rgb(0x5F, 0x87, 0x5F));
     CHECK(guichrome::colorFor(StyleRole::Marker, false) == rgb(0x6E, 0x6E, 0x6E));
     
     // Contenido destacado.
-    CHECK(guichrome::colorFor(StyleRole::CurrentLine, true) == rgb(0xD4, 0xD4, 0xD4));
+    CHECK(guichrome::colorFor(StyleRole::CurrentLine, true)  == rgb(0xD4, 0xD4, 0xD4));
     CHECK(guichrome::colorFor(StyleRole::CurrentLine, false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::colorFor(StyleRole::Selection, true) == rgb(0xFF, 0xFF, 0xFF));
+    CHECK(guichrome::colorFor(StyleRole::Selection, true)  == rgb(0xFF, 0xFF, 0xFF));
     CHECK(guichrome::colorFor(StyleRole::Selection, false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::colorFor(StyleRole::BracketMatch, true) == rgb(0x1E, 0x1E, 0x1E));
+    CHECK(guichrome::colorFor(StyleRole::BracketMatch, true)  == rgb(0x1E, 0x1E, 0x1E));
     CHECK(guichrome::colorFor(StyleRole::BracketMatch, false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::colorFor(StyleRole::ListSelected, true) == rgb(0xFF, 0xFF, 0xFF));
+    CHECK(guichrome::colorFor(StyleRole::ListSelected, true)  == rgb(0xFF, 0xFF, 0xFF));
     CHECK(guichrome::colorFor(StyleRole::ListSelected, false) == rgb(0x1E, 0x1E, 0x1E));
     
     // Chrome.
-    CHECK(guichrome::colorFor(StyleRole::StatusBase, true) == rgb(0x8C, 0x8C, 0x8C));
+    CHECK(guichrome::colorFor(StyleRole::StatusBase, true)  == rgb(0x8C, 0x8C, 0x8C));
     CHECK(guichrome::colorFor(StyleRole::StatusBase, false) == rgb(0x26, 0x26, 0x26));
-    CHECK(guichrome::colorFor(StyleRole::StatusName, true) == rgb(0x8C, 0x8C, 0x8C));
+    CHECK(guichrome::colorFor(StyleRole::StatusName, true)  == rgb(0x8C, 0x8C, 0x8C));
     CHECK(guichrome::colorFor(StyleRole::StatusName, false) == rgb(0x1E, 0x1E, 0x1E));
-    CHECK(guichrome::colorFor(StyleRole::StatusPath, true) == rgb(0x8C, 0x8C, 0x8C));
+    CHECK(guichrome::colorFor(StyleRole::StatusPath, true)  == rgb(0x8C, 0x8C, 0x8C));
     CHECK(guichrome::colorFor(StyleRole::StatusPath, false) == rgb(0x6E, 0x6E, 0x6E));
-    CHECK(guichrome::colorFor(StyleRole::StatusModified, true) == rgb(0xDD, 0xDD, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::StatusModified, true)  == rgb(0xDD, 0xDD, 0x00));
     CHECK(guichrome::colorFor(StyleRole::StatusModified, false) == rgb(0xD7, 0x00, 0x00));
-    for (StyleRole a :
-         {StyleRole::StatusAccentDefault, StyleRole::AccentNavegacion,
-          StyleRole::AccentInteraccion, StyleRole::AccentSeleccion,
-          StyleRole::AccentComando, StyleRole::AccentBuffers,
-          StyleRole::AccentGuardar, StyleRole::AccentAbrir}) {
-        CHECK(guichrome::colorFor(a, true) == rgb(0x51, 0xAF, 0xEF));
+    for (StyleRole a : {StyleRole::StatusAccentDefault, StyleRole::AccentNavegacion,
+                        StyleRole::AccentInteraccion, StyleRole::AccentSeleccion,
+                        StyleRole::AccentComando, StyleRole::AccentBuffers,
+                        StyleRole::AccentGuardar, StyleRole::AccentAbrir}) {
+        CHECK(guichrome::colorFor(a, true)  == rgb(0x51, 0xAF, 0xEF));
         CHECK(guichrome::colorFor(a, false) == rgb(0x00, 0x5F, 0xA0));
     }
     
-    // Mensajes: Prompt distinguido; el resto, tono base por diseño.
-    CHECK(guichrome::colorFor(StyleRole::MsgPrompt, true) == rgb(0xFF, 0xFF, 0xFF));
+    // Mensajes: Prompt distinguido; 
+    // el resto, tono base por diseño.
+    CHECK(guichrome::colorFor(StyleRole::MsgPrompt, true)  == rgb(0xFF, 0xFF, 0xFF));
     CHECK(guichrome::colorFor(StyleRole::MsgPrompt, false) == rgb(0x1E, 0x1E, 0x1E));
     for (StyleRole m : {StyleRole::MsgInfo, StyleRole::MsgSuccess,
                         StyleRole::MsgWarning, StyleRole::MsgError}) {
@@ -1671,59 +1703,44 @@ TEST(gui_paleta_valores_congelados_headless) {
     }
     
     // Sintaxis: valores absolutos + colapsos congelados.
-    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, true) ==
-          rgb(0x51, 0xAF, 0xEF));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, false) ==
-          rgb(0x00, 0x5F, 0xA0));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxType, true) ==
-          rgb(0xAF, 0x87, 0xFF));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxType, false) ==
-          rgb(0x5F, 0x00, 0x87));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxPreprocessor, true) ==
-          rgb(0xFF, 0x87, 0x00));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxPreprocessor, false) ==
-          rgb(0x8A, 0x4B, 0x00));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxString, true) ==
-          rgb(0x87, 0xD7, 0x87));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxString, false) ==
-          rgb(0x00, 0x5F, 0x00));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxCharacter, true) ==
-          guichrome::colorFor(StyleRole::SyntaxString, true));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxCharacter, false) ==
-          guichrome::colorFor(StyleRole::SyntaxString, false));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, true) ==
-          rgb(0xFF, 0xAF, 0x00));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, false) ==
-          rgb(0x8A, 0x4B, 0x00));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, false) ==
-          guichrome::colorFor(StyleRole::SyntaxPreprocessor, false));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, true) ==
-          rgb(0x6C, 0x6C, 0x6C));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, false) ==
-          rgb(0x94, 0x94, 0x94));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, true) ==
-          guichrome::colorFor(StyleRole::Gutter, true));
-    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, false) ==
-          guichrome::colorFor(StyleRole::Gutter, false));
-    // styleFor representativo con pares fg/bg absolutos (no solo bg): si la
-    // tabla de fg o la de fondos se mueve, esto cae aunque el bg coincida.
+    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, true)  == rgb(0x51, 0xAF, 0xEF));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxKeyword, false) == rgb(0x00, 0x5F, 0xA0));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxType, true)  == rgb(0xAF, 0x87, 0xFF));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxType, false) == rgb(0x5F, 0x00, 0x87));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxPreprocessor, true)  == rgb(0xFF, 0x87, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxPreprocessor, false) == rgb(0x8A, 0x4B, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxString, true)  == rgb(0x87, 0xD7, 0x87));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxString, false) == rgb(0x00, 0x5F, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxCharacter, true)  == guichrome::colorFor(StyleRole::SyntaxString, true));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxCharacter, false) == guichrome::colorFor(StyleRole::SyntaxString, false));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, true)   == rgb(0xFF, 0xAF, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, false)  == rgb(0x8A, 0x4B, 0x00));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxNumber, false)  == guichrome::colorFor(StyleRole::SyntaxPreprocessor, false));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, true)  == rgb(0x6C, 0x6C, 0x6C));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, false) == rgb(0x94, 0x94, 0x94));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, true)  == guichrome::colorFor(StyleRole::Gutter, true));
+    CHECK(guichrome::colorFor(StyleRole::SyntaxComment, false) == guichrome::colorFor(StyleRole::Gutter, false));
+    
+    // styleFor representativo con pares fg/bg absolutos (no solo bg)
+    // si la tabla de fg o la de fondos se mueve, esto cae aunque el bg coincida.
     {
-        const auto s =
-            guichrome::styleFor(StyleRole::SyntaxKeyword, true, true);
+        const auto s = guichrome::styleFor(StyleRole::SyntaxKeyword, true, true);
         CHECK(s.fg == rgb(0x51, 0xAF, 0xEF));
         CHECK(s.bg == rgb(0x3A, 0x3A, 0x3A));
     }
+    
     {
         const auto s = guichrome::styleFor(StyleRole::Selection, false, true);
         CHECK(s.fg == rgb(0xFF, 0xFF, 0xFF));
         CHECK(s.bg == rgb(0x5F, 0x5F, 0x87));
     }
+    
     {
-        const auto s =
-            guichrome::styleFor(StyleRole::BracketMatch, false, false);
+        const auto s = guichrome::styleFor(StyleRole::BracketMatch, false, false);
         CHECK(s.fg == rgb(0x1E, 0x1E, 0x1E));
         CHECK(s.bg == rgb(0xFF, 0xD7, 0x5F));
     }
+    
     {
         const auto s = guichrome::styleFor(StyleRole::Default, false, false);
         CHECK(s.fg == rgb(0x1E, 0x1E, 0x1E));
@@ -1731,11 +1748,10 @@ TEST(gui_paleta_valores_congelados_headless) {
     }
 }
 
-// Paridad semántica TTY↔GUI: los roles de contenido que tienen fg y bg
-// propios deben emitir en TTY exactamente los mismos RGB que resuelve la
-// GUI, en ambos temas. Caza justo la regresión histórica en la que TTY
-// ignoraba currentLineFg/selectionFg/listSelectedFg y solo pintaba fondos.
-TEST(tty_gui_fg_y_bg_paridad_en_contenido) {
+// Paridad semántica TTY↔GUI: 
+// los roles de contenido que tienen fg y bg propios deben emitir en TTY exactamente los mismos RGB que resuelve la GUI
+// Caza justo la regresión histórica en la que TTY ignoraba currentLineFg/selectionFg/listSelectedFg y solo pintaba fondos.
+TEST(chrome_pure_tty_gui_fg_y_bg_paridad_en_contenido) {
     auto seq = [](const char* kind, const GuiColor& c) {
         return std::string("\x1b[") + kind + ";2;" +
                std::to_string(c.r) + ";" + std::to_string(c.g) + ";" +
@@ -1765,7 +1781,7 @@ TEST(tty_gui_fg_y_bg_paridad_en_contenido) {
     }
 }
 
-TEST(tty_gui_status_modified_light_es_rojo) {
+TEST(chrome_pure_tty_gui_status_modified_light_es_rojo) {
     const GuiColor guiLight = guichrome::colorFor(StyleRole::StatusModified, false);
     CHECK_EQ(guiLight.r, 0xD7);
     CHECK_EQ(guiLight.g, 0x00);
@@ -1780,13 +1796,12 @@ TEST(tty_gui_status_modified_light_es_rojo) {
     // Y la paridad también se exige en oscuro (amarillo).
     const GuiColor guiDark = guichrome::colorFor(StyleRole::StatusModified, true);
     const TtyTheme ttyDark = darkTheme();
-    const std::string fg =
-        std::string("\x1b[38;2;") + std::to_string(guiDark.r) + ";" +
-        std::to_string(guiDark.g) + ";" + std::to_string(guiDark.b) + "m";
+    const std::string fg = std::string("\x1b[38;2;") + std::to_string(guiDark.r) + ";" +
+                           std::to_string(guiDark.g) + ";" + std::to_string(guiDark.b) + "m";
     CHECK(contains(ttyDark.statusBarModified, fg));
 }
 
-TEST(gui_contraste_texto_fondo_headless) {
+TEST(chrome_pure_gui_contraste_texto_fondo_headless) {
     constexpr double kMin = 3.0;
     auto ratio = [](GuiColor fg, GuiColor bg) {
         return guichrome::cursorContrastRatio(fg, bg);
@@ -1805,14 +1820,10 @@ TEST(gui_contraste_texto_fondo_headless) {
         CHECK(ratio(guichrome::colorFor(StyleRole::GutterCurrent, dark), bg) >= kMin);
         
         // Fondos destacados con su fg efectivo.
-        CHECK(ratio(guichrome::colorFor(StyleRole::Selection, dark),
-                    guichrome::selectionBackground(dark)) >= kMin);
-        CHECK(ratio(guichrome::colorFor(StyleRole::BracketMatch, dark),
-                    guichrome::bracketBackground()) >= kMin);
-        CHECK(ratio(guichrome::colorFor(StyleRole::ListSelected, dark),
-                    guichrome::currentLineBackground(dark)) >= kMin);
-        CHECK(ratio(guichrome::colorFor(StyleRole::Default, dark),
-                    guichrome::currentLineBackground(dark)) >= kMin);
+        CHECK(ratio(guichrome::colorFor(StyleRole::Selection, dark), guichrome::selectionBackground(dark)) >= kMin);
+        CHECK(ratio(guichrome::colorFor(StyleRole::BracketMatch, dark), guichrome::bracketBackground()) >= kMin);
+        CHECK(ratio(guichrome::colorFor(StyleRole::ListSelected, dark), guichrome::currentLineBackground(dark)) >= kMin);
+        CHECK(ratio(guichrome::colorFor(StyleRole::Default, dark), guichrome::currentLineBackground(dark)) >= kMin);
     }
 }
 
