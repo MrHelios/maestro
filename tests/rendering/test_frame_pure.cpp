@@ -1,12 +1,29 @@
-// Fase B/C-1: el Frame es puro (sin ANSI) y el pipeline nuevo preserva
-// comportamiento byte a byte respecto de los shims del Renderer.
+// Pruebas de la vista del editor. 
+// Verifican que lo que se muestra en pantalla es correcto
+// y que no aparecen caracteres de formato ocultos.
 //
-//   - pureza: Frame::hasAnsi() == false aun con sintaxis/selección/brackets,
-//     y el accent viaja como StyleRole (el DTO no lleva ANSI).
-//   - roles: la fila del cursor lleva GutterCurrent, hay segmentos de
-//     Selection y de sintaxis (roles, no secuencias).
-//   - paridad: TtyEncoder(buildFrame) == Renderer::buildScreen, y el primer
-//     buildDiffFrame (rebuild total) coincide con buildScreen.
+// Prefijo de los casos: "frame_" y "tty_".
+//
+// Casos:
+//   frame_sin_ansi_y_con_roles
+//   frame_markdown_inline_sobre_heading
+//   frame_busqueda_cursor_en_messagebar
+//   frame_encode_parity_con_buildscreen
+//   frame_buildFrame_layout_completo_minimo
+//   frame_buildFrame_layout_completo_regresion_principal
+//   frame_buildFrame_layout_completo_limite_normal
+//   frame_buildFrame_layout_completo_habitual
+//   frame_buildFrame_transicion_resize
+//   tty_buildDiffFrame_transicion_tres_dos_tres_filas
+//   tty_buildDiffFrame_cursor_move_con_layout_dos_filas
+//   tty_buildDiffFrame_scroll_con_layout_cuatro_filas
+//
+// Invariantes:
+//   - Nunca hay códigos de formato ocultos en el contenido mostrado.
+//   - El estilo del encabezado viaja aparte, no mezclado con el texto.
+//   - Las filas de contenido más las filas de barra de estado rellenan
+//     exactamente la pantalla.
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -112,13 +129,10 @@ TEST(frame_markdown_inline_sobre_heading) {
     doc.restore({"# Head **bold**"});
     Viewport vp = makeVp(0, 0, 1);
     Cursor cur;
-
     FrameBuilder b;
-    Frame f = b.buildFrame(doc, cur, vp, "a.md", false,
-                           makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           std::nullopt);
-
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
+    
+    Frame f = b.buildFrame(doc, cur, vp, "a.md", false, chrome, std::nullopt);
     CHECK(hasRole(f, StyleRole::SyntaxHeading));
     CHECK(hasRole(f, StyleRole::SyntaxBold));
 }
@@ -129,10 +143,12 @@ TEST(frame_busqueda_cursor_en_messagebar) {
     Cursor cur;
     FrameBuilder b;
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
-    Frame f = b.buildFrame(doc, cur, vp, "a.cpp", false, makeChromeRequest(prompt, State::Busqueda),
-                           std::nullopt);
+    ChromeRequest chrome = makeChromeRequest(prompt, State::Busqueda);
+    
+    Frame f = b.buildFrame(doc, cur, vp, "a.cpp", false, chrome, std::nullopt);
     CHECK(f.cursor.visible);
     CHECK(f.cursor.cell.valid());
+    
     const CellPos expected = chrome::messageBarCursorCell(f.layout.chrome, f.chrome.message);
     CHECK(expected.valid());
     CHECK(f.cursor.cell == expected);
@@ -152,14 +168,16 @@ TEST(frame_encode_parity_con_buildscreen) {
         int top;
         int left;
     };
+    
     const std::vector<Case> cases = {
-        {State::Navegacion, "a.cpp", false, 0, 0},
-        {State::Interaccion, "a.cpp", true, 1, 2},
-        {State::Seleccion, "a.cpp", false, 0, 0},
-        {State::Busqueda, "a.cpp", false, 0, 0},
-        {State::Navegacion, "a.txt", true, 2, 5},
-        {State::Prefix, "a.cpp", false, 0, 0},
+        {State::Navegacion,  "a.cpp", false, 0, 0},
+        {State::Interaccion, "a.cpp", true,  1, 2},
+        {State::Seleccion,   "a.cpp", false, 0, 0},
+        {State::Busqueda,    "a.cpp", false, 0, 0},
+        {State::Navegacion,  "a.txt", true,  2, 5},
+        {State::Prefix,      "a.cpp", false, 0, 0},
     };
+    
     for (const TtyTheme& theme : {darkTheme(), lightTheme()}) {
         for (const auto& c : cases) {
             Document doc = makeDoc();
@@ -182,10 +200,11 @@ TEST(frame_encode_parity_con_buildscreen) {
             FrameBuilder b;
             TtyRenderer r2;
             r2.setTheme(theme);
-            // Caches tibios como en flujo real (Editor): con el cache frío
-            // el rebuild del diff parsea sintaxis y el buildScreen no
-            // (quirk heredado del Renderer original), así que la paridad
-            // solo es exigible en caliente.
+
+            // Caches tibios como en flujo real:
+            // con el cache frío el rebuild del diff parsea sintaxis y el buildScreen no
+            // (quirk heredado del Renderer original), 
+            // así que la paridad solo es exigible en caliente.
             const SyntaxLanguage lang = languageFromFilename(c.filename);
             r.activeCache().setLanguage(lang);
             r.activeCache().ensureValid(doc, doc.lineCount());
@@ -193,28 +212,24 @@ TEST(frame_encode_parity_con_buildscreen) {
             b.activeCache().ensureValid(doc, doc.lineCount());
             r2.activeCache().setLanguage(lang);
             r2.activeCache().ensureValid(doc, doc.lineCount());
-            const std::string legacy = r.buildScreen(
-                doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state),
-                c.state == State::Seleccion ? std::optional<Selection>(sel)
-                                            : std::nullopt,
-                search, br);
+            
+            auto state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
+            const std::string legacy = r.buildScreen(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
+                                                     state_ , search, br);
 
-            Frame f = b.buildFrame(
-                doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state),
-                c.state == State::Seleccion ? std::optional<Selection>(sel)
-                                            : std::nullopt,
-                search, br);
+            state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
+            Frame f = b.buildFrame(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
+                                   state_ , search, br);
             CHECK(!f.hasAnsi());
+            
             TtyEncoder enc(theme);
             const std::string nuevo = enc.encodeFrame(f);
             CHECK(legacy == nuevo);
 
             // Primer diff frame (rebuild total) == full screen.
-            const std::string diff = r2.buildDiffFrame(
-                doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state),
-                c.state == State::Seleccion ? std::optional<Selection>(sel)
-                                            : std::nullopt,
-                search, br);
+            state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
+            const std::string diff = r2.buildDiffFrame(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
+                                                       state_,search, br);
             CHECK(legacy == diff);
         }
     }
@@ -228,123 +243,114 @@ TEST(frame_encode_parity_con_buildscreen) {
 // por tanto 0 <= rows % ch < ch y anchored == true en todo resize normal.
 // ---------------------------------------------------------------------------
 
+// rows=1: content=1, chrome=0 
+// (anchored=false legítimo, mínimo)
 TEST(frame_buildFrame_layout_completo_minimo) {
-    // rows=1: content=1, chrome=0 (anchored=false legítimo, mínimo)
     Document doc;
     doc.restore({"hola"});
     Viewport vp{0, 0, 1, 80};
     Cursor cur;
     FrameBuilder b;
     const Layout layout = computeLayout(1, 80);
-    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false,
-                           makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt),State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+
     CHECK_EQ(f.layout.content.height + f.layout.chrome.height, 1);
     CHECK_EQ(f.layout.content.height, 1);
     CHECK_EQ(f.layout.chrome.height, 0);
 }
 
+// rows=2: content=1, chrome=1 
+// (anchored=true: el caso problemático)
 TEST(frame_buildFrame_layout_completo_regresion_principal) {
-    // rows=2: content=1, chrome=1 (anchored=true: el caso problemático)
     Document doc;
     doc.restore({"hola"});
     Viewport vp{0, 0, 1, 80};
     Cursor cur;
     FrameBuilder b;
     const Layout layout = computeLayout(2, 80);
-    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false,
-                           makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false,chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+
     CHECK_EQ(f.layout.content.height + f.layout.chrome.height, 2);
     CHECK_EQ(f.layout.content.height, 1);
     CHECK_EQ(f.layout.chrome.height, 1);
 }
 
+// rows=3: content=1, chrome=2 
+// (anchored=true: límite normal)
 TEST(frame_buildFrame_layout_completo_limite_normal) {
-    // rows=3: content=1, chrome=2 (anchored=true: límite normal)
     Document doc;
     doc.restore({"hola"});
     Viewport vp{0, 0, 1, 80};
     Cursor cur;
     FrameBuilder b;
     const Layout layout = computeLayout(3, 80);
-    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false,
-                           makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+
     CHECK_EQ(f.layout.content.height + f.layout.chrome.height, 3);
     CHECK_EQ(f.layout.content.height, 1);
     CHECK_EQ(f.layout.chrome.height, 2);
 }
 
+// rows=4: content=2, chrome=2 
+// (anchored=true: comportamiento habitual)
 TEST(frame_buildFrame_layout_completo_habitual) {
-    // rows=4: content=2, chrome=2 (anchored=true: comportamiento habitual)
     Document doc;
     doc.restore({"hola", "mundo"});
     Viewport vp{0, 0, 2, 80};
     Cursor cur;
     FrameBuilder b;
     const Layout layout = computeLayout(4, 80);
-    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false,
-                           makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, layout);
+
     CHECK_EQ(f.layout.content.height + f.layout.chrome.height, 4);
     CHECK_EQ(f.layout.content.height, 2);
     CHECK_EQ(f.layout.chrome.height, 2);
 }
 
+// Transición 3 -> 2 -> 3 filas: 
+// no debe quedar filas residuales.
+// El layout completo (content+chrome) debe llenar exactamente las filas.
 TEST(frame_buildFrame_transicion_resize) {
-    // Transición 3 -> 2 -> 3 filas: no debe quedar filas residuales.
-    // El layout completo (content+chrome) debe llenar exactamente las filas.
     Document doc;
     doc.restore({"l0", "l1", "l2"});
     Viewport vp{0, 0, 1, 80};
     Cursor cur;
     FrameBuilder b;
+    ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt),State::Navegacion);
 
     const Layout l3 = computeLayout(3, 80);
-    Frame f3 = b.buildFrame(doc, cur, vp, "t.txt", false,
-                            makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                              State::Navegacion),
-                            std::nullopt, std::nullopt, std::nullopt, nullptr, l3);
+    Frame f3 = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, l3);
     CHECK_EQ(f3.layout.content.height + f3.layout.chrome.height, 3);
     CHECK_EQ(f3.layout.content.height, 1);
     CHECK_EQ(f3.layout.chrome.height, 2);
 
     const Layout l2 = computeLayout(2, 80);
-    Frame f2 = b.buildFrame(doc, cur, vp, "t.txt", false,
-                            makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                              State::Navegacion),
-                            std::nullopt, std::nullopt, std::nullopt, nullptr, l2);
+    Frame f2 = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, l2);
     CHECK_EQ(f2.layout.content.height + f2.layout.chrome.height, 2);
     CHECK_EQ(f2.layout.content.height, 1);
     CHECK_EQ(f2.layout.chrome.height, 1);
 
     const Layout l3b = computeLayout(3, 80);
-    Frame f3b = b.buildFrame(doc, cur, vp, "t.txt", false,
-                             makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                               State::Navegacion),
-                             std::nullopt, std::nullopt, std::nullopt, nullptr, l3b);
+    Frame f3b = b.buildFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, std::nullopt, nullptr, l3b);
     CHECK_EQ(f3b.layout.content.height + f3b.layout.chrome.height, 3);
     CHECK_EQ(f3b.layout.content.height, 1);
     CHECK_EQ(f3b.layout.chrome.height, 2);
 }
 
-// ---------------------------------------------------------------------------
-// Regresión para TTY: buildDiffFrame con const Layout& debe preservar la
-// geometría completa (content + chrome) sin traducir a viewport.height +
-// kChromeRows, que era la causa del problema P1.
-// Usa una misma instancia de TtyDiff (con caché) para verificar transiciones
-// reales y fast paths (cursor move / scroll de una fila).
-// ---------------------------------------------------------------------------
+// Regresión para TTY: 
+// buildDiffFrame con const Layout& debe preservar la geometría completa (content + chrome) 
+// sin traducir a viewport.height + kChromeRows
+// Usa una misma instancia de TtyDiff (con caché) para verificar transiciones reales y fast paths 
+// (cursor move / scroll de una fila).
 
-TEST(tty_buildDiffFrame_transicion_tres_dos_tres_filas) {
-    // 3 filas: content=1, chrome=2
-    // 2 filas: content=1, chrome=1
-    // 3 filas: content=1, chrome=2
+// 3 filas: content=1, chrome=2
+// 2 filas: content=1, chrome=1
+// 3 filas: content=1, chrome=2
+TEST(frame_tty_buildDiffFrame_transicion_tres_dos_tres_filas) {
     Document doc;
     doc.restore({"l0", "l1", "l2"});
     Viewport vp{0, 0, 1, 80};
@@ -352,8 +358,7 @@ TEST(tty_buildDiffFrame_transicion_tres_dos_tres_filas) {
     FrameBuilder builder;
     TtyEncoder encoder;
     TtyDiff diff(builder, encoder);
-    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                    State::Navegacion);
+    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
 
     auto countLines = [](const std::string& out) {
         int n = 0;
@@ -367,9 +372,8 @@ TEST(tty_buildDiffFrame_transicion_tres_dos_tres_filas) {
     vp.height = l3.content.height; // 1 fila de contenido
     vp.top = 0;
     cur.line = 0;
-    const std::string out3a = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l3);
+    const std::string out3a = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                  std::nullopt, nullptr, l3);
     CHECK_EQ(countLines(out3a), 2); // 1 contenido + 1 statusBar
 
     // --- Transición 2: 2 filas totales (content=1, chrome=1) ---
@@ -377,24 +381,22 @@ TEST(tty_buildDiffFrame_transicion_tres_dos_tres_filas) {
     vp.height = l2.content.height; // 1 fila de contenido
     vp.top = 0;
     cur.line = 0;
-    const std::string out2 = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l2);
+    const std::string out2 = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                 std::nullopt, nullptr, l2);
     CHECK_EQ(countLines(out2), 1); // 1 contenido
 
     // --- Transición 3: 3 filas totales de nuevo (content=1, chrome=2) ---
     vp.height = l3.content.height; // 1 fila de contenido
     vp.top = 0;
     cur.line = 0;
-    const std::string out3b = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l3);
+    const std::string out3b = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                  std::nullopt, nullptr, l3);
     CHECK_EQ(countLines(out3b), 2); // 1 contenido + 1 statusBar
 }
 
-TEST(tty_buildDiffFrame_cursor_move_con_layout_dos_filas) {
-    // Movimiento de cursor con layout de 2 filas (content=1, chrome=1).
-    // Ejercita el fast path buildCursorMoveFrame con layout reducido.
+// Movimiento de cursor con layout de 2 filas (content=1, chrome=1).
+// Ejercita el fast path buildCursorMoveFrame con layout reducido.
+TEST(frame_tty_buildDiffFrame_cursor_move_con_layout_dos_filas) {
     Document doc;
     doc.restore({"l0", "l1"});
     Viewport vp{0, 0, 1, 80};
@@ -404,38 +406,39 @@ TEST(tty_buildDiffFrame_cursor_move_con_layout_dos_filas) {
     FrameBuilder builder;
     TtyEncoder encoder;
     TtyDiff diff(builder, encoder);
-    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                    State::Navegacion);
+    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
 
     const Layout l2 = computeLayout(2, 80);
     vp.height = l2.content.height; // 1 fila de contenido
     vp.top = 0;
 
     // Primer render (full)
-    const std::string out1 = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l2);
+    const std::string out1 = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                 std::nullopt, nullptr, l2);
     CHECK(!out1.empty());
 
     // Movimiento de cursor a la columna 1 (mismo renglón visible, dentro del contenido)
     cur.col = 1;
-    const std::string out2 = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l2);
+    const std::string out2 = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                 std::nullopt, nullptr, l2);
     CHECK(!out2.empty());
+    
     // El camino incremental (buildCursorMoveFrame) no emite clear screen (\x1b[2J),
-    // solo reposiciona el cursor. Si cae al fallback completo, out2 contendría
-    // \x1b[2J (línea 139 de TtyEncoder.cpp::beginFrame).
+    // solo reposiciona el cursor. 
+    // Si cae al fallback completo, out2 contendría \x1b[2J
     CHECK(out2.find("\x1b[2J") == std::string::npos);
-    // El camino incremental reutiliza el cache de filas de contenido, por lo que
-    // out2 debe ser significativamente más corto que out1 (que reconstruyó todo).
+    
+    // El camino incremental reutiliza el cache de filas de contenido, 
+    // por lo que out2 debe ser significativamente más corto que out1 
+    // (que reconstruyó todo).
     CHECK(out2.size() < out1.size());
 }
 
-TEST(tty_buildDiffFrame_scroll_con_layout_cuatro_filas) {
-    // Scroll incremental con layout de 4 filas (content=2, chrome=2).
-    // Ejercita el fast path buildScrollFrame: con 2 filas de contenido,
-    // un scroll de +1 deja 1 fila compartida, así que useRegion es verdadero.
+// Scroll incremental con layout de 4 filas (content=2, chrome=2).
+// Ejercita el fast path buildScrollFrame: 
+// con 2 filas de contenido, un scroll de +1 deja 1 fila compartida, 
+// así que useRegion es verdadero.
+TEST(frame_tty_buildDiffFrame_scroll_con_layout_cuatro_filas) {
     Document doc;
     doc.restore({"l0", "l1", "l2", "l3"});
     Viewport vp{0, 0, 2, 80};
@@ -445,33 +448,31 @@ TEST(tty_buildDiffFrame_scroll_con_layout_cuatro_filas) {
     FrameBuilder builder;
     TtyEncoder encoder;
     TtyDiff diff(builder, encoder);
-    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt),
-                                    State::Navegacion);
+    auto chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
 
     const Layout l4 = computeLayout(4, 80);
     vp.height = l4.content.height; // 2 filas de contenido
     vp.top = 0;
 
     // Primer render en top=0 (full frame)
-    const std::string out0 = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l4);
+    const std::string out0 = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                 std::nullopt, nullptr, l4);
     CHECK(!out0.empty());
 
     // Scroll +1 (top=1): debería usar fast path de scroll regional
     vp.top = 1;
     cur.line = 1;
-    const std::string out1 = diff.buildDiffFrame(
-        doc, cur, vp, "t.txt", false, chrome,
-        std::nullopt, std::nullopt, std::nullopt, nullptr, l4);
+    const std::string out1 = diff.buildDiffFrame(doc, cur, vp, "t.txt", false, chrome, std::nullopt, std::nullopt, 
+                                                 std::nullopt, nullptr, l4);
     CHECK(!out1.empty());
     // El camino incremental (buildScrollFrame) no emite clear screen (\x1b[2J).
     CHECK(out1.find("\x1b[2J") == std::string::npos);
+    
     // Verifica secuencias concretas del fast path de scroll regional:
     //   \x1b[1;2r  -> establecer región de scroll (2 filas de contenido)
     //   \x1b[1S    -> scroll 1 línea hacia abajo
     //   \x1b[r     -> reset de región de scroll
     CHECK(out1.find("\x1b[1;2r") != std::string::npos);
-    CHECK(out1.find("\x1b[1S") != std::string::npos);
-    CHECK(out1.find("\x1b[r") != std::string::npos);
+    CHECK(out1.find("\x1b[1S")   != std::string::npos);
+    CHECK(out1.find("\x1b[r")    != std::string::npos);
 }
