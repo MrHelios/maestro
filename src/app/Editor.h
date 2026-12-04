@@ -621,11 +621,12 @@ private:
     void handleSeleccionEvent(const InputEvent& event);
 
     // RePag/AvPag: navegación vertical por páginas.
-    // En modo normal, desplaza el viewport y el cursor la misma cantidad de
-    // filas, conservando la posición relativa del cursor dentro del viewport.
-    // En soft-wrap, el cursor avanza viewport.height líneas lógicas y se
-    // posiciona desde la primera fila visual de la línea destino. El viewport
-    // se ajusta para mantener visible el cursor.
+    // Desplaza el viewport y el cursor la misma cantidad de filas,
+    // conservando la posición relativa del cursor dentro del viewport. La
+    // unidad es siempre una fila VISUAL: en soft-wrap avanza viewport.height
+    // filas visuales (una línea lógica puede ocupar varias) y el destino se
+    // resuelve con el índice de wrap; en modo normal cada línea es una fila.
+    // Si el viewport ya está en el borde, el cursor salta al extremo.
     // `dir` = -1 retrocede (RePag) y +1 avanza (AvPag).
     void applyPage(int dir);
     // Scroll de rueda: desplaza exclusivamente el viewport (±3 lineas).

@@ -365,6 +365,42 @@ public:
         return positionInVisualRow(doc, *row, colInRow);
     }
 
+    // Posición en la ÚLTIMA fila visual de `line`, en la columna relativa
+    // pedida. Igual que positionAtFirstRow(), calcula las filas al vuelo si la
+    // línea no está cubierta por la ventana: el resultado no depende de que la
+    // ventana llegue al final del documento. Es el mapeo simétrico para el
+    // acceso rápido al extremo inferior (AvPág).
+    Position positionAtLastRow(const Document& doc, int line, int colInRow) const {
+        const int count = doc.lineCount();
+        if (count <= 0) return {0, 0};
+        line = std::clamp(line, 0, count - 1);
+        std::vector<VisualRow> tmp;
+        int n = 0;
+        const VisualRow* rows = lineRows(doc, line, tmp, n);
+        if (rows && n > 0)
+            return positionInVisualRow(doc, rows[n - 1], colInRow);
+        // Modo identidad (o línea sin filas): la línea entera es una fila.
+        const std::string& s = doc.lineAt(line);
+        int byte = utf8::byteForColumn(s, std::max(0, colInRow));
+        byte = utf8::alignStart(s, byte);
+        byte = std::clamp(byte, 0, static_cast<int>(s.size()));
+        return {line, byte};
+    }
+
+    // Indica si `pos` está en la primera / última fila visual de su línea
+    // lógica. Calculan las filas al vuelo si la línea no está cubierta, así
+    // que no dependen de la ventana actual. Se usan para decidir si la
+    // navegación vertical todavía puede avanzar en los bordes del documento.
+    bool isInFirstVisualRow(const Document& doc, const Position& pos) const {
+        int n = 0;
+        return rowInLineOf(doc, pos, n) == 0;
+    }
+    bool isInLastVisualRow(const Document& doc, const Position& pos) const {
+        int n = 0;
+        const int row = rowInLineOf(doc, pos, n);
+        return n > 0 && row >= 0 && row == n - 1;
+    }
+
     // Primera fila visual de `docLine` RELATIVA A LA VENTANA.
     // Devuelve -1 si la línea no está cubierta.
     int firstRowOfLine(int docLine) const {
@@ -497,6 +533,49 @@ private:
             first = false;
         }
         return rows;
+    }
+
+    // Filas visuales de `line`: apunta a la ventana actual o a `tmp` si hay
+    // que calcularlas al vuelo. `n` recibe el número de filas. Devuelve
+    // nullptr con n == 0 para una línea inválida/sin filas; en modo identidad
+    // devuelve nullptr con n == 1 (una fila por línea).
+    const VisualRow* lineRows(const Document& doc, int line,
+                              std::vector<VisualRow>& tmp, int& n) const {
+        n = 0;
+        if (line < 0 || line >= doc.lineCount()) return nullptr;
+        if (!enabled_) {
+            n = 1;
+            return nullptr;
+        }
+        if (coversLine(line)) {
+            const int first = firstRowOfLine(line);
+            n = rowsInLine(line);
+            if (first >= 0 && n > 0) return visualRows_.data() + first;
+            return nullptr;
+        }
+        tmp = makeRowsForLine(line, doc.lineAt(line));
+        n = static_cast<int>(tmp.size());
+        return n > 0 ? tmp.data() : nullptr;
+    }
+
+    // Fila visual (0-based) de `pos` dentro de su línea lógica, con afinidad
+    // Start (la misma que visualRowOf). `n` recibe el número de filas de la
+    // línea. Devuelve -1 si no se puede determinar (línea sin filas en modo
+    // wrap); en modo identidad devuelve 0.
+    int rowInLineOf(const Document& doc, const Position& pos, int& n) const {
+        n = 0;
+        if (pos.line < 0 || pos.line >= doc.lineCount()) return -1;
+        std::vector<VisualRow> tmp;
+        const VisualRow* rows = lineRows(doc, pos.line, tmp, n);
+        if (!enabled_) return 0;
+        if (!rows || n <= 0) return -1;
+        const int byte = std::max(0, pos.col);
+        for (int i = 0; i < n; ++i) {
+            if (byte < rows[i].byteEnd) return i;
+            if (byte == rows[i].byteEnd)
+                return (i + 1 < n) ? i + 1 : i;
+        }
+        return n - 1;
     }
 
     static int rowIndexForByte(const std::vector<VisualRow>& rows, int byte,

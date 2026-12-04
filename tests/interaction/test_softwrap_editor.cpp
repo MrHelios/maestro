@@ -369,58 +369,69 @@ TEST(softwrap_page_down_selection_tracks_cursor) {
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->anchor == Position{0, 0}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK_EQ(ed.active().cursor.line, 8);   // una pagina = viewport.height lineas logicas
-    CHECK_EQ(ed.active().cursor.col, 0);
+    // Una página = 8 filas visuales (3 por línea): fila 8 = línea 2,
+    // fila visual 2, cuya columna absoluta inicial es 24.
+    CHECK_EQ(ed.active().cursor.line, 2);
+    CHECK_EQ(ed.active().cursor.col, 24);
 
     press(ed, InputEventType::PageDown);
     CHECK((ed.active().selection->anchor == Position{0, 0}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK_EQ(ed.active().cursor.line, 16);  // sigue avanzando una pagina
-    CHECK_EQ(ed.active().cursor.col, 0);
+    // Otra página de 8 filas: fila 16 = línea 5, fila visual 1 (col 12).
+    CHECK_EQ(ed.active().cursor.line, 5);
+    CHECK_EQ(ed.active().cursor.col, 12);
 }
 
 TEST(softwrap_page_up_selection_tracks_cursor_and_top_limit) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
-    ed.active().cursor.line = 4;
-    ed.active().cursor.col = 5;
-    ed.active().viewport.top = 12;
+    ed.active().cursor.line = 5;
+    ed.active().cursor.col = 12; // fila visual 1 de la línea 5
+    ed.active().viewport.top = 3;
+    ed.active().viewport.topOffset = 0;
     enterSeleccion(ed);
 
+    // Una página de filas visuales (8) hacia arriba: fila 16 -> fila 8 =
+    // línea 2, fila visual 2 (columna absoluta 24).
     press(ed, InputEventType::PageUp);
-    CHECK((ed.active().selection->anchor == Position{4, 5}));
+    CHECK((ed.active().selection->anchor == Position{5, 12}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK_EQ(ed.active().cursor.line, 0);   // una pagina = 8 lineas logicas -> linea 0
-    CHECK_EQ(ed.active().cursor.col, 5);    // columna preferida 5
+    CHECK_EQ(ed.active().cursor.line, 2);
+    CHECK_EQ(ed.active().cursor.col, 24);
 
+    // La vista ya llegó al tope: solo queda una fila visual por subir.
     press(ed, InputEventType::PageUp);
-    CHECK((ed.active().selection->anchor == Position{4, 5}));
+    CHECK((ed.active().selection->anchor == Position{5, 12}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK_EQ(ed.active().cursor.line, 0);   // ya en el tope: no retrocede mas
-    CHECK_EQ(ed.active().cursor.col, 5);    // columna preferida 5
+    CHECK_EQ(ed.active().cursor.line, 2);
+    CHECK_EQ(ed.active().cursor.col, 12);
 
-    // viewport ya en el tope: la rama de límite debe mover el cursor al
-    // inicio y mantener la selección sincronizada.
+    // Sin scroll posible: acceso rápido al inicio, con la selección
+    // sincronizada.
     press(ed, InputEventType::PageUp);
-    CHECK((ed.active().selection->anchor == Position{4, 5}));
+    CHECK((ed.active().selection->anchor == Position{5, 12}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{0, 5}));
+    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{0, 0}));
     CHECK(ed.hasSelection());
 }
 
 TEST(softwrap_page_down_selection_at_bottom_limit) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
-    ed.active().cursor.line = 19;
+    ed.active().cursor.line = 19; // fila visual 57, primera de la última línea
     ed.active().cursor.col = 0;
-    ed.active().viewport.top = 17; // maxTop = 20 líneas - 3 filas lógicas/log
+    ed.active().viewport.top = 17;
+    ed.active().viewport.topOffset = 1; // última página visual del documento
     enterSeleccion(ed);
 
+    // Sin scroll posible, pero aún quedan dos filas visuales dentro de la
+    // última línea lógica: AvPág debe llegar a la última fila visual (fila 59,
+    // columna absoluta 24), no quedarse en la 57.
     press(ed, InputEventType::PageDown);
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->anchor == Position{19, 0}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{19, 0})); // ya en la ultima linea logica
+    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{19, 24}));
 }
 
 TEST(softwrap_page_selection_when_document_fits_viewport) {
@@ -428,10 +439,13 @@ TEST(softwrap_page_selection_when_document_fits_viewport) {
     setupWrapEditor(ed, {std::string(30, 'a')}); // 3 filas < viewport (8)
     enterSeleccion(ed);
 
+    // Aunque el documento cabe entero, la página se mide en filas visuales:
+    // AvPág llega a la última fila visual (fila 2, columna 24) y RePág vuelve
+    // al inicio.
     press(ed, InputEventType::PageDown);
     CHECK(ed.active().selection.has_value());
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
-    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{0, 0}));
+    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{0, 24}));
 
     press(ed, InputEventType::PageUp);
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
@@ -606,70 +620,157 @@ TEST(softwrap_editor_vertical_dest_long_pref_column) {
 }
 
 // ---------------------------------------------------------------------------
-// RepPag / AvPag (PageUp/PageDown) con soft-wrap: navegan entre LINEAS
-// LOGICAS, la misma idea que las flechas verticales. Antes el salto de pagina
-// se calculaba sobre filas visuales (relativo al viewport), asi que con
-// lineas largas que ocupan varias filas visuales el destino podia caer en una
-// fila de continuacion en vez de en la linea logica de destino.
+// RepPag / AvPag (PageUp/PageDown) con soft-wrap: navegan una PÁGINA DE FILAS
+// VISUALES (viewport.height filas), como el scroll vertical y el modo sin wrap.
+// Con líneas que ocupan varias filas visuales, saltar `h` líneas lógicas
+// equivalía a varias pantallas: por eso el destino se resuelve por filas.
 // ---------------------------------------------------------------------------
 
-// AvPag debe saltar una pagina (viewport.height lineas) entre lineas logicas,
-// no avanzar viewport.height filas visuales desde la posicion actual. Con
-// textWidth=12 y viewport de 8 filas, una linea logica de 30 chars ocupa 3
-// filas visuales: la pagina destino es la linea logica 8 (primera fila visual
-// 24), no la fila visual 8 (que pertenece a la linea 2).
-TEST(softwrap_page_down_moves_to_logical_line_page) {
+// AvPag avanza 8 filas visuales desde la fila 0. Con textWidth=12 y líneas de
+// 30 chars (3 filas cada una), la fila 8 es la línea 2, fila visual 2, cuya
+// columna absoluta inicial es 24.
+TEST(softwrap_page_down_moves_one_visual_page) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
 
     press(ed, InputEventType::PageDown);
-    CHECK_EQ(ed.active().cursor.line, 8);  // una pagina = viewport.height lineas logicas
-    CHECK_EQ(ed.active().cursor.col, 0);   // primera fila de la linea destino
+    CHECK_EQ(ed.active().cursor.line, 2);
+    CHECK_EQ(ed.active().cursor.col, 24);
 }
 
-// RePag debe saltar una pagina (viewport.height lineas) entre lineas logicas,
-// con la columna preferida conservada en la linea destino.
-TEST(softwrap_page_up_moves_to_logical_line_page) {
+// Igual que el caso ASCII pero con caracteres anchos UTF-8 (cada uno ocupa 2
+// columnas y 3 bytes): 30 ideogramas = 5 filas visuales. Avanzar 8 filas
+// aterriza en la línea 1, fila visual 3 (columna 36 -> byte 54).
+TEST(softwrap_page_down_utf8_wide_chars_uses_visual_rows) {
+    Editor ed;
+    std::string cjk;
+    for (int i = 0; i < 30; ++i) cjk += "\xe6\x97\xa5"; // 日 (3 bytes, 2 columnas)
+    setupWrapEditor(ed, std::vector<std::string>(20, cjk));
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+
+    press(ed, InputEventType::PageDown);
+    CHECK_EQ(ed.active().cursor.line, 1);
+    CHECK_EQ(ed.active().cursor.col, 54);
+
+    const int cursorRow = ed.wrapIndex().visualRowOf(
+        {ed.active().cursor.line, ed.active().cursor.col});
+    const int baseRow = ed.wrapIndex().firstRowOfViewport(
+        ed.active().viewport.top, ed.active().viewport.topOffset);
+    CHECK(baseRow >= 0);
+    CHECK(cursorRow >= baseRow);
+    CHECK(cursorRow < baseRow + ed.active().viewport.height);
+}
+
+// RePag retrocede 8 filas visuales. Cursor en la fila visual 16 (línea 5,
+// fila 1) y viewport mostrando desde la fila 9: al subir una página queda en
+// la fila 8, línea 2, fila visual 2 (columna absoluta 24).
+TEST(softwrap_page_up_moves_one_visual_page) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
-    ed.active().cursor.line = 4;
-    ed.active().cursor.col = 5;
-    ed.active().viewport.top = 12; // viewport con contenido visible arriba
+    ed.active().cursor.line = 5;
+    ed.active().cursor.col = 12; // fila visual 1 de la línea 5
+    ed.active().viewport.top = 3;
 
     press(ed, InputEventType::PageUp);
-    CHECK_EQ(ed.active().cursor.line, 0); // una pagina = viewport.height lineas logicas
-    CHECK_EQ(ed.active().cursor.col, 5);  // columna preferida 5 en la linea destino
+    CHECK_EQ(ed.active().cursor.line, 2);
+    CHECK_EQ(ed.active().cursor.col, 24);
 }
 
-// Salto real de una pagina (viewport.height lineas) sin tocar los limites del
-// documento: desde la linea 12 se debe aterrizar en la linea 12 - 8 = 4,
-// conservando la columna preferida.
-TEST(softwrap_page_up_moves_one_logical_page) {
+// Salto real de una página visual sin tocar los bordes: desde la fila visual
+// 36 (línea 12, fila 0) y viewport desde la fila 30, RePag aterriza en la fila
+// 28 (línea 9, fila visual 1) conservando la columna preferida (5 -> abs 17).
+TEST(softwrap_page_up_moves_one_visual_page_from_middle) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(24));
 
     ed.active().cursor.line = 12;
     ed.active().cursor.col = 5;
+    ed.active().viewport.top = 10;
 
     press(ed, InputEventType::PageUp);
 
-    CHECK_EQ(ed.active().cursor.line, 4);
-    CHECK_EQ(ed.active().cursor.col, 5);
+    CHECK_EQ(ed.active().cursor.line, 9);
+    CHECK_EQ(ed.active().cursor.col, 17);
 }
 
-// AvPag desde la ultima linea logica no debe overselar: ya no existe una
-// pagina valida mas allá del final y el cursor queda en la ultima linea.
-TEST(softwrap_page_down_at_last_logical_line_stays) {
+// AvPag con la vista en la última página visual y el cursor YA en la última
+// fila visual del documento: no hay scroll ni fila a la que avanzar.
+TEST(softwrap_page_down_at_document_end_stays) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 19;
-    ed.active().cursor.col = 0;
-    ed.active().viewport.top = 17; // maxTop: ya pegado al final
+    ed.active().cursor.col = 24; // última fila visual (fila 59) de la línea 19
+    ed.active().viewport.top = 17;
+    ed.active().viewport.topOffset = 1; // última página visual del documento
 
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 19);
+    CHECK_EQ(ed.active().cursor.col, 24);
+}
+
+// PageDown desde la PRIMERA fila visual de la última línea lógica (fila 57)
+// con la vista ya en el límite inferior: debe avanzar dentro de la misma línea
+// hasta la última fila visual (fila 59), no quedarse en la 57.
+TEST(softwrap_page_down_last_line_reaches_last_visual_row) {
+    Editor ed;
+    setupWrapEditor(ed, wrappedLines(20));
+    ed.active().cursor.line = 19;
+    ed.active().cursor.col = 0; // fila visual 57
+    ed.active().viewport.top = 17;
+    ed.active().viewport.topOffset = 1; // límite inferior
+
+    press(ed, InputEventType::PageDown);
+    CHECK_EQ(ed.active().cursor.line, 19);
+    CHECK_EQ(ed.active().cursor.col, 24); // fila visual 59
+}
+
+// Caso B: el cursor está en una línea lógica anterior pero el viewport ya tocó
+// el límite inferior. El fallback debe aterrizar en la última fila VISUAL del
+// documento (línea 19, fila 59, col 24), no en la primera fila de la línea 19.
+TEST(softwrap_page_down_from_previous_line_reaches_last_visual_row) {
+    Editor ed;
+    setupWrapEditor(ed, wrappedLines(20));
+    ed.active().cursor.line = 18;
+    ed.active().cursor.col = 0;
+    ed.active().viewport.top = 17;
+    ed.active().viewport.topOffset = 1; // límite inferior
+
+    press(ed, InputEventType::PageDown);
+    CHECK_EQ(ed.active().cursor.line, 19);
+    CHECK_EQ(ed.active().cursor.col, 24);
+}
+
+// Simétrico en el tope: RePag desde una fila de continuación de la primera
+// línea lógica debe llegar a la fila visual 0, no quedarse por línea.
+TEST(softwrap_page_up_within_first_line_reaches_document_start) {
+    Editor ed;
+    setupWrapEditor(ed, wrappedLines(20));
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 12; // fila visual 1 de la línea 0
+    ed.active().viewport.top = 0;
+    ed.active().viewport.topOffset = 0;
+
+    press(ed, InputEventType::PageUp);
+    CHECK_EQ(ed.active().cursor.line, 0);
+    CHECK_EQ(ed.active().cursor.col, 0);
+}
+
+// RePag con el cursor en una línea lógica POSTERIOR pero la vista ya en el
+// tope superior: no hay scroll, pero el cursor debe ir a la primera fila
+// visual del documento (no quedarse por estar en `line > 0`).
+TEST(softwrap_page_up_from_later_line_reaches_first_visual_row) {
+    Editor ed;
+    setupWrapEditor(ed, wrappedLines(20));
+    ed.active().cursor.line = 5;
+    ed.active().cursor.col = 0;
+    ed.active().viewport.top = 0;
+    ed.active().viewport.topOffset = 0; // límite superior
+
+    press(ed, InputEventType::PageUp);
+    CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 

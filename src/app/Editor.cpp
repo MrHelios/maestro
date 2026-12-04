@@ -1547,35 +1547,74 @@ void Editor::applyPage(int dir) {
         const int h = b.viewport.height;
         if (h <= 0) return;
 
-        // Repag/AvPag navegan entre LÍNEAS LÓGICAS (viewport.top ya es
-        // línea lógica en wrap): una página equivale a viewport.height líneas
-        // lógicas, el destino se resuelve desde el comienzo de la línea
-        // lógica y la columna preferida se adapta a los límites de la línea
-        // destino. Antes la página se calculaba sobre filas visuales relativas
-        // al viewport (que en wrap eran filas dentro de una misma línea).
-        int targetLine = (dir < 0) ? b.cursor.line - h : b.cursor.line + h;
-        if (dir < 0) targetLine = std::max(0, targetLine);
-        else targetLine = std::min(targetLine, count - 1);
-        const bool move = (dir < 0) ? (targetLine < b.cursor.line)
-                                   : (targetLine > b.cursor.line);
-        if (move) {
-            int prefVisualCol = preferredVisualCol_.value_or(
-                visualColumnOf(idx, b.document, {b.cursor.line, b.cursor.col}));
-            // Página es navegación vertical: conserva la preferencia entre pasos.
-            preferredVisualCol_ = prefVisualCol;
-            Position target = idx.positionAtFirstRow(b.document, targetLine, prefVisualCol);
+        // Repag/AvPag navegan una PÁGINA DE FILAS VISUALES (viewport.height
+        // filas), como el scroll vertical y el modo sin wrap. Con soft-wrap una
+        // línea lógica puede ocupar varias filas: saltar `h` líneas lógicas
+        // equivalía a varias pantallas y dejaba el cursor lejos de la vista.
+        int topRow = idx.firstRowOfViewport(b.viewport.top, b.viewport.topOffset);
+        if (topRow < 0) topRow = 0;
+        // Fila relativa del cursor dentro de la pantalla (0..h-1). Si el cursor
+        // quedó fuera (estado inconsistente previo al render), se acota.
+        int rel = idx.visualRowOf({b.cursor.line, b.cursor.col}) - topRow;
+        if (rel < 0) rel = 0;
+        if (rel >= h) rel = h - 1;
+
+        // Página es navegación vertical: conserva la columna preferida.
+        const int prefVisualCol = preferredVisualCol_.value_or(
+            visualColumnOf(idx, b.document, {b.cursor.line, b.cursor.col}));
+        preferredVisualCol_ = prefVisualCol;
+
+        // Desplaza la vista una página de filas visuales, clampada al
+        // documento. scrollWrapVisual se encarga de reconstruir la ventana del
+        // índice si el destino cae fuera de la ventana actual.
+        const bool scrolled = scrollWrapVisual(dir * h);
+
+        if (scrolled) {
+            // Mantiene la fila relativa del cursor en pantalla: el cursor
+            // avanza/retrocede exactamente lo que se desplazó la vista.
+            const softwrap::Index& idx2 = wrapFor(this, b);
+            int newTopRow = idx2.firstRowOfViewport(b.viewport.top,
+                                                   b.viewport.topOffset);
+            if (newTopRow < 0) newTopRow = 0;
+            int targetRow = newTopRow + rel;
+            const int maxRow = std::max(0, idx2.rowCount() - 1);
+            if (targetRow > maxRow) targetRow = maxRow;
+            Position target = idx2.positionAt(b.document, targetRow, prefVisualCol);
             b.cursor.line = target.line;
             b.cursor.col = target.col;
+        } else {
+            // La vista ya estaba en un borde: acceso rápido al extremo visual,
+            // igual que el modo sin wrap. Tanto la decisión como el destino se
+            // resuelven con filas VISUALES reales (calculadas al vuelo si la
+            // ventana no cubre la línea), nunca con `cursor.line` ni con
+            // posiciones relativas a una ventana parcial.
+            const int lastLine = count - 1;
+            const Position cur{b.cursor.line, b.cursor.col};
+            if (dir > 0) {
+                // Ya en la última fila visual del documento: no hay avance.
+                const bool atEnd = b.cursor.line == lastLine &&
+                                   idx.isInLastVisualRow(b.document, cur);
+                if (!atEnd) {
+                    Position target = idx.positionAtLastRow(
+                        b.document, lastLine, prefVisualCol);
+                    b.cursor.line = target.line;
+                    b.cursor.col = target.col;
+                }
+            } else {
+                // La fila 0 del documento es la primera fila visual de la
+                // línea 0; positionAtFirstRow calcula al vuelo si la ventana
+                // no la cubre.
+                const bool atStart = b.cursor.line == 0 &&
+                                     idx.isInFirstVisualRow(b.document, cur);
+                if (!atStart) {
+                    Position target = idx.positionAtFirstRow(
+                        b.document, 0, prefVisualCol);
+                    b.cursor.line = target.line;
+                    b.cursor.col = target.col;
+                }
+            }
         }
         if (state_ == State::Seleccion) updateSelectionPosition();
-
-        // El viewport baja/accede una página (viewport.height líneas) en la
-        // misma dirección. El top se limita al intervalo máximo para que el
-        // cursor quede dentro del viewport.
-        const int maxTop = idx.maxTop(b.viewport.top, h);
-        const int newTop = std::clamp(b.viewport.top + dir * h, 0, maxTop);
-        b.viewport.top = std::min(newTop, b.cursor.line);
-        b.viewport.topOffset = 0;
         return;
     }
     const int count = b.document.lineCount(); // >= 1: siempre hay una linea

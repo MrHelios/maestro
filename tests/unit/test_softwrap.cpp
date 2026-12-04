@@ -401,3 +401,51 @@ TEST(softwrap_visibleLines_respects_topOffset) {
     // por lo tanto se ven 4 filas logicas
     CHECK_EQ(idx.visibleLines(0, 5, 1), 4);
 }
+
+// positionAtLastRow() y los predicados de primera/última fila deben funcionar
+// aunque la ventana del índice NO cubra la línea consultada: el contrato de
+// navegación por filas visuales no puede depender de una ventana parcial.
+TEST(softwrap_last_row_contract_outside_window) {
+    // 30 chars con width=12 => 3 filas visuales (12 + 12 + 6).
+    Document d = docOf(std::vector<std::string>(20, std::string(30, 'a')));
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, 12, true, 0, 2));
+
+    const int last = d.lineCount() - 1;
+    CHECK(!idx.coversLine(last));  // ventana parcial a propósito
+    CHECK(!idx.coversLine(10));    // línea intermedia tampoco cubierta
+
+    // Última fila visual de la última línea: empieza en la columna 24.
+    CHECK(idx.positionAtLastRow(d, last, 0) == (Position{last, 24}));
+    CHECK(idx.positionAtLastRow(d, last, 3) == (Position{last, 27}));
+    // Pasarse del ancho de la fila cae en el fin exclusivo de la línea.
+    CHECK(idx.positionAtLastRow(d, last, 99) == (Position{last, 30}));
+    // La misma API debe funcionar para una línea intermedia no cubierta.
+    CHECK(idx.positionAtLastRow(d, 10, 0) == (Position{10, 24}));
+
+    // Predicados por fila visual, también fuera de ventana.
+    CHECK(idx.isInFirstVisualRow(d, {0, 0}));
+    CHECK(!idx.isInFirstVisualRow(d, {0, 12}));
+    CHECK(!idx.isInFirstVisualRow(d, {0, 24}));
+    CHECK(!idx.isInLastVisualRow(d, {last, 0}));
+    CHECK(!idx.isInLastVisualRow(d, {last, 12}));
+    CHECK(idx.isInLastVisualRow(d, {last, 24}));
+    CHECK(idx.isInLastVisualRow(d, {last, 29}));
+    CHECK(idx.isInLastVisualRow(d, {last, 30})); // fin exclusivo
+}
+
+// Con la ventana cubriendo la línea, los nuevos mapeos deben coincidir con
+// rowAt()/firstRowOfLine() (no introducen una segunda semántica).
+TEST(softwrap_last_row_contract_inside_window) {
+    Document d = docOf({std::string(30, 'a'), std::string(30, 'b')});
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, 12, true, 1, 4));
+
+    const int last = d.lineCount() - 1;
+    CHECK(idx.coversLine(last));
+    const int lastRow = idx.firstRowOfLine(last) + idx.rowsInLine(last) - 1;
+    const softwrap::VisualRow& vr = idx.rowAt(lastRow);
+    CHECK(idx.positionAtLastRow(d, last, 0) == (Position{last, vr.byteBegin}));
+    CHECK(idx.isInLastVisualRow(d, {last, vr.byteBegin}));
+    CHECK(!idx.isInLastVisualRow(d, {last, 0}));
+}
