@@ -1,11 +1,77 @@
-// Tests del caché diferencial por línea de GuiRenderer (rendimiento GUI).
+// Resumen:
+//   La ventana gráfica no redibuja toda la pantalla en cada cuadro: 
+//   recuerda lo que ya está pintado y solo repinta lo que cambió. 
+//   Estos tests comprueban que esa decisión es correcta y acotada, y que la imagen final
+//   es exactamente la misma que la de un redibujado completo. 
+//   Los casos sin SDL verifican la decisión y los datos generados; 
+//   los que usan SDL2 la ejecutan en una ventana oculta (driver dummy) 
+//   y comparan los píxeles de ambos caminos. 
+//   Las lecturas de píxeles usan la textura persistente portable entre plataformas.
+// Ejecutar solo este grupo:  make test-one FILTER='gui_diff_*:gui_sdl_*'
 //
-// Sin SDL (snapshots + stats): verifican que el diff decide full vs parcial
-// igual con o sin ventana (el pintado SDL solo ejecuta la decisión).
-// Con SDL dummy: paridad de píxeles parcial == full (el parcial no cambia
-// lo pintado, solo cuánto trabajo hace). Las lecturas de píxeles usan
-// GuiRenderer::readLastSurfacePixels (textura persistente, portable): leer
-// el backbuffer tras Present NO es portable (SDL2 lo declara invalidado).
+// Casos:
+//   gui_diff_primer_frame_es_completo
+//   gui_diff_pantalla_quieta_no_repinta_filas
+//   gui_diff_mover_cursor_repinta_dos_filas
+//   gui_diff_editar_una_linea_repinta_acotado
+//   gui_diff_invalidateCache_fuerza_completo
+//   gui_diff_toggle_theme_fuerza_completo
+//   gui_diff_resize_fuerza_completo
+//   gui_diff_caches_editor_y_modal_no_hacen_thrash
+//   gui_diff_modal_mover_seleccion_repinta_vieja_y_nueva
+//   gui_diff_chrome_solo_no_repinta_contenido
+//   gui_diff_totales_acumulan_frames
+//   gui_sdl_parcial_iguala_full_en_pixeles
+//   gui_sdl_volver_de_modal_muestra_editor
+//   gui_sdl_barra_en_chrome_no_queda_residual
+//   gui_sdl_cambio_metricas_misma_grilla_fuerza_full
+//   gui_sdl_texto_largo_a_corto_sin_restos
+//   gui_sdl_toggle_theme_paridad_en_tema_nuevo
+//   gui_diff_cursor_move_same_top_construye_O1_filas
+//   gui_diff_cursor_move_paridad_dto_con_full
+//   gui_diff_cursor_move_con_seleccion_cae_a_completo_pero_correcto
+//   gui_sdl_cursor_move_paridad_pixeles_con_full
+//   gui_diff_scroll_plus1_construye_O1_filas
+//   gui_diff_scroll_minus1_construye_O1_filas
+//   gui_diff_scroll_paridad_dto_con_full
+//   gui_diff_scroll_con_seleccion_igual_reutiliza
+//   gui_diff_scroll_con_seleccion_cambiada_fallback_completo
+//   gui_diff_scroll_delta_grande_fallback_completo
+//   gui_sdl_scroll_paridad_pixeles_con_full
+//   gui_sdl_scroll_bordes_cursor_block_paridad_pixeles
+//   gui_sdl_scroll_dst_fb_falla_repinta_frame_actual
+//   gui_sdl_fb_falla_reconstruye_siguiente_frame
+//   gui_sdl_scroll_src_fb_falla_invalida_y_reconstruye
+//   gui_sdl_framebuffer_recreado_repinta_imagen_completa
+//   gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto
+//   gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto
+//   gui_diff_softwrap_topoffset_changes_force_full_frame
+//   gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full
+//   gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia
+//   gui_diff_renderer_ciclo_vida_hidpi_tallas_esperadas
+//
+// Invariantes:
+//   - la imagen de un frame parcial es SIEMPRE idéntica a la del frame completo del mismo estado: 
+//   - sin cambios no se repinta ninguna fila;
+//   - siempre fuerzan frame completo: el primer frame, una invalidación
+//     explícita, un cambio de tema, un resize, un cambio de métricas físicas
+//     (aunque la grilla en celdas sea igual), un cambio de topOffset de soft
+//     wrap y la recreación del framebuffer;
+//   - editor y cada modal tienen caché propia: 
+//     alternar entre ellos no invalida la del otro ni provoca repintados innecesarios;
+//   - los caminos rápidos (cursor-move con el mismo top, scroll ±1) construyen
+//     O(1) filas y dejan el mismo snapshot, chrome y cursor que el camino
+//     completo; con selección activa, soft wrap o saltos grandes declinan al
+//     camino completo y el resultado sigue siendo correcto;
+//   - si falla la adquisición de una superficie (origen o destino), la caché
+//     se invalida y el siguiente frame se reconstruye completo e idéntico a un
+//     render limpio; el frame actual nunca queda con la imagen vieja;
+//   - los totales acumulados (frames, full, repintadas, omitidas) coinciden
+//     con los frames realmente ejecutados;
+//   - un error de arranque de la GUI (fuente inexistente) devuelve 1 y libera
+//     todo lo adquirido, dejando SDL reutilizable;
+//   - las tallas de fuente HiDPI que aplica el renderer coinciden con las que
+//     calcula el loop en cada transición (arranque, 2×, minimizado, restaurado).
 
 #include <string>
 #include <vector>
@@ -752,16 +818,14 @@ TEST(gui_diff_cursor_move_con_seleccion_cae_a_completo_pero_correcto) {
     Document doc;
     std::vector<std::string> lines;
     for (int i = 0; i < 50; ++i)
-        lines.push_back("linea numero " + std::to_string(i) +
-                        " con algo de texto");
+        lines.push_back("linea numero " + std::to_string(i) + " con algo de texto");
     doc.restore(lines);
     Viewport vp = makeVp(10, 40);
     Cursor cur;
     
     cur.line = 5;
     renderDoc(gui, sink, doc, cur, vp, navChrome());
-    const std::optional<Selection> sel =
-        Selection{Position{5, 0}, Position{5, 3}};
+    const std::optional<Selection> sel = Selection{Position{5, 0}, Position{5, 3}};
     instrument::enable(true);
     instrument::resetFrame();
     cur.line = 6;
@@ -791,8 +855,7 @@ TEST(gui_sdl_cursor_move_paridad_pixeles_con_full) {
     gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
     NullTestSink sink;
     Document doc;
-    doc.restore({"hola mundo", "segunda fila", "tercera línea",
-                 "cuarta fila", "quinta"});
+    doc.restore({"hola mundo", "segunda fila", "tercera línea", "cuarta fila", "quinta"});
     Viewport vp = makeVp(10, 40);
     Cursor cur;
     
@@ -827,8 +890,7 @@ TEST(gui_diff_scroll_plus1_construye_O1_filas) {
     Document doc;
     std::vector<std::string> lines;
     for (int i = 0; i < 50; ++i)
-        lines.push_back("linea numero " + std::to_string(i) +
-                        " con algo de texto");
+        lines.push_back("linea numero " + std::to_string(i) + " con algo de texto");
     doc.restore(lines);
     Viewport vp = makeVp(10, 40);
     vp.top = 10;
@@ -841,7 +903,8 @@ TEST(gui_diff_scroll_plus1_construye_O1_filas) {
     
     instrument::enable(true);
     instrument::resetFrame();
-    vp.top = 11;  // scroll +1 con el cursor acompañando (caso ↑/↓ en borde)
+    // scroll +1 con el cursor acompañando (caso ↑/↓ en borde)
+    vp.top = 11;  
     cur.line = 13;
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto m = instrument::snapshotAndReset();
@@ -861,8 +924,7 @@ TEST(gui_diff_scroll_minus1_construye_O1_filas) {
     Document doc;
     std::vector<std::string> lines;
     for (int i = 0; i < 50; ++i)
-        lines.push_back("linea numero " + std::to_string(i) +
-                        " con algo de texto");
+        lines.push_back("linea numero " + std::to_string(i) + " con algo de texto");
     doc.restore(lines);
     Viewport vp = makeVp(10, 40);
     vp.top = 11;
@@ -885,9 +947,9 @@ TEST(gui_diff_scroll_minus1_construye_O1_filas) {
     CHECK(contains(gui.lastContentRows()[0].plain(), "linea numero 10"));
 }
 
-// Paridad DTO del scroll: rotación + entrante + CurrentLine dan el mismo
-// snapshot/chrome/cursor que el camino completo (gutter, tabs y roles
-// incluidos: la entrada i sigue siendo docLine top+i).
+// Paridad DTO del scroll: 
+// rotación + entrante + CurrentLine dan el mismo snapshot/chrome/cursor que el camino completo 
+// (gutter, tabs y roles incluidos: la entrada i sigue siendo docLine top+i).
 TEST(gui_diff_scroll_paridad_dto_con_full) {
     GuiRenderer gui;
     NullTestSink sink;
@@ -948,8 +1010,7 @@ TEST(gui_diff_scroll_con_seleccion_igual_reutiliza) {
     vp.top = 10;
     Cursor cur;
     cur.line = 12;
-    const std::optional<Selection> sel = Selection{Position{12, 0}, Position{14, 4}};
-    
+    const std::optional<Selection> sel = Selection{Position{12, 0}, Position{14, 4}}; 
     gui.renderScreenDiff(doc, cur, vp, "t.txt", false, navChrome(), sink, sel, std::nullopt, std::nullopt);
     CHECK(gui.lastWasFull());
     
@@ -1018,7 +1079,7 @@ TEST(gui_diff_scroll_delta_grande_fallback_completo) {
     
     instrument::enable(true);
     instrument::resetFrame();
-    vp.top = 15;  // AvPág/salto: delta +5
+    vp.top = 15;               // AvPág/salto: delta +5
     cur.line = 17;
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto m = instrument::snapshotAndReset();
@@ -1180,6 +1241,7 @@ TEST(gui_sdl_scroll_dst_fb_falla_repinta_frame_actual) {
     std::vector<GuiColor> full;
     CHECK(readSurfaceLocal(gui, full));
     CHECK(reparado == full);
+
     gui.setFramebufAcquireFailAfterForTests(-1);
 #endif
 }
@@ -1363,7 +1425,7 @@ TEST(gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto) {
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto moved = instrument::snapshotAndReset();
     instrument::enable(false);
-    CHECK_EQ(moved.renderEditorRow, 6u);  // frame completo, no O(1)
+    CHECK_EQ(moved.renderEditorRow, 6u);               // frame completo, no O(1)
     CHECK(gui.lastContentRows()[1].isCurrentLine);
     CHECK(gui.lastContentRows()[2].isCurrentLine);
     
@@ -1416,7 +1478,8 @@ TEST(gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto) {
     }
 }
 
-// Soft Wrap + scroll: `viewport.top` avanza una LÍNEA LÓGICA.
+// Soft Wrap + scroll: 
+// `viewport.top` avanza una LÍNEA LÓGICA.
 // Rotar snapshots como docLine+1 y construir `top + H - 1` como línea
 // documental reconstruiría la fila equivocada (y perdería continuaciones).
 // El camino rápido debe declinar y coincidir con el frame completo.
@@ -1442,9 +1505,9 @@ TEST(gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto) {
 
     instrument::enable(true);
     instrument::resetFrame();
-    cur.line = 1;      // cursor en la primera fila visible tras el scroll
-    cur.col = 0;
-    vp.top = 1;  // scroll +1 línea lógica
+    cur.line = 1;                      // cursor en la primera fila visible tras el scroll
+    cur.col  = 0;
+    vp.top   = 1;                      // scroll +1 línea lógica
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto scrolled = instrument::snapshotAndReset();
     instrument::enable(false);
@@ -1473,7 +1536,8 @@ TEST(gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto) {
 // Soft Wrap: 
 // cambiar solo topOffset (top constante) debe forzar frame completo, 
 // porque la primera fila visual del viewport se desplaza.
-// El fast path de GUI clavea por (top, topOffset, ...); un cambio de topOffset con top igual invalida el caché.
+// El fast path de GUI clavea por (top, topOffset, ...); 
+// un cambio de topOffset con top igual invalida el caché.
 TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
     GuiRenderer gui;
     NullTestSink sink;
@@ -1490,7 +1554,8 @@ TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
     CHECK(idx.enabled());
     
     gui.setWrapIndex(&idx);
-    // Render inicial: top=0, topOffset=0 -> primera fila visual es la de L0.
+    // Render inicial: top=0, 
+    // topOffset=0 -> primera fila visual es la de L0.
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     CHECK(gui.lastWasFull());
     
@@ -1498,8 +1563,9 @@ TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
     CHECK_EQ(firstRows.size(), static_cast<size_t>(6));
     CHECK(contains(firstRows[0].plain(), std::string(16, 'a')));  // L0 desde col 0
 
-    // Cambiar solo topOffset a 1 (top permanece 0). La primera fila visual
-    // ahora es la continuación de L0 (columna 16), no L0 desde 0.
+    // Cambiar solo topOffset a 1 (top permanece 0). 
+    // La primera fila visual ahora es la continuación de L0 (columna 16), 
+    // no L0 desde 0.
     vp.topOffset = 1;
 
     instrument::enable(true);
@@ -1507,7 +1573,6 @@ TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto offsetChanged = instrument::snapshotAndReset();
     instrument::enable(false);
-
     // Debe ser frame completo: topOffset cambió aunque top sea igual.
     CHECK_EQ(offsetChanged.renderEditorRow, 6u);
     // La primera fila mostrada es la continuación de L0, no L0 desde 0.
@@ -1592,14 +1657,16 @@ TEST(gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full) {
 #endif
 }
 
-// Ruta de error de initForRenderer con --font inexistente: run() no entra al
-// ciclo de eventos, devuelve 1 y libera todo lo adquirido (ventana, renderer
-// y SDL). Nada queda a medio inicializar: la fuente nunca abrió (el
-// GuiRenderer queda desacoplado vía setSdlRenderer(nullptr)) y el guard de
-// TextInput aún no existe en ese punto (se crea después del init).
-// Headless con driver dummy; run() es dueño total del ciclo SDL acá: no hay
-// ventana del fixture viva durante el run (SDL_Quit destruye las ventanas
-// pendientes, así que compartirla sería doble-free).
+// Ruta de error de initForRenderer con --font inexistente: 
+// run() no entra al ciclo de eventos, devuelve 1 y libera todo lo adquirido 
+// (ventana, renderer y SDL). 
+// Nada queda a medio inicializar: la fuente nunca abrió 
+// (el GuiRenderer queda desacoplado vía setSdlRenderer(nullptr)) 
+// y el guard de TextInput aún no existe en ese punto (se crea después del init).
+// Headless con driver dummy; 
+// run() es dueño total del ciclo SDL acá:
+// no hay ventana del fixture viva durante el run 
+// (SDL_Quit destruye las ventanas pendientes, así que compartirla sería doble-free).
 TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
 #ifndef HAVE_SDL2
     SKIP("sin HAVE_SDL2: el loop GUI no existe");
@@ -1617,10 +1684,8 @@ TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
         }
         
         ~DummyEnv() {
-            if (had)
-                ::setenv("SDL_VIDEODRIVER", prev.c_str(), 1);
-            else
-                ::unsetenv("SDL_VIDEODRIVER");
+            if (had) ::setenv("SDL_VIDEODRIVER", prev.c_str(), 1);
+            else ::unsetenv("SDL_VIDEODRIVER");
         }
     };
     
@@ -1634,8 +1699,8 @@ TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
     
     {
         // El mensaje de error por stderr es el comportamiento esperado del
-        // producto en esta ruta (no un fallo del test): se silencia solo
-        // durante el run para no ensuciar la salida de la suite.
+        // producto en esta ruta (no un fallo del test): 
+        // se silencia solo durante el run para no ensuciar la salida de la suite.
         struct SilenciaStderr {
             int guardado = -1;
             
@@ -1657,6 +1722,7 @@ TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
                 }
             }
         };
+        
         SilenciaStderr sil;
         Editor ed(std::move(gui));
         GuiRunLoop loop(ed, opts);
@@ -1668,15 +1734,13 @@ TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
     CHECK_EQ(rc, 1);
     CHECK(!fontOk);
     
-    // SDL queda reusable tras la limpieza del camino de error (Init/Quit y
-    // Create/Destroy emparejados: se puede iniciar, crear y destruir de nuevo).
+    // SDL queda reusable tras la limpieza del camino de error
+    // (Init/Quit y Create/Destroy emparejados: se puede iniciar, crear y destruir de nuevo).
     bool reused = false;
     if (SDL_Init(SDL_INIT_VIDEO) == 0) {
-        SDL_Window* w = SDL_CreateWindow("maestro-reuse", 0, 0, 64, 64,
-                                         SDL_WINDOW_HIDDEN);
+        SDL_Window* w = SDL_CreateWindow("maestro-reuse", 0, 0, 64, 64, SDL_WINDOW_HIDDEN);
         if (w) {
-            SDL_Renderer* r =
-                SDL_CreateRenderer(w, -1, SDL_RENDERER_SOFTWARE);
+            SDL_Renderer* r = SDL_CreateRenderer(w, -1, SDL_RENDERER_SOFTWARE);
             if (r) {
                 SDL_DestroyRenderer(r);
                 reused = true;
@@ -1689,14 +1753,15 @@ TEST(gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia) {
 #endif
 }
 
-// Ciclo de vida HiDPI del lado renderer (integración headless con vídeo
-// dummy): recorre arranque -> monitor 2× -> minimizado -> restaurado
+// Ciclo de vida HiDPI del lado renderer 
+// (integración headless con vídeo dummy): 
+// recorre arranque -> monitor 2× -> minimizado -> restaurado
 // aplicando en cada etapa EXACTAMENTE la talla que el loop calcularía
-// (guiScaledFontPixels + guiDrawableOrWindow) y verifica que la fuente
-// cargada coincide con la esperada, con métricas re-medidas del ráster.
-// Complementa los tests puros de la fórmula (test_guisdlmapper.cpp): esos
-// fijan el contrato matemático; este fija que el renderer lo aplica en cada
-// transición (el run() real no es testeable: bloquearía en el ciclo).
+// (guiScaledFontPixels + guiDrawableOrWindow) 
+// y verifica que la fuente cargada coincide con la esperada, con métricas re-medidas del ráster.
+// Complementa los tests puros de la fórmula (test_guisdlmapper.cpp):
+// esos fijan el contrato matemático; este fija que el renderer lo aplica en cada transicion
+// (el run() real no es testeable: bloquearía en el ciclo).
 TEST(gui_diff_renderer_ciclo_vida_hidpi_tallas_esperadas) {
 #ifndef HAVE_SDL2
     SKIP("sin HAVE_SDL2");
@@ -1711,22 +1776,21 @@ TEST(gui_diff_renderer_ciclo_vida_hidpi_tallas_esperadas) {
     SDL_GetRendererOutputSize(sdl.ren, &outW, &outH);
     if (winW <= 0 || winH <= 0 || outW <= 0 || outH <= 0)
         SKIP("medidas dummy inválidas");
-        
+
     const GuiDrawableSize fb = guiDrawableOrWindow(winW, winH, outW, outH);
     const int initPx = guiScaledFontPixels(base, winH, fb.h);
     GuiRenderer gui;
     gui.initForRenderer(sdl.ren, initPx);
     gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
     if (!gui.hasFont()) SKIP("sin fuente del sistema");
-    
     CHECK_EQ(gui.fontPixels(), initPx);
-    
+
     const int cw1 = gui.cellW(), ch1 = gui.cellH();
     CHECK(cw1 > 0 && ch1 > 0);
     
-    // Monitor 2× (misma ventana lógica, drawable doble): el loop re-escala y
-    // el renderer recarga a la talla esperada, con métricas mayores
-    // (re-medidas del ráster, no el entero guardado).
+    // Monitor 2× (misma ventana lógica, drawable doble)
+    // el loop re-escala y el renderer recarga a la talla esperada, con métricas mayores
+    // (re-medidas del ráster, no el entero guardado)
     const int px2 = guiScaledFontPixels(base, winH, fb.h * 2);
     CHECK(px2 > initPx);
     
@@ -1736,13 +1800,15 @@ TEST(gui_diff_renderer_ciclo_vida_hidpi_tallas_esperadas) {
     CHECK(gui.cellW() > cw1);
     CHECK(gui.cellH() > ch1);
     
-    // Minimizado (medidas en 0): fallback por eje -> identidad -> base.
+    // Minimizado (medidas en 0)
+    // fallback por eje -> identidad -> base.
     const GuiDrawableSize fmin = guiDrawableOrWindow(0, 0, 0, 0);
     gui.ensureFontPixels(guiScaledFontPixels(base, 0, fmin.h));
     CHECK(gui.hasFont());
     CHECK_EQ(gui.fontPixels(), base);
     
-    // Restaurado a 1×: vuelve a la talla inicial con sus métricas.
+    // Restaurado a 1×
+    // vuelve a la talla inicial con sus métricas.
     gui.ensureFontPixels(guiScaledFontPixels(base, winH, fb.h));
     CHECK_EQ(gui.fontPixels(), initPx);
     CHECK_EQ(gui.cellW(), cw1);
