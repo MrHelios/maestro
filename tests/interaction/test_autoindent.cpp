@@ -1,10 +1,8 @@
-#include "test_support.h"
+// FEATURE tabulación: 
+// Enter debe conservar la indentación de la fila actual en la línea nueva, y Backspace debe borrar la tabulación.
+// Prefijo: autoindent_*
 
-// FEATURE tabulación: Enter debe conservar la indentación de la fila actual
-// en la línea nueva, y Backspace debe borrar la tabulación.
-//
-// Estos tests solo describen el comportamiento esperado. No tocan código
-// de producción: deben FALLAR hasta implementar autoindent/smart-backspace.
+#include "test_support.h"
 
 TEST(autoindent_enter_conserva_tabulacion) {
     Editor ed;
@@ -37,9 +35,9 @@ TEST(autoindent_backspace_borra_tabulacion) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
+// Guard contra implementación ingenua que copie los primeros 4 chars ("codigo" -> "codi"). 
+// Sin indentación lógica, la línea nueva es vacía.
 TEST(autoindent_enter_sin_indent_no_copia) {
-    // Guard contra implementación ingenua que copie los primeros 4 chars
-    // ("codigo" -> "codi"). Sin indentación lógica, la línea nueva es vacía.
     Editor ed;
     ed.active().document.restore({"codigo"});
     ed.active().cursor.line = 0;
@@ -55,9 +53,9 @@ TEST(autoindent_enter_sin_indent_no_copia) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
+// Maestro soporta '\t' como carácter (TAB_WIDTH=4 visual).
+// El Enter debe heredar ese '\t' real, no 4 espacios ni otra normalización.
 TEST(autoindent_enter_conserva_tab_real) {
-    // Maestro soporta '\t' como carácter (TAB_WIDTH=4 visual). El Enter
-    // debe heredar ese '\t' real, no 4 espacios ni otra normalización.
     Editor ed;
     ed.active().document.restore({"\tcodigo"});
     ed.active().cursor.line = 0;
@@ -72,9 +70,9 @@ TEST(autoindent_enter_conserva_tab_real) {
     CHECK_EQ(ed.active().cursor.col, 1);
 }
 
+// Línea solo-blancos: indentación lógica = todo el contenido.
+// Enter conserva indent en ambas: original queda, nueva hereda.
 TEST(autoindent_enter_linea_solo_blancos_conserva_indent) {
-    // Línea solo-blancos: indentación lógica = todo el contenido.
-    // Enter conserva indent en ambas: original queda, nueva hereda.
     Editor ed;
     ed.active().document.restore({"    "});
     ed.active().cursor.line = 0;
@@ -90,11 +88,11 @@ TEST(autoindent_enter_linea_solo_blancos_conserva_indent) {
     CHECK_EQ(ed.active().cursor.col, 4);
 }
 
+// Contrato indentación lógica (igual que '{' / previewIndentDelta con indentLen=4):
+// con solo 2 espacios, un Backspace tras el indent borra esos 2,
+// no 1 solo char ni erase(0, 4) a ciegas.
+// Ver referencia: navegacion_brace_dedent_partial_indent.
 TEST(autoindent_backspace_borra_indent_parcial) {
-    // Contrato indentación lógica (igual que '{' / previewIndentDelta con
-    // indentLen=4): con solo 2 espacios, un Backspace tras el indent borra
-    // esos 2, no 1 solo char ni erase(0, 4) a ciegas.
-    // Ver referencia: navegacion_brace_dedent_partial_indent.
     Editor ed;
     ed.active().document.restore({"  codigo"});
     ed.active().cursor.line = 0;
@@ -108,9 +106,8 @@ TEST(autoindent_backspace_borra_indent_parcial) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-// --- Historial: la entrada es Split[+Delete]+Insert y debe deshacerse/
-// --- rehacerse como una sola operación (pila de edits en HistoryEntry).
-
+// Historial: la entrada es Split[+Delete]+Insert y debe deshacerse/rehacerse 
+// como una sola operación (pila de edits en HistoryEntry).
 TEST(autoindent_enter_undo_restores_original) {
     Editor ed;
     ed.active().document.restore({"    codigo"});
@@ -146,8 +143,8 @@ TEST(autoindent_enter_undo_redo_roundtrip) {
     CHECK_EQ(ed.active().cursor.col, 4);
 }
 
+// Caso "    fo|o": ejercita Split + Insert (sufijo sin blancos).
 TEST(autoindent_enter_mid_code_undo_redo) {
-    // Caso "    fo|o": ejercita Split + Insert (sufijo sin blancos).
     Editor ed;
     ed.active().document.restore({"    foo"});
     ed.active().cursor.line = 0;
@@ -170,9 +167,9 @@ TEST(autoindent_enter_mid_code_undo_redo) {
     CHECK_EQ(ed.active().cursor.col, 4);
 }
 
+// Corte dentro del indent: ejercita Split + Delete(k) + Insert
+// ("    codigo" col=2 -> sufijo "  codigo", k=2).
 TEST(autoindent_enter_inside_indent_undo_redo) {
-    // Corte dentro del indent: ejercita Split + Delete(k) + Insert
-    // ("    codigo" col=2 -> sufijo "  codigo", k=2).
     Editor ed;
     ed.active().document.restore({"    codigo"});
     ed.active().cursor.line = 0;
