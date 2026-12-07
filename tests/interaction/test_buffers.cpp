@@ -1869,8 +1869,9 @@ TEST(buffers_activity_reconciles_mode_interaction) {
     CHECK(!ed.hasSelection());
 }
 
-// la vuelta del modal al editor es rebuild total, por la
-// invalidación en la transición (no por invalidar en cada frame modal).
+// la vuelta del modal al editor es rebuild total,
+// por la invalidación en la transición 
+// (no por invalidar en cada frame modal).
 TEST(buffers_editor_modal_exit_rebuilds_full_frame) {
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
