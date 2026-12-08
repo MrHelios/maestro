@@ -1,27 +1,7 @@
-// ===========================================================================
-// P0: INTERACTION TEST - Seleccion -> Delete -> Undo -> Redo
-// ===========================================================================
-// Proposito: un unico flujo redundante que se verifica DESPUES de CADA
-// operacion y comprueba TODO el estado de un buffer:
-//   document | cursor | anchor | selection | modified
-//
-// Escenario base:
-//   "hello world"
-//         ^^^^^   <- "world" seleccionado ([6, 11))
-//   select "world" -> delete -> undo -> redo
-//
-//   initial: "hello world"  cursor(0,11)  sel[6,11)  modified=false
-//   delete : "hello "       cursor(0,6)   sin sel     modified=true
-//   undo   : "hello world"  cursor(0,11)  sel[6,11)  modified=false
-//   redo   : "hello "       cursor(0,6)   sin sel     modified=true
-//
-// Se programa directo el estado de seleccion/anecla en el buffer (igual que
-// editorOfLines en test_selection: la creacion de la seleccion por flechas
-// ya esta cubierta alli). Aqui lo que importa es el COMPORTAMIENTO de la
-// edicion Delete/Undo/Redo sobre una seleccion establecida.
-// ---------------------------------------------------------------------------
-
 #include "test_support.h"
+
+namespace {
+
 static void prepareScenario(Editor& ed,
                             const std::vector<std::string>& lines,
                             Position anchor,
@@ -50,7 +30,7 @@ static void preparePaste(Editor& ed,
 }
 
 // Verifica el estado COMPLETO del buffer:
-//   lines | cursor(line,col) | hasSelection | anchor | position | modified.
+// lines | cursor(line,col) | hasSelection | anchor | position | modified.
 // Cuando hasSelection es false, anchor/position se ignoran.
 static void expectState(Editor& ed,
                         const std::vector<std::string>& lines,
@@ -73,24 +53,19 @@ static void expectState(Editor& ed,
     }
 }
 
-// El cuerpo de cada caso: con una seleccion [a, p] sobre `lines`, ejecuta
-// select -> delete -> undo -> redo verificando el estado lleno en cada paso.
-static void runCase(
-                    const std::vector<std::string>& lines,
-                    Position a,
-                    Position p,
+// El cuerpo de cada caso: con una seleccion [a, p] sobre `lines`,
+// ejecuta select -> delete -> undo -> redo verificando el estado lleno en cada paso.
+static void runCase(const std::vector<std::string>& lines,
+                    Position a,Position p,
                     const std::vector<std::string>& afterDelete,
                     Position cursorAfterDelete) {
-    // selection vigente antes de borrar (estado de partida).
-    // DELETE --------------------------------------------------------
     {
         Editor ed;
         prepareScenario(ed, lines, a, p);
         expectState(ed, lines, p, true, a, p, false); // inicial
 
         press(ed, InputEventType::Delete);
-        expectState(ed, afterDelete, cursorAfterDelete, false,
-                    {0, 0}, {0, 0}, true);             // despues de delete
+        expectState(ed, afterDelete, cursorAfterDelete, false, {0, 0}, {0, 0}, true); // despues de delete
 
         press(ed, InputEventType::Undo);
         // undo restaura seleccion y cursor originales; modified vuelve al
@@ -98,16 +73,13 @@ static void runCase(
         expectState(ed, lines, p, true, a, p, false);  // despues de undo
 
         press(ed, InputEventType::Redo);
-        expectState(ed, afterDelete, cursorAfterDelete, false,
-                    {0, 0}, {0, 0}, true);             // despues de redo
+        expectState(ed, afterDelete, cursorAfterDelete, false,{0, 0}, {0, 0}, true); // despues de redo
     }
 }
 
 // La misma bateria con Backspace (comportamiento identico al Delete).
-static void runCaseBackspace(
-                             const std::vector<std::string>& lines,
-                             Position a,
-                             Position p,
+static void runCaseBackspace(const std::vector<std::string>& lines,
+                             Position a, Position p,
                              const std::vector<std::string>& afterDelete,
                              Position cursorAfterDelete) {
     {
@@ -116,276 +88,50 @@ static void runCaseBackspace(
         expectState(ed, lines, p, true, a, p, false);
 
         press(ed, InputEventType::Backspace);
-        expectState(ed, afterDelete, cursorAfterDelete, false,
-                    {0, 0}, {0, 0}, true);
+        expectState(ed, afterDelete, cursorAfterDelete, false, {0, 0}, {0, 0}, true);
 
         press(ed, InputEventType::Undo);
         expectState(ed, lines, p, true, a, p, false);
 
         press(ed, InputEventType::Redo);
-        expectState(ed, afterDelete, cursorAfterDelete, false,
-                    {0, 0}, {0, 0}, true);
+        expectState(ed, afterDelete, cursorAfterDelete, false, {0, 0}, {0, 0}, true);
     }
 }
 
 // ---------------------------------------------------------------------------
-// P0 v2: Seleccion -> Cut ('x') -> Undo -> Redo, con CLIPBOARD.
-// El corte copia el rango al portapapeles y borra el texto (como Delete,
-// pero dejando el contenido cortado). El clipboard es estado GLOBAL de la
-// UI y NO participa del undo/redo: deshacer el corte restaura documento,
+// Seleccion -> Cut ('x') -> Undo -> Redo, con CLIPBOARD.
+// El corte copia el rango al portapapeles y borra el texto
+// (como Delete pero dejando el contenido cortado). 
+// El clipboard es estado GLOBAL de la UI y NO participa del undo/redo: 
+// deshacer el corte restaura documento,
 // cursor y seleccion, pero el portapapeles CONSERVA lo cortado.
 // ---------------------------------------------------------------------------
 static void runCutCase(
-    const std::vector<std::string>& lines,
-    Position a,
-    Position p,
-    const std::vector<std::string>& afterCut,
-    Position cursorAfterCut,
+    const std::vector<std::string>& lines, Position a, Position p,
+    const std::vector<std::string>& afterCut, Position cursorAfterCut,
     const std::vector<std::string>& clipboard) {
     Editor ed;
     prepareScenario(ed, lines, a, p);
-    expectState(ed, lines, p, true, a, p, false);   // inicial
-    CHECK(ed.getClipboardBlock().empty());                    // sin portapapeles previo
+    expectState(ed, lines, p, true, a, p, false);    // inicial
+    CHECK(ed.getClipboardBlock().empty());           // sin portapapeles previo
 
     ed.handleEvent(insert('x'));                     // cortar
-    expectState(ed, afterCut, cursorAfterCut, false,
-                {0, 0}, {0, 0}, true);               // despues de cut
+    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true); // despues de cut
     CHECK(ed.getClipboardBlock() == clipboard);
 
     press(ed, InputEventType::Undo);
-    // undo restaura documento, cursor y seleccion; modified vuelve al
-    // guardado; el clipboard NO se deshace y conserva lo cortado.
+    // undo restaura documento, cursor y seleccion;
+    // modified vuelve al guardado; 
+    // el clipboard NO se deshace y conserva lo cortado.
     expectState(ed, lines, p, true, a, p, false);    // despues de undo
     CHECK(ed.getClipboardBlock() == clipboard);
 
     press(ed, InputEventType::Redo);
     // redo reproduce EXACTAMENTE el estado tras el corte.
-    expectState(ed, afterCut, cursorAfterCut, false,
-                {0, 0}, {0, 0}, true);               // despues de redo
+    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true); // despues de redo
     CHECK(ed.getClipboardBlock() == clipboard);
 }
 
-// ---------------------------------------------------------------------------
-// Los casos pedidos (P0):
-//   seleccion de un caracter / parcial / hasta EOF / desde BOF /
-//   multilinea / lineas vacias / completa.
-// ---------------------------------------------------------------------------
-TEST(interaction_delete_selection_single_char) {
-    runCase(
-            {"hello world"},
-            {0, 6}, {0, 7},            // [6,7): la 'w'
-            {"hello orld"}, {0, 6});
-}
-
-TEST(interaction_delete_selection_partial) {
-    runCase(
-            {"hello world"},
-            {0, 6}, {0, 11},           // [6,11): "world"
-            {"hello "}, {0, 6});
-}
-
-TEST(interaction_delete_selection_to_eof) {
-    // Desde el medio de la linea 0 hasta el final del archivo.
-    runCase(
-            {"hello", "world"},
-            {0, 3}, {1, 5},            // [0,3)..(1,5): "lo" + "\n" + "world"
-            {"hel"}, {0, 3});
-}
-
-TEST(interaction_delete_selection_from_bof) {
-    runCase(
-            {"hello"},
-            {0, 0}, {0, 3},            // [0,3): "hel"
-            {"lo"}, {0, 0});
-}
-
-TEST(interaction_delete_selection_multiline) {
-    runCase(
-            {"aaa", "bbb", "ccc"},
-            {0, 0}, {2, 2},            // "aaa"+"\n"+"bbb"+"\n"+"cc"
-            {"c"}, {0, 0});
-}
-
-TEST(interaction_delete_selection_empty_lines) {
-    // La seleccion abarca dos lineas vacias [1] y [2].
-    runCase(
-            {"a", "", "", "b"},
-            {0, 1}, {3, 1},            // "a"(final).."b"(final)
-            {"a"}, {0, 1});
-}
-
-TEST(interaction_delete_selection_complete_document) {
-    runCase(
-            {"hola", "mundo"},
-            {0, 0}, {1, 5},            // [0,0]..(1,5): todo el documento
-            {""}, {0, 0});
-}
-
-// ---------------------------------------------------------------------------
-// Backspace sobre una seleccion: identico al Delete (P0).
-// ---------------------------------------------------------------------------
-TEST(interaction_backspace_selection_partial) {
-    runCaseBackspace(
-                     {"hello world"},
-                     {0, 6}, {0, 11},
-                     {"hello "}, {0, 6});
-}
-
-TEST(interaction_backspace_selection_multiline) {
-    runCaseBackspace(
-                     {"aaa", "bbb", "ccc"},
-                     {0, 0}, {2, 2},
-                     {"c"}, {0, 0});
-}
-
-// ---------------------------------------------------------------------------
-// Paridad Delete/Backspace: sobre la MISMA seleccion, ambas teclas deben
-// producir EXACTAMENTE el mismo documento (y cursor) finales, y el undo de
-// cada una debe restaurar por completo texto + cursor + seleccion.
-// ---------------------------------------------------------------------------
-TEST(interaction_delete_and_backspace_produce_same_result) {
-    struct Case {
-        std::vector<std::string> lines;
-        Position a, p;
-    };
-    const Case cases[] = {
-        {{"hello world"}, {0, 6}, {0, 11}},          // "world"
-        {{"hello world"}, {0, 6}, {0, 7}},           // un caracter
-        {{"uno", "dos", "tres"}, {0, 0}, {2, 4}},    // multilinea
-        {{"a", "", "", "b"}, {0, 1}, {3, 1}},        // lineas vacias
-        {{"hola", "mundo"}, {0, 0}, {1, 5}},         // documento entero
-    };
-    for (const Case& c : cases) {
-        // DELETE
-        Editor edDel;
-        prepareScenario(edDel, c.lines, c.a, c.p);
-        press(edDel, InputEventType::Delete);
-        // BACKSPACE
-        Editor edBs;
-        prepareScenario(edBs, c.lines, c.a, c.p);
-        press(edBs, InputEventType::Backspace);
-
-        // Mismo documento y misma posicion de cursor finales.
-        CHECK(edDel.active().document.snapshot() == edBs.active().document.snapshot());
-        CHECK_EQ(edDel.active().cursor.line, edBs.active().cursor.line);
-        CHECK_EQ(edDel.active().cursor.col, edBs.active().cursor.col);
-
-        // undo restaura todo por igual en ambas.
-        press(edDel, InputEventType::Undo);
-        press(edBs, InputEventType::Undo);
-        CHECK(edDel.active().document.snapshot() == c.lines);
-        CHECK(edBs.active().document.snapshot() == c.lines);
-        CHECK(edDel.active().cursor.line == c.p.line);
-        CHECK(edDel.active().cursor.col == c.p.col);
-        CHECK(edBs.active().cursor.line == c.p.line);
-        CHECK(edBs.active().cursor.col == c.p.col);
-        CHECK(edDel.hasSelection());
-        CHECK(edBs.hasSelection());
-        CHECK(edDel.active().selection->anchor == c.a);
-        CHECK(edDel.active().selection->position == c.p);
-        CHECK(edBs.active().selection->anchor == c.a);
-        CHECK(edBs.active().selection->position == c.p);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Inconsistencias claves del contrato:
-// ---------------------------------------------------------------------------
-
-// 1) Delete sin seleccion sigue borrando UN caracter (comportamiento previo
-//    intacto): no regresion al activar la seleccion.
-TEST(interaction_delete_without_selection_still_single_char) {
-    Editor ed;
-    ed.active().document.restore({"abc"});
-    ed.active().cursor.line = 0;
-    ed.active().cursor.col = 1;
-    ed.state_ = State::Interaccion;
-
-    press(ed, InputEventType::Delete); // borra 'b' en (0,1)
-
-    CHECK_EQ(ed.active().document.lineAt(0), "ac");
-    CHECK_EQ(ed.active().cursor.col, 1);
-    CHECK(ed.active().modified);
-    CHECK(!ed.hasSelection());
-}
-
-// 2) Undo/Redo del borrado de seleccion: la seleccion se restaura fiel al
-//    momento en que se borro (no se pierde el rango al deshacer).
-TEST(interaction_delete_selection_undo_restores_selection) {
-    Editor ed;
-    prepareScenario(ed, {"hello world"}, {0, 6}, {0, 11});
-
-    press(ed, InputEventType::Delete);
-    CHECK(!ed.hasSelection());
-
-    press(ed, InputEventType::Undo);
-    CHECK(ed.hasSelection());
-    CHECK((ed.active().selection->anchor == Position{0, 6}));
-    CHECK((ed.active().selection->position == Position{0, 11}));
-
-    press(ed, InputEventType::Redo);
-    CHECK(!ed.hasSelection());
-}
-
-// 3) En Interaccion una seleccion vigente tambien se borra con Delete (no
-//    solo desde el modo Seleccion) y NO se sale del modo de edicion.
-TEST(interaction_delete_selection_from_interaccion) {
-    Editor ed;
-    ed.active().document.restore({"hello world"});
-    ed.active().originalSnapshot_ = ed.active().document.snapshot();
-    ed.active().modified = false;
-    ed.active().selection = Selection{{0, 6}, {0, 11}};
-    ed.active().cursor.line = 0;
-    ed.active().cursor.col = 11;
-    ed.state_ = State::Interaccion;
-
-    press(ed, InputEventType::Delete);
-
-    CHECK_EQ(ed.active().document.lineAt(0), "hello ");
-    CHECK_EQ(ed.active().cursor.col, 6);
-    CHECK(ed.active().modified);
-    CHECK(!ed.hasSelection());
-    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
-
-    press(ed, InputEventType::Undo);
-    CHECK_EQ(ed.active().document.lineAt(0), "hello world");
-    CHECK(ed.hasSelection());
-    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
-}
-
-// ---------------------------------------------------------------------------
-// P0 v2: Selection -> Cut -> Undo -> Redo (con clipboard).
-// ---------------------------------------------------------------------------
-TEST(interaction_cut_selection_partial) {
-    runCutCase(
-            {"hello world"},
-            {0, 6}, {0, 11},          // [6,11): "world"
-            {"hello "}, {0, 6},       // despues del corte
-            {"world"});               // clipboard
-}
-
-TEST(interaction_cut_selection_multiline) {
-    runCutCase(
-            {"aaa", "bbb", "ccc"},
-            {0, 0}, {2, 2},           // [0,0)..(2,2)
-            {"c"}, {0, 0},
-            {"aaa", "bbb", "cc"});    // clipboard (cola de sl, media, cabeza de el)
-}
-
-TEST(interaction_cut_selection_complete_document) {
-    runCutCase(
-            {"hola", "mundo"},
-            {0, 0}, {1, 5},           // todo el documento
-            {""}, {0, 0},
-            {"hola", "mundo"});       // clipboard = archivo entero
-}
-
-// ---------------------------------------------------------------------------
-// P0 v3: Selection -> Paste -> Undo (con clipboard).
-// El pegado inserta el clipboard y, si hay una seleccion, la REPLAZA.
-// Undo debe eliminar exactamente el texto insertado y restaurar ademas
-// cursor y seleccion (no solamente el texto). El clipboard se conserva.
-// ---------------------------------------------------------------------------
 static void runPasteCase(
     const std::vector<std::string>& lines,
     Position cursorPos,
@@ -411,8 +157,7 @@ static void runPasteCase(
     CHECK(ed.getClipboardBlock() == clipboard);
 }
 
-// Peatado REPLAZANDO una seleccion activa: undo debe restaurar ademas el
-// rango seleccionado (seleccion restaurada).
+// Peatado REPLAZANDO una seleccion activa: undo debe restaurar ademas el rango seleccionado (seleccion restaurada).
 static void runPasteReplaceCase(
     const std::vector<std::string>& lines,
     Position a,
@@ -437,47 +182,9 @@ static void runPasteReplaceCase(
     CHECK(ed.getClipboardBlock() == clipboard);
 }
 
-TEST(interaction_paste_at_cursor_then_undo) {
-    // El caso base del enunciado: "abc" ^ -> paste "XYZ" -> "abcXYZ",
-    // undo -> exactamente "abc" (texto + cursor, sin seleccion residual).
-    runPasteCase(
-            {"abc"},
-            {0, 3},                    // cursor al final
-            {"XYZ"},
-            {"abcXYZ"}, {0, 6});       // despues del paste
-}
-
-TEST(interaction_paste_at_start_then_undo) {
-    runPasteCase(
-            {"abc"},
-            {0, 0},                    // cursor al inicio
-            {"XYZ"},
-            {"XYZabc"}, {0, 3});
-}
-
-TEST(interaction_paste_replaces_selection_then_undo) {
-    // select "world" -> paste "XYZ" reemplaza el rango; undo restaura
-    // exactamente "hello world" y la seleccion [6,11).
-    runPasteReplaceCase(
-            {"hello world"},
-            {0, 6}, {0, 11},           // "world" seleccionado
-            {"XYZ"},
-            {"hello XYZ"}, {0, 9});    // despues del paste
-}
-
-// ---------------------------------------------------------------------------
-// P0 v4: Seleccion -> escribir sobre el rango -> Undo (UNA operacion).
-// La decision arquitectonica mas importante de la interaccion: escribir
-// letras sobre una seleccion activa la REEMPLAZA (no la borra ni la ignora)
-// y entra a Interaccion. Toda la escritura consecutiva que sigue se agrupa
-// en la MISMA entrada de undo: el "reemplazo + teclado" se deshace entero
-// con UN solo Ctrl+U (no caracter a caracter).
-// ---------------------------------------------------------------------------
 static void runReplaceTypeCase(const std::vector<std::string>& lines,
-                               Position a,
-                               Position p,
-                               const std::string& typed,
-                               const std::vector<std::string>& afterType,
+                               Position a, Position p,
+                               const std::string& typed, const std::vector<std::string>& afterType,
                                Position cursorAfterType) {
     Editor ed;
     prepareScenario(ed, lines, a, p);
@@ -488,8 +195,7 @@ static void runReplaceTypeCase(const std::vector<std::string>& lines,
     // continua en Interaccion coalescido dentro de la misma edicion.
     for (char c : typed)
         ed.handleEvent(insert(c));
-    expectState(ed, afterType, cursorAfterType, false,
-                {0, 0}, {0, 0}, true);             // despues de escribir
+    expectState(ed, afterType, cursorAfterType, false,{0, 0}, {0, 0}, true); // despues de escribir
 
     // Toda la escritura fue UNA sola edicion: una unica entrada de undo.
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1);
@@ -500,77 +206,6 @@ static void runReplaceTypeCase(const std::vector<std::string>& lines,
     expectState(ed, lines, p, true, a, p, false);  // despues de undo
 }
 
-TEST(interaction_type_over_selection_replace_undo_one_operation) {
-    // El caso del enunciado:
-    //   "hello world", "world"=[6,11) seleccionado, escribir "Maestro" ->
-    //   "hello Maestro"; un solo undo -> "hello world" (texto + cursor +
-    //   seleccion), no "hello Maestr" ni caracter a caracter.
-    runReplaceTypeCase(
-            {"hello world"},
-            {0, 6}, {0, 11},           // "world" seleccionado
-            "Maestro",
-            {"hello Maestro"}, {0, 13});   // despues de escribir
-}
-
-TEST(interaction_type_over_multiline_selection_replace_undo_one_operation) {
-    // Reemplazo spanning varias lineas: "dos\ntres" (de (1,0) a (2,4)) se
-    // reemplaza por "X" dejando "uno\nX\ncuatro". Un solo undo debe
-    // reconstruir EXACTAMENTE "uno\ndos\ntres\ncuatro" con cursor y
-    // seleccion restaurados. Ejercita a la vez Document (deleteRange
-    // multilinea + newline), Selection, Cursor y el historial de undo.
-    runReplaceTypeCase(
-            {"uno", "dos", "tres", "cuatro"},
-            {1, 0}, {2, 4},            // selecciona "dos\ntres"
-            "X",
-            {"uno", "X", "cuatro"}, {1, 1});   // despues del reemplazo
-}
-
-TEST(interaction_cut_selection_utf8_undo_redo) {
-    // UTF-8 multibyte: 'é' = 2 bytes, '—' = 3 bytes, '😀' = 4 bytes. Las
-    // coordenadas de Position.col son OFFSETS DE BYTES. Seleccion [3,22) =
-    // "é — mañana 😀"; cut la quita dejando "caf", undo debe restaurar los
-    // MISMOS bytes (longitud byte a byte identica) y redo volver al corte.
-    const std::string line =
-        "caf" "\xC3\xA9" " " "\xE2\x80\x94" " " "ma" "\xC3\xB1" "ana"
-        " " "\xF0\x9F\x98\x80"; // "café — mañana 😀" (22 bytes)
-    const std::string selText =
-        "\xC3\xA9" " " "\xE2\x80\x94" " " "ma" "\xC3\xB1" "ana"
-        " " "\xF0\x9F\x98\x80"; // "é — mañana 😀" (19 bytes)
-
-    Editor ed;
-    prepareScenario(ed, {line}, {0, 3}, {0, 22});
-    expectState(ed, {line}, {0, 22}, true, {0, 3}, {0, 22}, false);
-    CHECK(ed.getClipboardBlock().empty());
-
-    ed.handleEvent(insert('x'));                  // cortar "é — mañana 😀"
-    expectState(ed, {"caf"}, {0, 3}, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.getClipboardBlock() == (std::vector<std::string>{selText}));
-    CHECK(ed.active().document.lineAt(0) == std::string("caf"));
-
-    press(ed, InputEventType::Undo);
-    // Verificar que los bytes quedaron EXACTAMENTE iguales (no solo el
-    // contenido "logico"): misma longitud byte a byte y mismo contenido.
-    expectState(ed, {line}, {0, 22}, true, {0, 3}, {0, 22}, false);
-    CHECK(ed.active().document.lineAt(0) == line);
-    CHECK(ed.active().document.lineAt(0).size() == 22u);   // cuenta de bytes
-    CHECK(ed.getClipboardBlock() == (std::vector<std::string>{selText})); // conservado
-
-    press(ed, InputEventType::Redo);
-    expectState(ed, {"caf"}, {0, 3}, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.active().document.lineAt(0) == std::string("caf"));
-    CHECK(ed.active().document.lineAt(0).size() == 3u);
-}
-
-// ===========================================================================
-// P0: UTF-8 + cursor + seleccion.
-// Invariante: NINGUNA combinacion de Cursor + Selection (movimientos Right/
-// Left sobre codepoints multibyte) puede dejar el cursor DENTRO de un
-// codepoint UTF-8. Como Position.col son OFFSETS DE BYTE, un cursor esta en
-// borde de codepoint si el byte que apunta NO es un byte de continuacion
-// (0x80-0xBF): los ASCII y los bytes lead de multibyte quedan fuera de ese
-// rango. Verificar esa condicion tras CADA movimiento detecta fallos de
-// mover cursor por BYTES individuales en lugar de por celdas completas.
-// ---------------------------------------------------------------------------
 static void assertCursorOnCodepointBoundary(Editor& ed) {
     const int line = ed.active().cursor.line;
     const int col = ed.active().cursor.col;
@@ -621,19 +256,419 @@ static void runCursorUtf8Tour(const std::string& line, int startCol) {
     }
 }
 
+// Escribe `c` al final de la linea del buffer activo (entrando a Interaccion si hace falta).
+static void appendChar(Editor& ed, char c) {
+    if (ed.state_ != State::Interaccion)
+        ed.handleEvent(insert('i'));
+    ed.active().cursor.col = ed.active().document.lineLength(0);
+    ed.handleEvent(insert(c));
+}
+
+// Helper para el evento Copy
+static void runCopyEventCase(
+    const std::vector<std::string>& lines,
+    Position a,
+    Position p,
+    const std::vector<std::string>& clipboard) {
+    Editor ed;
+    prepareScenario(ed, lines, a, p);
+    expectState(ed, lines, p, true, a, p, false);
+    
+    press(ed, InputEventType::Copy);
+    
+    // El documento y el cursor no cambian, pero la selección se limpia
+    // y el estado vuelve a Navegación (comportamiento de seleccion.copiar).
+    expectState(ed, lines, p, false, {0,0}, {0,0}, false);
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+    CHECK(ed.getClipboardBlock() == clipboard);
+}
+
+// Helper para el evento Cut
+static void runCutEventCase(
+    const std::vector<std::string>& lines,
+    Position a,
+    Position p,
+    const std::vector<std::string>& afterCut,
+    Position cursorAfterCut,
+    const std::vector<std::string>& clipboard) {
+    Editor ed;
+    prepareScenario(ed, lines, a, p);
+    expectState(ed, lines, p, true, a, p, false);
+    CHECK(ed.getClipboardBlock().empty());
+
+    press(ed, InputEventType::Cut);
+    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.getClipboardBlock() == clipboard);
+
+    press(ed, InputEventType::Undo);
+    expectState(ed, lines, p, true, a, p, false);
+    CHECK(ed.getClipboardBlock() == clipboard); // El clipboard no se deshace
+
+    press(ed, InputEventType::Redo);
+    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.getClipboardBlock() == clipboard);
+}
+
+// Helper para el evento Paste
+static void runPasteEventCase(
+    const std::vector<std::string>& lines,
+    Position cursorPos,
+    const std::vector<std::string>& clipboard,
+    const std::vector<std::string>& afterPaste,
+    Position cursorAfterPaste) {
+    Editor ed;
+    preparePaste(ed, lines, cursorPos);
+    ed.setClipboardBlock(clipboard);
+    
+    press(ed, InputEventType::Paste);
+    expectState(ed, afterPaste, cursorAfterPaste, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.getClipboardBlock() == clipboard);
+
+    press(ed, InputEventType::Undo);
+    expectState(ed, lines, cursorPos, false, {0, 0}, {0, 0}, false);
+    CHECK(ed.getClipboardBlock() == clipboard);
+}
+
+static void runPasteReplaceEventCase(
+    const std::vector<std::string>& lines,
+    Position a,
+    Position p,
+    const std::vector<std::string>& clipboard,
+    const std::vector<std::string>& afterPaste,
+    Position cursorAfterPaste) {
+    Editor ed;
+    prepareScenario(ed, lines, a, p);
+    ed.setClipboardBlock(clipboard);
+    
+    press(ed, InputEventType::Paste);
+    expectState(ed, afterPaste, cursorAfterPaste, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.getClipboardBlock() == clipboard);
+
+    press(ed, InputEventType::Undo);
+    expectState(ed, lines, p, true, a, p, false);
+    CHECK(ed.getClipboardBlock() == clipboard);
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// seleccion de un caracter / parcial / hasta EOF / desde BOF / multilinea / lineas vacias / completa.
+// ---------------------------------------------------------------------------
+
+TEST(interaction_delete_selection_single_char) {
+    // [6,7): la 'w'
+    runCase({"hello world"}, {0, 6}, {0, 7}, {"hello orld"}, {0, 6});
+}
+
+TEST(interaction_delete_selection_partial) {
+    // [6,11): "world"
+    runCase({"hello world"}, {0, 6}, {0, 11}, {"hello "}, {0, 6});
+}
+
+// Desde el medio de la linea 0 hasta el final del archivo.
+TEST(interaction_delete_selection_to_eof) {
+    runCase({"hello", "world"},
+            {0, 3}, {1, 5},    // [0,3)..(1,5): "lo" + "\n" + "world"
+            {"hel"}, {0, 3});
+}
+
+TEST(interaction_delete_selection_from_bof) {
+    runCase({"hello"},
+            {0, 0}, {0, 3},    // [0,3): "hel"
+            {"lo"}, {0, 0});
+}
+
+TEST(interaction_delete_selection_multiline) {
+    runCase({"aaa", "bbb", "ccc"},
+            {0, 0}, {2, 2},       // "aaa"+"\n"+"bbb"+"\n"+"cc"
+            {"c"}, {0, 0});
+}
+
+// La seleccion abarca dos lineas vacias [1] y [2].
+TEST(interaction_delete_selection_empty_lines) {
+    runCase({"a", "", "", "b"},
+            {0, 1}, {3, 1},    // "a"(final).."b"(final)
+            {"a"}, {0, 1});
+}
+
+TEST(interaction_delete_selection_complete_document) {
+    runCase({"hola", "mundo"},
+            {0, 0}, {1, 5},    // [0,0]..(1,5): todo el documento
+            {""}, {0, 0});
+}
+
+// ---------------------------------------------------------------------------
+// Backspace sobre una seleccion: identico al Delete.
+// ---------------------------------------------------------------------------
+
+TEST(interaction_backspace_selection_partial) {
+    runCaseBackspace({"hello world"},
+                     {0, 6}, {0, 11},
+                     {"hello "}, {0, 6});
+}
+
+TEST(interaction_backspace_selection_multiline) {
+    runCaseBackspace({"aaa", "bbb", "ccc"},
+                     {0, 0}, {2, 2},
+                     {"c"}, {0, 0});
+}
+
+// ---------------------------------------------------------------------------
+// Paridad Delete/Backspace: 
+// sobre la MISMA seleccion, ambas teclas deben producir EXACTAMENTE el mismo documento 
+// (y cursor) finales, y el undo de cada una debe restaurar por completo texto + cursor + seleccion.
+// ---------------------------------------------------------------------------
+
+TEST(interaction_delete_and_backspace_produce_same_result) {
+    struct Case {
+        std::vector<std::string> lines;
+        Position a, p;
+    };
+
+    const Case cases[] = {
+        {{"hello world"}, {0, 6}, {0, 11}},          // "world"
+        {{"hello world"}, {0, 6}, {0, 7}},           // un caracter
+        {{"uno", "dos", "tres"}, {0, 0}, {2, 4}},    // multilinea
+        {{"a", "", "", "b"}, {0, 1}, {3, 1}},        // lineas vacias
+        {{"hola", "mundo"}, {0, 0}, {1, 5}},         // documento entero
+    };
+
+    for (const Case& c : cases) {
+        // DELETE
+        Editor edDel;
+        prepareScenario(edDel, c.lines, c.a, c.p);
+        press(edDel, InputEventType::Delete);
+        // BACKSPACE
+        Editor edBs;
+        prepareScenario(edBs, c.lines, c.a, c.p);
+        press(edBs, InputEventType::Backspace);
+
+        // Mismo documento y misma posicion de cursor finales.
+        CHECK(edDel.active().document.snapshot() == edBs.active().document.snapshot());
+        CHECK_EQ(edDel.active().cursor.line, edBs.active().cursor.line);
+        CHECK_EQ(edDel.active().cursor.col, edBs.active().cursor.col);
+
+        // undo restaura todo por igual en ambas.
+        press(edDel, InputEventType::Undo);
+        press(edBs, InputEventType::Undo);
+        CHECK(edDel.active().document.snapshot() == c.lines);
+        CHECK(edBs.active().document.snapshot() == c.lines);
+        CHECK(edDel.active().cursor.line == c.p.line);
+        CHECK(edDel.active().cursor.col == c.p.col);
+        CHECK(edBs.active().cursor.line == c.p.line);
+        CHECK(edBs.active().cursor.col == c.p.col);
+        CHECK(edDel.hasSelection());
+        CHECK(edBs.hasSelection());
+        CHECK(edDel.active().selection->anchor == c.a);
+        CHECK(edDel.active().selection->position == c.p);
+        CHECK(edBs.active().selection->anchor == c.a);
+        CHECK(edBs.active().selection->position == c.p);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Inconsistencias claves del contrato:
+// ---------------------------------------------------------------------------
+
+// Delete sin seleccion sigue borrando UN caracter (comportamiento previo intacto): 
+// no regresion al activar la seleccion.
+TEST(interaction_delete_without_selection_still_single_char) {
+    Editor ed;
+    ed.active().document.restore({"abc"});
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 1;
+    ed.state_ = State::Interaccion;
+
+    press(ed, InputEventType::Delete); // borra 'b' en (0,1)
+    CHECK_EQ(ed.active().document.lineAt(0), "ac");
+    CHECK_EQ(ed.active().cursor.col, 1);
+    CHECK(ed.active().modified);
+    CHECK(!ed.hasSelection());
+}
+
+// Undo/Redo del borrado de seleccion: la seleccion se restaura fiel al
+// momento en que se borro (no se pierde el rango al deshacer).
+TEST(interaction_delete_selection_undo_restores_selection) {
+    Editor ed;
+    prepareScenario(ed, {"hello world"}, {0, 6}, {0, 11});
+
+    press(ed, InputEventType::Delete);
+    CHECK(!ed.hasSelection());
+
+    press(ed, InputEventType::Undo);
+    CHECK(ed.hasSelection());
+    CHECK((ed.active().selection->anchor == Position{0, 6}));
+    CHECK((ed.active().selection->position == Position{0, 11}));
+
+    press(ed, InputEventType::Redo);
+    CHECK(!ed.hasSelection());
+}
+
+// En Interaccion una seleccion vigente tambien se borra con Delete
+// (no solo desde el modo Seleccion) y NO se sale del modo de edicion.
+TEST(interaction_delete_selection_from_interaccion) {
+    Editor ed;
+    ed.active().document.restore({"hello world"});
+    ed.active().originalSnapshot_ = ed.active().document.snapshot();
+    ed.active().modified = false;
+    ed.active().selection = Selection{{0, 6}, {0, 11}};
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 11;
+    ed.state_ = State::Interaccion;
+
+    press(ed, InputEventType::Delete);
+    CHECK_EQ(ed.active().document.lineAt(0), "hello ");
+    CHECK_EQ(ed.active().cursor.col, 6);
+    CHECK(ed.active().modified);
+    CHECK(!ed.hasSelection());
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
+    press(ed, InputEventType::Undo);
+    CHECK_EQ(ed.active().document.lineAt(0), "hello world");
+    CHECK(ed.hasSelection());
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
+}
+
+// ---------------------------------------------------------------------------
+// Selection -> Cut -> Undo -> Redo (con clipboard).
+// ---------------------------------------------------------------------------
+
+TEST(interaction_cut_selection_partial) {
+    runCutCase({"hello world"},
+               {0, 6}, {0, 11},          // [6,11): "world"
+               {"hello "}, {0, 6},       // despues del corte
+               {"world"});               // clipboard
+}
+
+TEST(interaction_cut_selection_multiline) {
+    runCutCase(
+            {"aaa", "bbb", "ccc"},
+            {0, 0}, {2, 2},           // [0,0)..(2,2)
+            {"c"}, {0, 0},
+            {"aaa", "bbb", "cc"});    // clipboard (cola de sl, media, cabeza de el)
+}
+
+TEST(interaction_cut_selection_complete_document) {
+    runCutCase({"hola", "mundo"},
+               {0, 0}, {1, 5},           // todo el documento
+               {""}, {0, 0},
+               {"hola", "mundo"});       // clipboard = archivo entero
+}
+
+// ---------------------------------------------------------------------------
+// Selection -> Paste -> Undo (con clipboard).
+// El pegado inserta el clipboard y, si hay una seleccion, la REPLAZA.
+// Undo debe eliminar exactamente el texto insertado y restaurar ademas
+// cursor y seleccion (no solamente el texto). 
+// El clipboard se conserva.
+// ---------------------------------------------------------------------------
+
+// El caso base del enunciado: 
+// "abc" ^ -> paste "XYZ" -> "abcXYZ", 
+// undo -> exactamente "abc" 
+//(texto + cursor, sin seleccion residual).
+TEST(interaction_paste_at_cursor_then_undo) {
+    runPasteCase({"abc"},
+                 {0, 3},                    // cursor al final
+                 {"XYZ"},
+                 {"abcXYZ"}, {0, 6});       // despues del paste
+}
+
+TEST(interaction_paste_at_start_then_undo) {
+    runPasteCase({"abc"},
+                 {0, 0},                    // cursor al inicio
+                 {"XYZ"},
+                 {"XYZabc"}, {0, 3});
+}
+
+// select "world" -> paste "XYZ" reemplaza el rango; 
+// undo restaura
+// exactamente "hello world" y la seleccion [6,11).
+TEST(interaction_paste_replaces_selection_then_undo) {
+    runPasteReplaceCase({"hello world"},
+                        {0, 6}, {0, 11},           // "world" seleccionado
+                        {"XYZ"},
+                        {"hello XYZ"}, {0, 9});    // despues del paste
+}
+
+// ---------------------------------------------------------------------------
+// Seleccion -> escribir sobre el rango -> Undo (UNA operacion).
+// La decision arquitectonica mas importante de la interaccion:
+// escribir letras sobre una seleccion activa la REEMPLAZA (no la borra ni la ignora)
+// y entra a Interaccion. Toda la escritura consecutiva que sigue se agrupa
+// en la MISMA entrada de undo: el "reemplazo + teclado" se deshace entero
+// con UN solo Ctrl+U (no caracter a caracter).
+// ---------------------------------------------------------------------------
+
+// El caso del enunciado:
+// "hello world", "world"=[6,11) seleccionado, escribir "Maestro" -> "hello Maestro";
+// un solo undo -> "hello world" (texto + cursor + seleccion), no "hello Maestr" ni caracter a caracter.
+TEST(interaction_type_over_selection_replace_undo_one_operation) {
+    runReplaceTypeCase({"hello world"},
+                       {0, 6}, {0, 11},               // "world" seleccionado
+                       "Maestro",
+                       {"hello Maestro"}, {0, 13});   // despues de escribir
+}
+
+// Reemplazo spanning varias lineas: "dos\ntres" (de (1,0) a (2,4)) se
+// reemplaza por "X" dejando "uno\nX\ncuatro". Un solo undo debe
+// reconstruir EXACTAMENTE "uno\ndos\ntres\ncuatro" con cursor y seleccion restaurados. 
+// Ejercita a la vez Document (deleteRange multilinea + newline), Selection, Cursor y el historial de undo.
+TEST(interaction_type_over_multiline_selection_replace_undo_one_operation) {
+    runReplaceTypeCase({"uno", "dos", "tres", "cuatro"},
+                       {1, 0}, {2, 4},                         // selecciona "dos\ntres"
+                       "X", {"uno", "X", "cuatro"}, {1, 1});   // despues del reemplazo
+}
+
+// UTF-8 multibyte: 'é' = 2 bytes, '—' = 3 bytes, '😀' = 4 bytes.
+// Las coordenadas de Position.col son OFFSETS DE BYTES. Seleccion [3,22) =
+// "é — mañana 😀"; cut la quita dejando "caf", undo debe restaurar los
+// MISMOS bytes (longitud byte a byte identica) y redo volver al corte.
+TEST(interaction_cut_selection_utf8_undo_redo) {
+
+    const std::string line ="caf" "\xC3\xA9" " " "\xE2\x80\x94" " " "ma" "\xC3\xB1" "ana"
+                            " " "\xF0\x9F\x98\x80"; // "café — mañana 😀" (22 bytes)
+    const std::string selText ="\xC3\xA9" " " "\xE2\x80\x94" " " "ma" "\xC3\xB1" "ana"
+                               " " "\xF0\x9F\x98\x80"; // "é — mañana 😀" (19 bytes)
+    Editor ed;
+    prepareScenario(ed, {line}, {0, 3}, {0, 22});
+    expectState(ed, {line}, {0, 22}, true, {0, 3}, {0, 22}, false);
+    CHECK(ed.getClipboardBlock().empty());
+
+    ed.handleEvent(insert('x'));                  // cortar "é — mañana 😀"
+    expectState(ed, {"caf"}, {0, 3}, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.getClipboardBlock() == (std::vector<std::string>{selText}));
+    CHECK(ed.active().document.lineAt(0) == std::string("caf"));
+
+    press(ed, InputEventType::Undo);
+    // Verificar que los bytes quedaron EXACTAMENTE iguales (no solo el
+    // contenido "logico"): misma longitud byte a byte y mismo contenido.
+    expectState(ed, {line}, {0, 22}, true, {0, 3}, {0, 22}, false);
+    CHECK(ed.active().document.lineAt(0) == line);
+    CHECK(ed.active().document.lineAt(0).size() == 22u);   // cuenta de bytes
+    CHECK(ed.getClipboardBlock() == (std::vector<std::string>{selText})); // conservado
+
+    press(ed, InputEventType::Redo);
+    expectState(ed, {"caf"}, {0, 3}, false, {0, 0}, {0, 0}, true);
+    CHECK(ed.active().document.lineAt(0) == std::string("caf"));
+    CHECK(ed.active().document.lineAt(0).size() == 3u);
+}
+
+// ===========================================================================
+// UTF-8 + cursor + seleccion.
+// ---------------------------------------------------------------------------
+
+// "abc café — 😀 xyz": contiene 'é' (2 bytes), '—' (3) y '😀' (4).
+// Recorrer toda la linea en ambas direcciones debe quedar siempre en borde de codepoint.
 TEST(interaction_cursor_utf8_never_inside_codepoint_full_tour) {
-    // "abc café — 😀 xyz": contiene 'é' (2 bytes), '—' (3) y '😀' (4).
-    // Recorrer toda la linea en ambas direcciones debe quedar siempre en
-    // borde de codepoint.
-    const std::string line =
-        "abc" " " "caf" "\xC3\xA9" " " "\xE2\x80\x94" " "
-        "\xF0\x9F\x98\x80" " " "xyz";
+    const std::string line = "abc" " " "caf" "\xC3\xA9" " " "\xE2\x80\x94" " "
+                             "\xF0\x9F\x98\x80" " " "xyz";
     runCursorUtf8Tour(line, 0);
 }
 
+// Mover de ASCII ('f') hacia dentro de un multibyte:
+// cae en el INICIO del 'é' (col 7), no dentro de sus 2 bytes (7,8).
 TEST(interaction_cursor_utf8_ascii_to_utf8) {
-    // Mover de ASCII ('f') hacia dentro de un multibyte: cae en el INICIO
-    // del 'é' (col 7), no dentro de sus 2 bytes (7,8).
     const std::string line = "abc caf\xC3\xA9";
     Editor ed;
     ed.active().document.restore({line});
@@ -643,58 +678,56 @@ TEST(interaction_cursor_utf8_ascii_to_utf8) {
     assertCursorOnCodepointBoundary(ed);
 }
 
+// Desde el inicio del 'é' (2 bytes) al mover a la derecha se cruza el
+// codepoint completo y se cae en el ASCII siguiente (col 9, el espacio).
 TEST(interaction_cursor_utf8_utf8_to_ascii) {
-    // Desde el inicio del 'é' (2 bytes) al mover a la derecha se cruza el
-    // codepoint completo y se cae en el ASCII siguiente (col 9, el espacio).
     const std::string line = "abc caf\xC3\xA9 xyz";
     Editor ed;
     ed.active().document.restore({line});
-    setCursor(ed, 0, 7);                 // inicio del 'é'
+    setCursor(ed, 0, 7);                   // inicio del 'é'
     press(ed, InputEventType::MoveRight);
-    CHECK_EQ(ed.active().cursor.col, 9); // salto 2 bytes, borde en el espacio
+    CHECK_EQ(ed.active().cursor.col, 9);   // salto 2 bytes, borde en el espacio
     assertCursorOnCodepointBoundary(ed);
 }
 
+// Dos multibyte adyacentes: 'é' (2 bytes) seguido de '😀' (4 bytes).
+// Mover a la derecha cruza el 'é' entero y cae en el inicio del '😀'.
 TEST(interaction_cursor_utf8_utf8_to_utf8) {
-    // Dos multibyte adyacentes: 'é' (2 bytes) seguido de '😀' (4 bytes).
-    // Mover a la derecha cruza el 'é' entero y cae en el inicio del '😀'.
     const std::string line = "\xC3\xA9" "\xF0\x9F\x98\x80" "z";
     Editor ed;
     ed.active().document.restore({line});
-    setCursor(ed, 0, 0);                 // inicio del 'é'
+    setCursor(ed, 0, 0);                  // inicio del 'é'
     press(ed, InputEventType::MoveRight);
-    CHECK_EQ(ed.active().cursor.col, 2); // inicio del '😀' (0 + 2 bytes)
+    CHECK_EQ(ed.active().cursor.col, 2);  // inicio del '😀' (0 + 2 bytes)
     assertCursorOnCodepointBoundary(ed);
 }
 
+// Desde el inicio de '😀' (4 bytes), a la derecha se salta el emoji completo y se cae en el ASCII siguiente ('x').
 TEST(interaction_cursor_utf8_emoji_to_ascii) {
-    // Desde el inicio de '😀' (4 bytes), a la derecha se salta el emoji
-    // completo y se cae en el ASCII siguiente ('x').
     const std::string line = "abc \xF0\x9F\x98\x80" "xyz";
     Editor ed;
     ed.active().document.restore({line});
-    setCursor(ed, 0, 4);                 // inicio del '😀' (despues de "abc ")
+    setCursor(ed, 0, 4);                   // inicio del '😀' (despues de "abc ")
     press(ed, InputEventType::MoveRight);
-    CHECK_EQ(ed.active().cursor.col, 8); // tras los 4 bytes del '😀'
+    CHECK_EQ(ed.active().cursor.col, 8);   // tras los 4 bytes del '😀'
     assertCursorOnCodepointBoundary(ed);
 }
 
+// Desde un ASCII (espacio), a la derecha se cae en el INICIO del emoji, nunca dentro.
 TEST(interaction_cursor_utf8_ascii_to_emoji) {
-    // Desde un ASCII (espacio), a la derecha se cae en el INICIO del emoji,
-    // nunca dentro.
     const std::string line = "abc \xF0\x9F\x98\x80" "xyz";
     Editor ed;
     ed.active().document.restore({line});
-    setCursor(ed, 0, 3);                 // el espacio antes del '😀'
+    setCursor(ed, 0, 3);                   // el espacio antes del '😀'
     press(ed, InputEventType::MoveRight);
-    CHECK_EQ(ed.active().cursor.col, 4); // inicio del '😀'
+    CHECK_EQ(ed.active().cursor.col, 4);   // inicio del '😀'
     assertCursorOnCodepointBoundary(ed);
 }
 
+// Con seleccion activa, el desplazamiento estira el rango y sincroniza
+// selection.position con el cursor; ambos deben quedar siempre en borde
+// de codepoint (nunca dentro), en ambas direcciones.
 TEST(interaction_selection_utf8_boundaries_never_inside_codepoint) {
-    // Con seleccion activa, el desplazamiento estira el rango y sincroniza
-    // selection.position con el cursor; ambos deben quedar siempre en borde
-    // de codepoint (nunca dentro), en ambas direcciones.
     const std::string line = "abc caf\xC3\xA9 \xE2\x80\x94 \xF0\x9F\x98\x80" "xyz";
     Editor ed;
     ed.active().document.restore({line});
@@ -710,12 +743,11 @@ TEST(interaction_selection_utf8_boundaries_never_inside_codepoint) {
         press(ed, InputEventType::MoveRight);
         assertCursorOnCodepointBoundary(ed);
         if (ed.active().selection.has_value()) {
-            assertPositionOnCodepointBoundary(ed,
-                ed.active().selection->position);
-            assertPositionOnCodepointBoundary(ed,
-                ed.active().selection->anchor);
+            assertPositionOnCodepointBoundary(ed,ed.active().selection->position);
+            assertPositionOnCodepointBoundary(ed,ed.active().selection->anchor);
         }
     }
+
     // Hacia la izquierda hasta el inicio.
     while (ed.active().cursor.col > 0) {
         press(ed, InputEventType::MoveLeft);
@@ -726,46 +758,40 @@ TEST(interaction_selection_utf8_boundaries_never_inside_codepoint) {
 }
 
 // ===========================================================================
-// P0: Save -> Edit A -> Undo -> Edit B  (branching history).
-// Tras un undo, hacer una EDICION NUEVA descarta la rama que quedaba por
-// rehacer: el historial de redo anterior debe desaparecer y el documento
-// queda marcado como modificado. Deteccion del error clasico de Branching
-// History (que la rama deshecha siga viva para "saltar" a un estado obsoleto).
+// Save -> Edit A -> Undo -> Edit B  (branching history).
 // ---------------------------------------------------------------------------
+
 TEST(interaction_save_edit_undo_edit_b_clears_redo) {
     Editor ed;
-    ed.active().document.restore({"hola"});      // documento guardado
+    ed.active().document.restore({"hola"});           // documento guardado
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
-    ed.active().modified = false;                // estado "despues de save"
+    ed.active().modified = false;                     // estado "despues de save"
     // restore deja el cursor en BOF; lo movemos al final de la linea para
     // que la edicion anexe en lugar de anteponer.
     ed.active().cursor.col = ed.active().document.lineLength(0);
 
-    ed.handleEvent(insert('i'));                 // -> Interaccion
-    ed.handleEvent(insert('A'));                 // Edit A: "hola" -> "holaA"
+    ed.handleEvent(insert('i'));                       // -> Interaccion
+    ed.handleEvent(insert('A'));                       // Edit A: "hola" -> "holaA"
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().document.lineAt(0), "holaA");
 
-    press(ed, InputEventType::Undo);                  // -> "hola" guardado
+    press(ed, InputEventType::Undo);                   // -> "hola" guardado
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
     CHECK(!ed.active().modified);
-    CHECK(ed.active().redoStack.size() > 0);     // la edicion A quedo rehacible
+    CHECK(ed.active().redoStack.size() > 0);           // la edicion A quedo rehacible
 
-    ed.handleEvent(insert('i'));                 // -> Interaccion de nuevo
-    ed.handleEvent(insert('B'));                 // Edit B (nueva rama)
+    ed.handleEvent(insert('i'));                       // -> Interaccion de nuevo
+    ed.handleEvent(insert('B'));                       // Edit B (nueva rama)
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().document.lineAt(0), "holaB");
-    CHECK(ed.active().redoStack.empty());        // la rama de A MURIO
+    CHECK(ed.active().redoStack.empty());              // la rama de A MURIO
 }
 
 // ===========================================================================
-// P0: Save -> Edit -> Save -> Undo.
-//   A --save--> A --edit--> B --save--> B --undo--> A : modified == TRUE.
-// El undo vuelve a un estado ANTERIOR al ultimo save (B), asi que el doc
-// actual ya no coincide con lo guardado. Demuestra que el estado "saved"
-// (savedLines) y el historial de undo son dos conceptos INDEPENDIENTES: el
-// save ancla lo que se considera "no modificado", no el tope del historial.
+// Save -> Edit -> Save -> Undo.
+// A --save--> A --edit--> B --save--> B --undo--> A : modified == TRUE.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_save_edit_save_undo_modified_true) {
     Editor ed;
     ed.active().document.restore({"A"});
@@ -792,14 +818,10 @@ TEST(interaction_save_edit_save_undo_modified_true) {
 }
 
 // ===========================================================================
-// P0: Save -> Edit -> Save -> Undo -> Redo.
-//   A --save--> A --edit--> B --save--> B --undo--> A --redo--> B
-// Debe terminar: document == B, modified == false, porque el estado final
-// (B) coincide EXACTAMENTE con el ultimo guardado (savedLines == B).
-// Excelente para validar la relacion historia + saved state + modified: el
-// save ancla el "no modificado" y undo/redo solo re-calculan modified contra
-// ese ancla, sin mostrarse como modificado si se re-alcanza el guardado.
+// Save -> Edit -> Save -> Undo -> Redo.
+// A --save--> A --edit--> B --save--> B --undo--> A --redo--> B
 // ---------------------------------------------------------------------------
+
 TEST(interaction_save_edit_save_undo_redo_modified_false) {
     Editor ed;
     ed.active().document.restore({"A"});
@@ -826,20 +848,10 @@ TEST(interaction_save_edit_save_undo_redo_modified_false) {
     CHECK(!ed.active().modified);
 }
 
-// Escribe `c` al final de la linea del buffer activo (entrando a Interaccion
-// si hace falta).
-static void appendChar(Editor& ed, char c) {
-    if (ed.state_ != State::Interaccion)
-        ed.handleEvent(insert('i'));
-    ed.active().cursor.col = ed.active().document.lineLength(0);
-    ed.handleEvent(insert(c));
-}
-
 // ===========================================================================
-// P0: Buffers independientes (BufferManager no mezcla estados).
-// A="hello", B="world". Editar A->, B->, volver a A->; cada buffer conserva
-// su propio contenido e HISTORIAL sin contaminarse con el otro.
+// Buffers independientes (BufferManager no mezcla estados).
 // ---------------------------------------------------------------------------
+
 TEST(interaction_buffers_do_not_mix_edit_states) {
     Editor ed;
     // Buffer A (indice 0) = "hello"
@@ -881,11 +893,9 @@ TEST(interaction_buffers_do_not_mix_edit_states) {
 }
 
 // ===========================================================================
-// P0: Buffers con seleccion INDEPENDIENTE.
-// La seleccion (anchor + cursor + position) vive en CADA Buffer, no en el
-// Editor. Cambiar a otro buffer y hacer otra seleccion no debe tocar la de
-// A; al volver, A conserva exactamente anchor, cursor y selection.
+// Buffers con seleccion INDEPENDIENTE.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_buffers_independent_selection) {
     Editor ed;
     // A: "hello world", seleccion "world" -> anchor{0,6}, cursor{0,11}
@@ -930,12 +940,9 @@ TEST(interaction_buffers_independent_selection) {
 }
 
 // ===========================================================================
-// P0/P1: Buffers con viewport INDEPENDIENTE.
-// El viewport.top vive en cada Buffer. Scroll a la linea 800 en A, cambiar
-// a B (10 lineas) y volver a A: el viewport de A debe seguir donde estaba
-// (aprox. 800), NO volver a la linea 0. Verifica que activar un buffer no
-// reinicia el scroll del otro.
+// Buffers con viewport INDEPENDIENTE.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_buffers_independent_viewport) {
     Editor ed;
 
@@ -961,10 +968,9 @@ TEST(interaction_buffers_independent_viewport) {
 }
 
 // ===========================================================================
-// P1: Compuesto seleccion + cursor + viewport aislados por buffer.
-// A = 1000 lineas, scroll a 500, seleccion 500->700 con cursor en el extremo.
-// A -> B -> A: A conserva seleccion (anchor+position), cursor y viewport.top.
+// Compuesto seleccion + cursor + viewport aislados por buffer.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_viewport_selection_cursor_preserved_across_switch) {
     Editor ed;
 
@@ -1003,10 +1009,9 @@ TEST(interaction_viewport_selection_cursor_preserved_across_switch) {
 }
 
 // ===========================================================================
-// P0: Buffers con modified INDEPENDIENTE.
-// El flag modified (y savedLines) vive en cada Buffer. A modificado, B
-// guardado; al conmutar, cada indicador se conserva.
+// Buffers con modified INDEPENDIENTE.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_buffers_independent_modified) {
     Editor ed;
     // A: modificar una linea ("a" -> "ax")-> modified true
@@ -1036,13 +1041,9 @@ TEST(interaction_buffers_independent_modified) {
 }
 
 // ===========================================================================
-// P0: Undo despues de cambiar de buffer actua SOLO sobre el buffer activo.
-//   A edit -> B edit -> A (undo) ---> solo A
-//   -> B (undo) ----------------> solo B
-// El historial de undo/redo vive en CADA Buffer (Buffer.undoStack); el
-// Editor.undo() deshace sobre active(). Deshacer en A no debe rehacer/alterar
-// la pila de B, y viceversa.
+// Undo despues de cambiar de buffer actua SOLO sobre el buffer activo.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_undo_switching_buffers_isolated) {
     Editor ed;
 
@@ -1058,7 +1059,7 @@ TEST(interaction_undo_switching_buffers_isolated) {
     ed.active().document.restore({"x"});
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     ed.active().modified = false;
-    appendChar(ed, 'y');                       // B = "xy"
+    appendChar(ed, 'y');                               // B = "xy"
     CHECK_EQ(ed.active().document.lineAt(0), "xy");
 
     // volver a A y deshacer: A "ab" -> "a", B "xy" intacto.
@@ -1080,13 +1081,9 @@ TEST(interaction_undo_switching_buffers_isolated) {
 }
 
 // ===========================================================================
-// P0: Redo despues de cambiar de buffer actua SOLO sobre el buffer activo.
-//   A edit -> undo(A) -> B edit -> volver a A -> redo -> A rehace.
-// B (editar B) NO debe acumularse en la pila de redo de A ni invalidarla:
-// cada Buffer (Buffer.redoStack via Buffer.pushHistory) es independiente, y
-// editar B solo limpia el redo de B, no el de A. Por tanto A conserva su
-// redo pendiente entre el undo y el cambio de buffer.
+// Redo despues de cambiar de buffer actua SOLO sobre el buffer activo.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_redo_switching_buffers_isolated) {
     Editor ed;
 
@@ -1107,12 +1104,12 @@ TEST(interaction_redo_switching_buffers_isolated) {
     ed.active().document.restore({"x"});
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     ed.active().modified = false;
-    appendChar(ed, 'y');                       // B = "xy"
+    appendChar(ed, 'y');                                // B = "xy"
     CHECK_EQ(ed.active().document.lineAt(0), "xy");
 
     // volver a A: sigue teniendo su redo (B no lo piso).
     ed.activateBuffer(0);
-    CHECK(!ed.active().redoStack.empty());     // redo de A intacto
+    CHECK(!ed.active().redoStack.empty());              // redo de A intacto
 
     // redo(A): A vuelve "a" -> "ab"; B "xy" intacto.
     press(ed, InputEventType::Redo);
@@ -1124,25 +1121,22 @@ TEST(interaction_redo_switching_buffers_isolated) {
     CHECK_EQ(ed.active().document.lineAt(0), "xy");     // B intacto
     // y B sigue teniendo su propio historial sin rastro del redo de A.
     CHECK(ed.active().redoStack.empty());
-    CHECK(!ed.active().undoStack.empty());     // B aun puede deshacer su edit
+    CHECK(!ed.active().undoStack.empty());              // B aun puede deshacer su edit
 }
 
 // ===========================================================================
-// P0: Save + cambio de buffer: guardar es por-buffer.
-//   A edit -> B edit -> A save -> B save => ambos modified=false.
-//   Luego editar A: A.modified=true, B.modified=false.
-// save() guarda SOLO el buffer activo (Editor::save sobre active()), fija
-// su modified=false y su savedLines; no toca el estado del otro buffer.
+// Save + cambio de buffer: guardar es por-buffer.
 // ---------------------------------------------------------------------------
+
 TEST(interaction_save_switching_buffers_isolated_modified) {
     Editor ed;
     testfw::TempFile fileA;
     testfw::TempFile fileB;
 
     // dos buffers con nombre (save no se desvia a SaveAs).
-    ed.loadIntoActiveBuffer(fileA.path);                           // buffer A
+    ed.loadIntoActiveBuffer(fileA.path);               // buffer A
     ed.createBuffer();                                 // -> nuevo buffer activo
-    ed.loadIntoActiveBuffer(fileB.path);                           // buffer B (activo)
+    ed.loadIntoActiveBuffer(fileB.path);               // buffer B (activo)
 
     // A edit: "originalA" -> "originalA+"
     ed.activateBuffer(0);
@@ -1189,38 +1183,13 @@ TEST(interaction_save_switching_buffers_isolated_modified) {
 }
 
 // ===========================================================================
-// P0: GUI Events - Copy, Cut, Paste (InputEventType::Copy/Cut/Paste)
-// ===========================================================================
-// Propósito: verificar que los eventos semánticos de la GUI (Ctrl+C, Ctrl+X,
-// Ctrl+V) dispatchean correctamente a los comandos internos y producen los
-// mismos resultados que sus contrapartes de teclado ('c', 'x', 'p'),
-// manteniendo la integridad del historial de Undo/Redo y del portapapeles.
+// GUI Events - Copy, Cut, Paste (InputEventType::Copy/Cut/Paste)
 // ---------------------------------------------------------------------------
 
-// Helper para el evento Copy
-static void runCopyEventCase(
-    const std::vector<std::string>& lines,
-    Position a,
-    Position p,
-    const std::vector<std::string>& clipboard) {
-    Editor ed;
-    prepareScenario(ed, lines, a, p);
-    expectState(ed, lines, p, true, a, p, false);
-    
-    press(ed, InputEventType::Copy);
-    
-    // El documento y el cursor no cambian, pero la selección se limpia
-    // y el estado vuelve a Navegación (comportamiento de seleccion.copiar).
-    expectState(ed, lines, p, false, {0,0}, {0,0}, false);
-    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
-    CHECK(ed.getClipboardBlock() == clipboard);
-}
-
 TEST(interaction_copy_event_selection_partial) {
-    runCopyEventCase(
-        {"hello world"},
-        {0, 6}, {0, 11},
-        {"world"});
+    runCopyEventCase({"hello world"},
+                     {0, 6}, {0, 11},
+                     {"world"});
 }
 
 TEST(interaction_copy_event_without_selection) {
@@ -1237,46 +1206,18 @@ TEST(interaction_copy_event_without_selection) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-// Helper para el evento Cut
-static void runCutEventCase(
-    const std::vector<std::string>& lines,
-    Position a,
-    Position p,
-    const std::vector<std::string>& afterCut,
-    Position cursorAfterCut,
-    const std::vector<std::string>& clipboard) {
-    Editor ed;
-    prepareScenario(ed, lines, a, p);
-    expectState(ed, lines, p, true, a, p, false);
-    CHECK(ed.getClipboardBlock().empty());
-
-    press(ed, InputEventType::Cut);
-    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.getClipboardBlock() == clipboard);
-
-    press(ed, InputEventType::Undo);
-    expectState(ed, lines, p, true, a, p, false);
-    CHECK(ed.getClipboardBlock() == clipboard); // El clipboard no se deshace
-
-    press(ed, InputEventType::Redo);
-    expectState(ed, afterCut, cursorAfterCut, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.getClipboardBlock() == clipboard);
-}
-
 TEST(interaction_cut_event_selection_partial) {
-    runCutEventCase(
-        {"hello world"},
-        {0, 6}, {0, 11},
-        {"hello "}, {0, 6},
-        {"world"});
+    runCutEventCase({"hello world"},
+                    {0, 6}, {0, 11},
+                    {"hello "}, {0, 6},
+                    {"world"});
 }
 
 TEST(interaction_cut_event_selection_multiline) {
-    runCutEventCase(
-        {"aaa", "bbb", "ccc"},
-        {0, 0}, {2, 2},
-        {"c"}, {0, 0},
-        {"aaa", "bbb", "cc"});
+    runCutEventCase({"aaa", "bbb", "ccc"},
+                    {0, 0}, {2, 2},
+                    {"c"}, {0, 0},
+                    {"aaa", "bbb", "cc"});
 }
 
 TEST(interaction_cut_event_without_selection) {
@@ -1285,7 +1226,6 @@ TEST(interaction_cut_event_without_selection) {
     ed.setClipboardBlock({"previous"});
     
     press(ed, InputEventType::Cut);
-    
     // El documento y el portapapeles no cambian.
     CHECK(ed.active().document.lineAt(0) == "abc");
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"previous"}));
@@ -1293,75 +1233,33 @@ TEST(interaction_cut_event_without_selection) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-// Helper para el evento Paste
-static void runPasteEventCase(
-    const std::vector<std::string>& lines,
-    Position cursorPos,
-    const std::vector<std::string>& clipboard,
-    const std::vector<std::string>& afterPaste,
-    Position cursorAfterPaste) {
-    Editor ed;
-    preparePaste(ed, lines, cursorPos);
-    ed.setClipboardBlock(clipboard);
-    
-    press(ed, InputEventType::Paste);
-    expectState(ed, afterPaste, cursorAfterPaste, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.getClipboardBlock() == clipboard);
 
-    press(ed, InputEventType::Undo);
-    expectState(ed, lines, cursorPos, false, {0, 0}, {0, 0}, false);
-    CHECK(ed.getClipboardBlock() == clipboard);
-}
-
-static void runPasteReplaceEventCase(
-    const std::vector<std::string>& lines,
-    Position a,
-    Position p,
-    const std::vector<std::string>& clipboard,
-    const std::vector<std::string>& afterPaste,
-    Position cursorAfterPaste) {
-    Editor ed;
-    prepareScenario(ed, lines, a, p);
-    ed.setClipboardBlock(clipboard);
-    
-    press(ed, InputEventType::Paste);
-    expectState(ed, afterPaste, cursorAfterPaste, false, {0, 0}, {0, 0}, true);
-    CHECK(ed.getClipboardBlock() == clipboard);
-
-    press(ed, InputEventType::Undo);
-    expectState(ed, lines, p, true, a, p, false);
-    CHECK(ed.getClipboardBlock() == clipboard);
-}
 
 TEST(interaction_paste_event_at_cursor_then_undo) {
-    runPasteEventCase(
-        {"abc"}, {0, 3},
-        {"XYZ"},
-        {"abcXYZ"}, {0, 6});
+    runPasteEventCase({"abc"}, {0, 3},
+                      {"XYZ"},
+                      {"abcXYZ"}, {0, 6});
 }
 
 TEST(interaction_paste_event_replaces_selection_then_undo) {
-    runPasteReplaceEventCase(
-        {"hello world"},
-        {0, 6}, {0, 11},
-        {"XYZ"},
-        {"hello XYZ"}, {0, 9});
+    runPasteReplaceEventCase({"hello world"},
+                             {0, 6}, {0, 11},
+                             {"XYZ"},
+                             {"hello XYZ"}, {0, 9});
 }
 
 TEST(interaction_paste_event_multiline) {
-    runPasteEventCase(
-        {"abc"}, {0, 3},
-        {"line1", "line2"},
-        {"abcline1", "line2"}, {1, 5});
+    runPasteEventCase({"abc"}, {0, 3},
+                      {"line1", "line2"},
+                      {"abcline1", "line2"}, {1, 5});
 }
 
 TEST(interaction_paste_event_utf8) {
     const std::string line = "caf\xC3\xA9";
     const std::string clip = "\xF0\x9F\x98\x80"; // 😀
-    runPasteEventCase(
-        {line}, {0, 5}, // Después de 'é'
-        {clip},
-        {"caf\xC3\xA9\xF0\x9F\x98\x80"}, {0, 9});
+    runPasteEventCase({line}, {0, 5}, // Después de 'é'
+                      {clip},
+                      {"caf\xC3\xA9\xF0\x9F\x98\x80"}, {0, 9});
 }
 
 // ===========================================================================
@@ -1379,7 +1277,6 @@ TEST(interaction_paste_event_in_interaction) {
     ed.setClipboardBlock({"XYZ"});
     
     press(ed, InputEventType::Paste);
-    
     CHECK(ed.active().document.lineAt(0) == "abcXYZ");
     CHECK(ed.active().modified);
     // Nota: navegacion.pegar fuerza el estado a Navegacion. 
@@ -1397,7 +1294,7 @@ TEST(interaction_paste_event_empty_clipboard) {
     const size_t redoSizeBefore = ed.active().redoStack.size();
     
     press(ed, InputEventType::Paste);
-    
+
     // 1. El documento y el estado no cambian
     CHECK(ed.active().document.lineAt(0) == "abc");
     CHECK(!ed.active().modified);
@@ -1415,22 +1312,20 @@ TEST(interaction_paste_event_empty_clipboard) {
 
 // --- Cut: Documento completo vía evento GUI ---
 TEST(interaction_cut_event_selection_complete_document) {
-    runCutEventCase(
-        {"hola", "mundo"},
-        {0, 0}, {1, 5},           // todo el documento
-        {""}, {0, 0},
-        {"hola", "mundo"});       // clipboard = archivo entero
+    runCutEventCase({"hola", "mundo"},
+                    {0, 0}, {1, 5},           // todo el documento
+                    {""}, {0, 0},
+                    {"hola", "mundo"});       // clipboard = archivo entero
 }
 
 // --- Cut: UTF-8 vía evento GUI ---
 TEST(interaction_cut_event_selection_utf8) {
     const std::string line = "caf\xC3\xA9"; // "café" ('é' = 2 bytes)
     const std::string selText = "\xC3\xA9";
-    runCutEventCase(
-        {line},
-        {0, 3}, {0, 5},           // Selecciona solo 'é'
-        {"caf"}, {0, 3},
-        {selText});
+    runCutEventCase({line},
+                    {0, 3}, {0, 5},         // Selecciona solo 'é'
+                    {"caf"}, {0, 3},
+                    {selText});
 }
 
 // --- Copy: UTF-8 vía evento GUI ---
@@ -1444,7 +1339,6 @@ TEST(interaction_copy_event_selection_utf8) {
     expectState(ed, {line}, {0, 8}, true, {0, 4}, {0, 8}, false);
     
     press(ed, InputEventType::Copy);
-    
     // El documento no cambia, pero el clipboard tiene los bytes exactos del emoji
     CHECK(ed.active().document.lineAt(0) == line);
     CHECK_EQ(ed.active().document.lineAt(0).size(), 12u); // Longitud en bytes intacta
