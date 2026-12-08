@@ -139,6 +139,14 @@ public:
     bool isModified() const;
     void recalcModified();
 
+    // Reinicia el buffer a un documento vacio conservando su identidad (id).
+    // Encapsula lo que BufferManager no puede hacer por si mismo
+    // (rebind del callback privado y reset del SyntaxCache)
+    // y completa la limpieza de estado derivado: cursor, viewport logico, scroll manual, seleccion,
+    // historial y snapshot guardado. El llamador conserva la responsabilidad
+    // del nombre (filename/unnamedName) y de la geometria (fitViewport).
+    void resetEmpty();
+
     // Nombre visible del buffer para la barra de estado y el selector:
     // el nombre del archivo (sin directorio) si tiene uno, o el nombre
     // de buffer sin nombre (p.ej. "SinNombre2").

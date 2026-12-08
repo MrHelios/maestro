@@ -25,16 +25,30 @@ public:
 
     // Invalida todo (load/restore/cambio de documento o lenguaje)
     void invalidateAll();
+    // Idem, pero registra que la invalidación cubre `version`.
+    // Un syncDocument() posterior no la repetirá mientras la versión no cambie.
+    void invalidateAll(uint64_t version);
 
-    // Marca dirty a partir de línea (inclusive). Usado para ediciones de contenido.
+    // Marca dirty a partir de línea (inclusive). Usado para ediciones de
+    // contenido SIN versión: se considera una notificación manual y el
+    // próximo syncDocument() acepta un cambio de versión sin invalidar.
+    // Preferir la sobrecarga con versión en caminos conectados a Document.
     void markDirty(int fromLine);
+    // Marca dirty el rango [fromLine, toLine] como notificación manual.
+    void markDirty(int fromLine, int toLine);
+    // Marca dirty el rango [fromLine, toLine] cubierto por `version`.
+    // Mientras doc.version() sea esa versión, syncDocument() conserva el
+    // dirty incremental; una versión no cubierta invalida todo.
+    void markDirty(int fromLine, int toLine, uint64_t version);
 
     // Cambios estructurales: splice de vectores para preservar alineación del sufijo.
     void onInsertLines(int at, int count);
     void onRemoveLines(int at, int count);
 
-    // Sincroniza con el documento actual: detecta cambio de instancia,
-    // ajusta tamaños si lineCount cambió sin notificación y resetea dirty si hace falta.
+    // Sincroniza con el documento actual: detecta cambio de instancia y
+    // cambios de versión. Una versión no cubierta por una notificación
+    // (versionada o manual) invalida todo: nunca se deja un sufijo cacheado
+    // como válido si pudo cambiar sin aviso.
     void syncDocument(const Document& doc);
 
     // Garantiza validez hasta upTo (exclusive, clamp a lineCount). No parsea más allá de convergencia.
@@ -74,6 +88,15 @@ private:
     const Document* docPtr_ = nullptr;
     uint64_t docInstanceId_ = 0;
     uint64_t docVersion_ = UINT64_MAX;
+    // Versión del documento cubierta por la última notificación versionada.
+    // Si syncDocument() ve una versión distinta y no hubo notificación
+    // manual/versionada que la cubra, el cache se invalida completo.
+    uint64_t notifiedVersion_ = 0;
+    // Rango dirty fijado sin versión (markDirty manual de tests/standalone).
+    // Acepta el próximo cambio de versión sin invalidar,
+    // preservando el contrato histórico de los llamadores que no pasan versión.
+    bool manualDirty_ = false;
     int parsedUpTo_ = 0;  // Líneas [
     void ensureSize(const Document& doc);
+    void markDirtyRange(int fromLine, int toLine);
 };

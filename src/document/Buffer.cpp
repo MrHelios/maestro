@@ -9,40 +9,43 @@ void Buffer::rebindCallback() {
     document.setTouchedCallback([this](int a,int b){
         recordWatch(a,b);
         cursor.invalidateColumnCache();
+        // La versión ya fue incrementada por Document antes de notificar:
+        // registrarla permite que SyntaxCache distinga una edición
+        // notificada de una mutación silenciosa (que debe invalidar todo).
+        const uint64_t version = document.version();
         // Splice handling para SyntaxCache: detectar delta de lineCount
         int newCount = document.lineCount();
         int oldCount = (int)syntaxCache.size();
+        // Restore/reemplazo total: todo el documento cambia contenido
+        // arbitrario. Debe evaluarse ANTES del delta de lineCount porque
+        // restore() con la misma cantidad de líneas también cae aquí.
+        bool isFullRestore = (a == 0 && b == newCount - 1);
+        if (isFullRestore) {
+            syntaxCache.invalidateAll(version);
+            return;
+        }
         // size() == 0 significa cache aún no inicializado -> no splice, solo dirty
         if (oldCount != 0 && oldCount != newCount) {
             int delta = newCount - oldCount;
-            // Restore/replace total: todo el documento (a==0 && b==newCount-1) cambia contenido arbitrario
-            bool isFullRestore = (a == 0 && b == newCount - 1);
-            if (isFullRestore) {
-                syntaxCache.invalidateAll();
-                return;
-            } else if (delta > 0) {
+            if (delta > 0) {
                 int at = a + 1;
                 if (at < 0) at = 0;
                 if (at > oldCount) at = oldCount;
                 syntaxCache.onInsertLines(at, delta);
-                // El splice modifica el contenido de la línea `a` (la primera
-                // línea afectada) además de insertar/borrar líneas. Por tanto
-                // hay que marcarla dirty también; onInsertLines solo cubre
-                // desde `at = a + 1`.
-                syntaxCache.markDirty(a);
+                // onInsertLines/onRemoveLines solo cubren desde `at = a + 1`;
+                // el rango notificado completo [a, b] se marca aparte.
+                syntaxCache.markDirty(a, b, version);
                 return;
             } else {
                 int at = a + 1;
                 if (at < 0) at = 0;
                 int rem = -delta;
                 syntaxCache.onRemoveLines(at, rem);
-                // idem: la línea `a` cambia su contenido al fundirse con la
-                // cola de la última línea borrada.
-                syntaxCache.markDirty(a);
+                syntaxCache.markDirty(a, b, version);
                 return;
             }
         }
-        syntaxCache.markDirty(a);
+        syntaxCache.markDirty(a, b, version);
     });
 }
 
@@ -131,6 +134,31 @@ void Buffer::syncSavedState() {
     savedEndsWithNewline = document.endsWithNewline();
     watcher_.clear();
     modified = false;
+}
+
+void Buffer::resetEmpty() {
+    // El move assignment de Document mueve los callbacks del temporal (vacio),
+    // borrando el lambda de este Buffer: hay que reengancharlo.
+    document = Document();
+    rebindCallback();
+    // invalidateAll() no cambia el idioma; un buffer vacio sin nombre debe
+    // quedar en None y, sobre todo, sin datos stale del documento anterior.
+    syntaxCache.setLanguage(SyntaxLanguage::None);
+    syntaxCache.invalidateAll();
+
+    cursor = Cursor();
+    viewport.top = 0;
+    viewport.left = 0;
+    viewport.topOffset = 0;
+    manualScroll = false;
+    manualScrollCursor = {0, 0};
+    selection.reset();
+    selectAllActive = false;
+    selectAllPrevious.reset();
+    savedIdentity = FileIdentity{};
+    undoStack.clear();
+    redoStack.clear();
+    syncSavedState();
 }
 
 void Buffer::recordWatch(int rowStart, int rowEnd) {

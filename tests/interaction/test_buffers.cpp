@@ -1,20 +1,20 @@
 // Tests de buffers: modelo multi-buffer del Editor
 //
-// Cada buffer encapsula su propio documento, cursor, viewport, seleccion, historial undo/redo y flag modified. 
+// Cada buffer encapsula su propio documento, cursor, viewport, seleccion, historial undo/redo y flag modified.
 // El Editor mantiene una lista con exactamente un buffer activo y un historial MRU compartido
 // el clipboard es global.
 //
 // Casos del plan:
 //   - modelo base: buffer inicial unico y sin nombre; aislamiento por buffer nombre visible y clipboard global
-//   - buffer nuevo (Ctrl+K n): crea y activa de inmediato, conserva el contenido al volver, 
+//   - buffer nuevo (Ctrl+K n): crea y activa de inmediato, conserva el contenido al volver,
 //     hereda el viewport real y nombres de sesion.
-//   - selector (Ctrl+K t): abre en el anterior, navegacion con clamp, Enter/ESC, teclas ajenas no-op, 
+//   - selector (Ctrl+K t): abre en el anterior, navegacion con clamp, Enter/ESC, teclas ajenas no-op,
 //     mensaje con un solo buffer y preservacion de seleccion/modo (mismo buffer y viaje de ida y vuelta)
-//   - cerrar (Ctrl+K w / Ctrl+K Ctrl+W): vecino, buffer del medio, ultimo buffer se reinicia, modificado bloqueado 
+//   - cerrar (Ctrl+K w / Ctrl+K Ctrl+W): vecino, buffer del medio, ultimo buffer se reinicia, modificado bloqueado
 //     y cierre forzado que descarta
 //   - guardar como: filebrowser, input del nombre, basename sin separadores,
 //     rechazo de "."/".."/carpetas, cancelacion, ruta relativa al cwd, prefills y cambio de directorio
-//   - renderer de listas: fila seleccionada con fondo completo (padding de espacios), 
+//   - renderer de listas: fila seleccionada con fondo completo (padding de espacios),
 //     unica barra unificada y marcador "*" en nombres modificados
 //   - MRU: activo primero, sin duplicados, selector por id y cierre/reset
 //   - actividad (Ctrl+K b): toggle, ultimo activado, historial tras cierre.
@@ -858,6 +858,36 @@ TEST(buffers_ctrl_k_ctrl_w_single_buffer_same_as_ctrl_k_w) {
         CHECK_EQ(static_cast<int>(ed->state_), static_cast<int>(State::Navegacion));
         CHECK_EQ(ed->active().unnamedName, "SinNombre1");
     }
+}
+
+// Regresión: el reset del último buffer reemplaza el Document
+// (move assignment mueve callbacks) y debe reenganchar el callback de dirty y
+// limpiar el SyntaxCache. Sin rebind, las ediciones posteriores no marcan
+// dirty y el coloreado queda stale con el tiempo.
+TEST(buffers_reset_last_buffer_rebinds_syntax_cache_callback) {
+    Editor ed;
+    Buffer& before = ed.active();
+    before.document.restore({"int a;", "int b;"});
+    before.syntaxCache.setLanguage(SyntaxLanguage::Cpp);
+    before.syntaxCache.ensureValid(before.document, before.document.lineCount());
+    CHECK(before.syntaxCache.dirtyFrom() == INT_MAX);
+
+    closeBuffer(ed); // Ctrl+K w sobre el único buffer -> ResetLast
+    CHECK_EQ(ed.buffers.count(), 1);
+
+    Buffer& after = ed.active();
+    CHECK_EQ(after.document.lineCount(), 1);
+    // Un documento de una sola línea invalida full en cada edición
+    // (a==0 && b==lineCount-1); para observar el dirty incremental por
+    // callback hace falta más de una línea y editar una del medio.
+    after.document.restore({"l0", "l1", "l2", "l3"});
+    after.syntaxCache.setLanguage(SyntaxLanguage::Cpp);
+    after.syntaxCache.ensureValid(after.document, after.document.lineCount());
+    CHECK(after.syntaxCache.dirtyFrom() == INT_MAX);
+
+    after.document.insertText(2, 0, "x");
+    CHECK_EQ(after.syntaxCache.dirtyFrom(), 2);
+    CHECK_EQ(after.syntaxCache.dirtyMax(), 2);
 }
 
 TEST(buffers_ctrl_k_w_modified_multi_buffer_blocked) {
@@ -1870,7 +1900,7 @@ TEST(buffers_activity_reconciles_mode_interaction) {
 }
 
 // la vuelta del modal al editor es rebuild total,
-// por la invalidación en la transición 
+// por la invalidación en la transición
 // (no por invalidar en cada frame modal).
 TEST(buffers_editor_modal_exit_rebuilds_full_frame) {
     Editor ed;

@@ -29,7 +29,7 @@ static std::string fileContent(const std::string& p) {
 // Documento vacio
 TEST(doc_new_empty) {
     Document d;
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineLength(0), 0);
     CHECK_EQ(d.lineAt(0), "");
@@ -39,7 +39,7 @@ TEST(doc_new_empty) {
 TEST(doc_load_empty_file) {
     Document d;
     TempFile f;
-    
+
     f.write(""); // una mini prueba que el archivo existe.
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 1);
@@ -50,7 +50,7 @@ TEST(doc_load_one_line) {
     TempFile f;
     Document d;
     f.write("hola");
-    
+
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "hola");
@@ -59,7 +59,7 @@ TEST(doc_load_one_line) {
 TEST(doc_load_multiple_lines) {
     TempFile f;
     Document d;
-    
+
     f.write("uno\ndos\ntres");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 3);
@@ -71,7 +71,7 @@ TEST(doc_load_multiple_lines) {
 TEST(doc_load_trailing_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("a\nb\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 2);
@@ -82,7 +82,7 @@ TEST(doc_load_trailing_newline) {
 TEST(doc_load_no_trailing_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("x\ny");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 2);
@@ -92,7 +92,7 @@ TEST(doc_load_no_trailing_newline) {
 TEST(doc_load_crlf) {
     TempFile f;
     Document d;
-    
+
     f.write("a\r\nb\r\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 2);
@@ -104,12 +104,12 @@ TEST(doc_load_large_file) {
     Document d;
     TempFile f;
     std::string big;
-    
+
     big.reserve(1024 * 1024);
     for (int i = 0; i < 100000; ++i)
         big += "linea\n";
     f.write(big);
-    
+
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 100000);
     CHECK_EQ(d.lineAt(0), "linea");
@@ -135,7 +135,7 @@ TEST(doc_load_long_lines) {
 
 TEST(doc_load_nonexistent) {
     Document d;
-    
+
     CHECK_EQ(d.loadFromFile("/no/such/file/xyz_editor_never"), LoadResult::NotFound);
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "");
@@ -144,7 +144,7 @@ TEST(doc_load_nonexistent) {
 // Abrir un directorio no debe crashear
 TEST(doc_load_directory_no_crash) {
     Document d;
-    
+
     d.loadFromFile("/tmp");
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "");
@@ -158,7 +158,7 @@ TEST(doc_load_permission_denied_does_not_touch_document) {
 
     TempFile f;
     Document d;
-    
+
     f.write("contenido original\n");
     std::filesystem::permissions(f.path, std::filesystem::perms::none);
 
@@ -176,49 +176,49 @@ TEST(doc_load_permission_denied_does_not_touch_document) {
 
 TEST(doc_insert_into_empty) {
     Document d;
-    
+
     d.insertChar(0, 0, 'a');
     CHECK_EQ(d.lineAt(0), "a");
 }
 
 TEST(doc_insert_at_start) {
     Document d = makeDoc({"bc"});
-    
+
     d.insertChar(0, 0, 'a');
     CHECK_EQ(d.lineAt(0), "abc");
 }
 
 TEST(doc_insert_middle) {
     Document d = makeDoc({"ac"});
-    
+
     d.insertChar(0, 1, 'b');
     CHECK_EQ(d.lineAt(0), "abc");
 }
 
 TEST(doc_insert_at_end) {
     Document d = makeDoc({"ab"});
-    
+
     d.insertChar(0, 2, 'c');
     CHECK_EQ(d.lineAt(0), "abc");
 }
 
 TEST(doc_insert_col_beyond_clamps) {
     Document d = makeDoc({"ab"});
-    
+
     d.insertChar(0, 100, 'Z');
     CHECK_EQ(d.lineAt(0), "abZ");
 }
 
 TEST(doc_insert_col_negative_clamps_to_start) {
     Document d = makeDoc({"bc"});
-    
+
     d.insertChar(0, -1, 'Z');
     CHECK_EQ(d.lineAt(0), "Zbc");
 }
 
 TEST(doc_insert_invalid_line_ignored) {
     Document d = makeDoc({"abc"});
-    
+
     d.insertChar(50, 0, 'a');
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abc");
@@ -226,7 +226,7 @@ TEST(doc_insert_invalid_line_ignored) {
 
 TEST(doc_restore_empty_vector) {
     Document d;
-    
+
     d.restore(Lines{});
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "");
@@ -235,7 +235,7 @@ TEST(doc_restore_empty_vector) {
 TEST(doc_insert_many_characters) {
     Document d;
     const std::string word = "hola";
-    
+
     for (size_t i = 0; i < word.size(); ++i)
         d.insertChar(0, static_cast<int>(i), word[i]);
     CHECK_EQ(d.lineAt(0), "hola");
@@ -244,7 +244,7 @@ TEST(doc_insert_many_characters) {
 TEST(doc_insert_thousands) {
     Document d;
     const int n = 5000;
-    
+
     for (int i = 0; i < n; ++i)
         d.insertChar(0, i, 'x');
     CHECK_EQ(d.lineLength(0), n);
@@ -253,7 +253,7 @@ TEST(doc_insert_thousands) {
 
 TEST(doc_insert_special_chars) {
     Document d;
-    
+
     d.insertChar(0, 0, ' ');
     d.insertChar(0, 1, '\t');
     d.insertChar(0, 2, ',');
@@ -268,7 +268,7 @@ TEST(doc_insert_special_chars) {
 
 TEST(doc_newline_empty) {
     Document d;
-    
+
     d.splitLine(0, 0);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "");
@@ -277,7 +277,7 @@ TEST(doc_newline_empty) {
 
 TEST(doc_newline_start) {
     Document d = makeDoc({"abc"});
-    
+
     d.splitLine(0, 0);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "");
@@ -286,7 +286,7 @@ TEST(doc_newline_start) {
 
 TEST(doc_newline_middle) {
     Document d = makeDoc({"abcd"});
-    
+
     d.splitLine(0, 2);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "ab");
@@ -295,7 +295,7 @@ TEST(doc_newline_middle) {
 
 TEST(doc_newline_end) {
     Document d = makeDoc({"abc"});
-    
+
     d.splitLine(0, 3);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abc");
@@ -304,7 +304,7 @@ TEST(doc_newline_end) {
 
 TEST(doc_newline_repeated) {
     Document d;
-    
+
     for (int i = 0; i < 5; ++i)
         d.splitLine(0, 0);
     CHECK_EQ(d.lineCount(), 6);
@@ -312,7 +312,7 @@ TEST(doc_newline_repeated) {
 
 TEST(doc_newline_many_lines) {
     Document d = makeDoc({"texto"});
-    
+
     for (int i = 0; i < 100; ++i)
         d.splitLine(0, 0);
     CHECK_EQ(d.lineCount(), 101);
@@ -322,7 +322,7 @@ TEST(doc_newline_many_lines) {
 // indice de linea invalido: no hace nada
 TEST(doc_newline_oob_line_ignored) {
     Document d = makeDoc({"abc"});
-    
+
     d.splitLine(5, 0);
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abc");
@@ -331,7 +331,7 @@ TEST(doc_newline_oob_line_ignored) {
 // col fuera de rango se recorta al final de la linea: crea nueva linea vacia.
 TEST(doc_newline_col_beyond_clamps_to_end) {
     Document d = makeDoc({"abc"});
-    
+
     d.splitLine(0, 1000);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abc");
@@ -340,7 +340,7 @@ TEST(doc_newline_col_beyond_clamps_to_end) {
 
 TEST(doc_newline_col_negative_clamps_to_start) {
     Document d = makeDoc({"abc"});
-    
+
     d.splitLine(0, -1);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "");
@@ -353,7 +353,7 @@ TEST(doc_newline_col_negative_clamps_to_start) {
 
 TEST(doc_backspace_mid_line) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(d.deleteCharBefore(0, 2));
     CHECK_EQ(d.lineAt(0), "ac");
 }
@@ -361,7 +361,7 @@ TEST(doc_backspace_mid_line) {
 // col fuera de rango se recorta al final: borra el ultimo caracter.
 TEST(doc_backspace_col_beyond_clamps_to_last) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(d.deleteCharBefore(0, 500));
     CHECK_EQ(d.lineAt(0), "ab");
 }
@@ -369,14 +369,14 @@ TEST(doc_backspace_col_beyond_clamps_to_last) {
 // col negativa se recorta a 0: en la primera linea no hay nada que borrar.
 TEST(doc_backspace_col_negative_clamps_to_start) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(!d.deleteCharBefore(0, -1));
     CHECK_EQ(d.lineAt(0), "abc");
 }
 
 TEST(doc_backspace_several) {
     Document d = makeDoc({"abcdef"});
-    
+
     while (d.lineAt(0).size() > 3)
         CHECK(d.deleteCharBefore(0, static_cast<int>(d.lineAt(0).size())));
     CHECK_EQ(d.lineAt(0), "abc");
@@ -384,18 +384,18 @@ TEST(doc_backspace_several) {
 
 TEST(doc_backspace_erase_whole_line) {
     Document d = makeDoc({"zzz"});
-    
+
     while (!d.lineAt(0).empty())
         CHECK(d.deleteCharBefore(0, static_cast<int>(d.lineAt(0).size())));
     CHECK_EQ(d.lineAt(0), "");
     CHECK_EQ(d.lineCount(), 1);
 }
 
-// Fundir lineas no borra bytes dentro de una linea: 
+// Fundir lineas no borra bytes dentro de una linea:
 // devuelve 0, pero el efecto (unir ambas lineas) si ocurre.
 TEST(doc_backspace_start_joins_previous) {
     Document d = makeDoc({"aa", "bb"});
-    
+
     CHECK_EQ(d.deleteCharBefore(1, 0), 0);
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "aabb");
@@ -403,14 +403,14 @@ TEST(doc_backspace_start_joins_previous) {
 
 TEST(doc_backspace_first_line_noop) {
     Document d = makeDoc({"ab"});
-    
+
     CHECK(!d.deleteCharBefore(0, 0));
     CHECK_EQ(d.lineAt(0), "ab");
 }
 
 TEST(doc_backspace_empty_doc_noop) {
     Document d;
-    
+
     CHECK(!d.deleteCharBefore(0, 0));
     CHECK_EQ(d.lineCount(), 1);
 }
@@ -418,8 +418,8 @@ TEST(doc_backspace_empty_doc_noop) {
 // funde: 0 bytes dentro de la linea
 TEST(doc_backspace_empty_line_merges) {
     Document d = makeDoc({"a", "", "b"});
-    
-    CHECK_EQ(d.deleteCharBefore(1, 0), 0); 
+
+    CHECK_EQ(d.deleteCharBefore(1, 0), 0);
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "a");
     CHECK_EQ(d.lineAt(1), "b");
@@ -431,14 +431,14 @@ TEST(doc_backspace_empty_line_merges) {
 
 TEST(doc_delete_mid_line) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(d.deleteCharAt(0, 1));
     CHECK_EQ(d.lineAt(0), "ac");
 }
 
 TEST(doc_delete_col_beyond_range_noop) {
     Document d = makeDoc({"ab"});
-    
+
     CHECK(!d.deleteCharAt(0, 100));
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "ab");
@@ -446,7 +446,7 @@ TEST(doc_delete_col_beyond_range_noop) {
 
 TEST(doc_delete_col_negative_clamps_to_start) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(d.deleteCharAt(0, -1));
     CHECK_EQ(d.lineAt(0), "bc");
 }
@@ -454,15 +454,15 @@ TEST(doc_delete_col_negative_clamps_to_start) {
 // funde: 0 bytes dentro de la linea
 TEST(doc_delete_end_joins_next) {
     Document d = makeDoc({"ab", "cd"});
-    
-    CHECK_EQ(d.deleteCharAt(0, 2), 0); 
+
+    CHECK_EQ(d.deleteCharAt(0, 2), 0);
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abcd");
 }
 
 TEST(doc_delete_last_line_noop) {
     Document d = makeDoc({"ab"});
-    
+
     d.splitLine(0, 2);
     CHECK(!d.deleteCharAt(1, 2));
     CHECK_EQ(d.lineCount(), 2);
@@ -471,14 +471,14 @@ TEST(doc_delete_last_line_noop) {
 
 TEST(doc_delete_empty_doc_noop) {
     Document d;
-    
+
     CHECK(!d.deleteCharAt(0, 0));
     CHECK_EQ(d.lineCount(), 1);
 }
 
 TEST(doc_delete_till_whole_line) {
     Document d = makeDoc({"abc"});
-    
+
     CHECK(d.deleteCharAt(0, 0));
     CHECK(d.deleteCharAt(0, 0));
     CHECK(d.deleteCharAt(0, 0));
@@ -495,10 +495,10 @@ TEST(doc_delete_till_whole_line) {
 TEST(doc_save_roundtrip) {
     TempFile f;
     Document d, d2;
-    
+
     d = makeDoc({"uno", "dos", "tres"});
     CHECK(d.saveToFile(f.path));
-    
+
     CHECK_EQ(d2.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d2.lineCount(), 3);
     CHECK_EQ(d2.lineAt(0), "uno");
@@ -506,17 +506,17 @@ TEST(doc_save_roundtrip) {
     CHECK_EQ(d2.lineAt(2), "tres");
 }
 
-// Representacion canonica: 
-// una linea vacia final serializa el '\n' final y se preserva en round-trip. 
-// {"a","b",""} -> "a\nb\n" en disco -> load devuelve {"a","b",""}. 
+// Representacion canonica:
+// una linea vacia final serializa el '\n' final y se preserva en round-trip.
+// {"a","b",""} -> "a\nb\n" en disco -> load devuelve {"a","b",""}.
 // saveToFile y loadFromFile tratan el terminador de forma coordinada para conservarlo.
-TEST(doc_save_preserves_trailing_empty_line) {    
+TEST(doc_save_preserves_trailing_empty_line) {
     TempFile f;
     Document d, d2;
-    
+
     d = makeDoc({"a", "b", ""});
     CHECK(d.saveToFile(f.path));
-    
+
     CHECK_EQ(d2.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d2.lineCount(), 3);
     CHECK_EQ(d2.lineAt(1), "b");
@@ -526,9 +526,9 @@ TEST(doc_save_preserves_trailing_empty_line) {
 TEST(doc_save_empty) {
     TempFile f;
     Document d, d2;
-    
+
     CHECK(d.saveToFile(f.path));
-    
+
     CHECK_EQ(d2.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d2.lineCount(), 1);
     CHECK_EQ(d2.lineAt(0), "");
@@ -537,7 +537,7 @@ TEST(doc_save_empty) {
 TEST(doc_save_large) {
     TempFile f;
     Document d, d2;
-    
+
     Lines big(50000, "linea grande de prueba");
     d.restore(big);
     CHECK(d.saveToFile(f.path));
@@ -550,7 +550,7 @@ TEST(doc_save_large) {
 
 TEST(doc_save_to_directory_fails) {
     Document d = makeDoc({"x"});
-    
+
     CHECK(!d.saveToFile("/tmp"));
 }
 
@@ -563,7 +563,7 @@ TEST(doc_save_to_directory_fails) {
 TEST(doc_roundtrip_preserves_trailing_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("a\nb\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK_EQ(d.lineCount(), 2);
@@ -577,7 +577,7 @@ TEST(doc_roundtrip_preserves_trailing_newline) {
 TEST(doc_roundtrip_preserves_no_trailing_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("a\nb");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK(d.saveToFile(f.path));
@@ -587,7 +587,7 @@ TEST(doc_roundtrip_preserves_no_trailing_newline) {
 TEST(doc_open_save_single_line_without_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("hola");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK(d.saveToFile(f.path));
@@ -597,7 +597,7 @@ TEST(doc_open_save_single_line_without_newline) {
 TEST(doc_open_save_single_line_with_newline) {
     TempFile f;
     Document d;
-    
+
     f.write("hola\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK(d.saveToFile(f.path));
@@ -608,7 +608,7 @@ TEST(doc_open_save_single_line_with_newline) {
 TEST(doc_roundtrip_trailing_newline_after_edit) {
     TempFile f;
     Document d;
-    
+
     f.write("a\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     d.insertChar(0, d.lineLength(0), 'b');
@@ -617,17 +617,17 @@ TEST(doc_roundtrip_trailing_newline_after_edit) {
     CHECK_EQ(fileContent(f.path), "ab\n");
 }
 
-// Enter al final de "a\n" crea ["a",""]: 
+// Enter al final de "a\n" crea ["a",""]:
 // la linea vacia serializa el '\n' previo y la nueva linea vacia agrega un '\n'
 // El flag queda en false (la linea vacia aporta el terminador).
-TEST(doc_enter_at_end_of_newline_file_adds_blank_line) {    
+TEST(doc_enter_at_end_of_newline_file_adds_blank_line) {
     TempFile f;
     Document d;
-    
+
     f.write("a\n");
     CHECK_EQ(d.loadFromFile(f.path), LoadResult::Success);
     CHECK(d.endsWithNewline());
-    
+
     d.splitLine(0, 1); // Enter al final de "a"
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(1), "");
@@ -637,12 +637,12 @@ TEST(doc_enter_at_end_of_newline_file_adds_blank_line) {
 }
 
 // La linea vacia final (que serializa el '\n') se puede fundir con
-// Delete/Backspace, y eso QUITA el '\n' final de verdad. 
+// Delete/Backspace, y eso QUITA el '\n' final de verdad.
 // El flag se mantiene consistente con el nuevo ultimo byte.
-TEST(doc_fuse_trailing_empty_line_removes_newline) {    
+TEST(doc_fuse_trailing_empty_line_removes_newline) {
     TempFile f;
     Document d = makeDoc({"a", ""});
-    
+
     CHECK(!d.endsWithNewline());     // la linea vacia final ya aporta el '\n'
     d.deleteCharAt(0, 1);            // fundir "a" con la linea vacia (devuelve 0)
     CHECK_EQ(d.lineCount(), 1);
@@ -652,14 +652,14 @@ TEST(doc_fuse_trailing_empty_line_removes_newline) {
     CHECK_EQ(fileContent(f.path), "a");
 }
 
-// insertBlock multilinea con ultima linea vacia: 
-// el flag no puede quedar en true junto con la linea vacia final 
+// insertBlock multilinea con ultima linea vacia:
+// el flag no puede quedar en true junto con la linea vacia final
 // (doble '\n' al guardar).
 // La linea vacia final serializa el '\n', produciendo "ax\n\n".
-TEST(doc_insert_block_trailing_empty_keeps_flag_consistent) {    
+TEST(doc_insert_block_trailing_empty_keeps_flag_consistent) {
     TempFile f;
     Document d = makeDoc({"a"});
-    
+
     d.insertBlock(0, 1, {"x", ""}); // col 1: queda "ax" + linea vacia
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "ax");
@@ -673,13 +673,13 @@ TEST(doc_insert_block_trailing_empty_keeps_flag_consistent) {
 // deleteRange: guarda de invariante de orden en una sola linea
 // ---------------------------------------------------------------------------
 
-// Incluso si se llama con (sc > ec) en una sola linea 
-// (rango no normalizado), deleteRange debe rechazarlo y NO borrar nada. 
+// Incluso si se llama con (sc > ec) en una sola linea
+// (rango no normalizado), deleteRange debe rechazarlo y NO borrar nada.
 // Antes el (ec - sc) negativo se convertia a size_t gigante y erase()
 // borraba desde sc hasta el final de la linea, silenciosamente.
-TEST(doc_delete_range_requires_ordered_columns) {   
+TEST(doc_delete_range_requires_ordered_columns) {
     Document d = makeDoc({"abcdef"});
-    
+
     CHECK(!d.deleteRange(0, 4, 0, 1)); // sc > ec -> rechazado
     CHECK_EQ(d.lineAt(0), "abcdef");   // nada se borro
     CHECK_EQ(d.lineCount(), 1);
@@ -689,9 +689,52 @@ TEST(doc_delete_range_requires_ordered_columns) {
 TEST(doc_delete_range_ordered_same_line_still_works) {
 
     Document d = makeDoc({"abcdef"});
-    
+
     CHECK(d.deleteRange(0, 1, 0, 4));
     CHECK_EQ(d.lineAt(0), "aef");
+}
+
+// Contrato de coordenadas del callback:
+// a/b deben referirse al documento DESPUÉS de la mutación. En deleteRange multilínea,
+// `el` pertenece a las coordenadas viejas y puede quedar fuera de rango en el documento nuevo.
+TEST(doc_delete_range_multiline_touched_coords_are_new) {
+    Document d = makeDoc({"l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9"});
+
+    int touchedA = -1;
+    int touchedB = -1;
+    d.setTouchedCallback([&](int a, int b) {
+        touchedA = a;
+        touchedB = b;
+    });
+
+    CHECK(d.deleteRange(2, 0, 6, 0));
+    CHECK_EQ(d.lineCount(), 6);
+    CHECK_EQ(touchedA, 2);
+    CHECK_EQ(touchedB, 2);
+    CHECK(touchedA >= 0);
+    CHECK(touchedA <= touchedB);
+    CHECK(touchedB < d.lineCount());
+}
+
+// Orden Document:
+// la versión ya está incrementada cuando corre el callback,
+// para que los caches puedan registrar markDirty(a, b, document.version()).
+TEST(doc_touched_callback_sees_final_version) {
+    Document d = makeDoc({"abc"});
+
+    uint64_t seenVersion = 0;
+    d.setTouchedCallback([&](int, int) { seenVersion = d.version(); });
+
+    const uint64_t before = d.version();
+    d.insertChar(0, 0, 'x');
+    CHECK_EQ(seenVersion, d.version());
+    CHECK(seenVersion > before);
+
+    d.splitLine(0, 2);
+    CHECK_EQ(seenVersion, d.version());
+
+    d.mergeLine(0);
+    CHECK_EQ(seenVersion, d.version());
 }
 
 // ---------------------------------------------------------------------------
@@ -702,7 +745,7 @@ TEST(doc_delete_range_ordered_same_line_still_works) {
 TEST(doc_insert_block_single_line_at_start) {
     Document d = makeDoc({"abc"});
     Position p = d.insertBlock(0, 0, {"xyz"});
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "xyzabc");
     CHECK_EQ(p.line, 0);
@@ -713,7 +756,7 @@ TEST(doc_insert_block_single_line_at_start) {
 TEST(doc_insert_block_single_line_in_middle) {
     Document d = makeDoc({"abcdef"});
     Position p = d.insertBlock(0, 3, {"xyz"});
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abcxyzdef");
     CHECK_EQ(p.line, 0);
@@ -724,7 +767,7 @@ TEST(doc_insert_block_single_line_in_middle) {
 TEST(doc_insert_block_single_line_at_end) {
     Document d = makeDoc({"abc"});
     Position p = d.insertBlock(0, 3, {"xyz"});
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abcxyz");
     CHECK_EQ(p.line, 0);
@@ -735,7 +778,7 @@ TEST(doc_insert_block_single_line_at_end) {
 TEST(doc_insert_block_single_line_onto_empty_line) {
     Document d = makeDoc({""});
     Position p = d.insertBlock(0, 0, {"xyz"});
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "xyz");
     CHECK_EQ(p.line, 0);
@@ -746,7 +789,7 @@ TEST(doc_insert_block_single_line_onto_empty_line) {
 TEST(doc_insert_block_empty_block_is_noop) {
     Document d = makeDoc({"abc", "def"});
     Position p = d.insertBlock(1, 1, {});
-    
+
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abc");
     CHECK_EQ(d.lineAt(1), "def");
@@ -754,12 +797,12 @@ TEST(doc_insert_block_empty_block_is_noop) {
     CHECK_EQ(p.col, 1);
 }
 
-// (line,col) fuera de rango: 
+// (line,col) fuera de rango:
 // no cambia nada y devuelve la posicion.
 TEST(doc_insert_block_invalid_position_is_noop) {
     Document d = makeDoc({"abc"});
     Position p = d.insertBlock(5, 0, {"xyz"});   // linea inexistente
-    
+
     CHECK_EQ(d.lineCount(), 1);
     CHECK_EQ(d.lineAt(0), "abc");
     CHECK_EQ(p.line, 5);
@@ -770,7 +813,7 @@ TEST(doc_insert_block_invalid_position_is_noop) {
 TEST(doc_insert_block_two_lines_at_start) {
     Document d = makeDoc({"ghi"});
     Position p = d.insertBlock(0, 0, {"abc", "def"});
-    
+
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abc");
     CHECK_EQ(d.lineAt(1), "defghi");
@@ -778,12 +821,12 @@ TEST(doc_insert_block_two_lines_at_start) {
     CHECK_EQ(p.col, 3);
 }
 
-// Bloque de dos lineas en el medio de la linea: la linea se parte en
-// col; la cola derecha se une a la ultima linea del bloque.
+// Bloque de dos lineas en el medio de la linea: la linea se parte en col;
+// la cola derecha se une a la ultima linea del bloque.
 TEST(doc_insert_block_two_lines_in_middle) {
     Document d = makeDoc({"abcdef"});
     Position p = d.insertBlock(0, 3, {"abc", "def"});
-    
+
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abcabc");
     CHECK_EQ(d.lineAt(1), "defdef");
@@ -795,7 +838,7 @@ TEST(doc_insert_block_two_lines_in_middle) {
 TEST(doc_insert_block_two_lines_at_end) {
     Document d = makeDoc({"abc"});
     Position p = d.insertBlock(0, 3, {"abc", "def"});
-    
+
     CHECK_EQ(d.lineCount(), 2);
     CHECK_EQ(d.lineAt(0), "abcabc");
     CHECK_EQ(d.lineAt(1), "def");
@@ -803,8 +846,8 @@ TEST(doc_insert_block_two_lines_at_end) {
     CHECK_EQ(p.col, 3);
 }
 
-// Caso CENTRAL: 
-// partir una linea en el cursor con un bloque de varias lineas. 
+// Caso CENTRAL:
+// partir una linea en el cursor con un bloque de varias lineas.
 // "abcdef" con | = abc|def + bloque {X,Y,Z} debe dar:
 //   abcX
 //   Y
@@ -815,7 +858,7 @@ TEST(doc_insert_block_two_lines_at_end) {
 TEST(doc_insert_block_splits_line_at_cursor) {
     Document d = makeDoc({"abcdef"});
     Position p = d.insertBlock(0, 3, {"X", "Y", "Z"});
-    
+
     CHECK_EQ(d.lineCount(), 3);
     CHECK_EQ(d.lineAt(0), "abcX");   // izquierda + 1ra del bloque
     CHECK_EQ(d.lineAt(1), "Y");      // linea intermedia completa
@@ -828,7 +871,7 @@ TEST(doc_insert_block_splits_line_at_cursor) {
 TEST(doc_insert_block_many_lines) {
     Document d = makeDoc({"cabecera", "fin"});
     Position p = d.insertBlock(1, 0, {"uno", "dos", "tres", "cuatro"});
-    
+
     CHECK_EQ(d.lineCount(), 5);
     CHECK_EQ(d.lineAt(0), "cabecera");
     CHECK_EQ(d.lineAt(1), "uno");
@@ -839,12 +882,12 @@ TEST(doc_insert_block_many_lines) {
     CHECK_EQ(p.col, 6);               // largo de "cuatro"
 }
 
-// Bloque de cuatro lineas en el medio de una linea existente: la parte
-// izquierda queda al inicio, la derecha se funde con la ultima linea.
+// Bloque de cuatro lineas en el medio de una linea existente:
+// la parte izquierda queda al inicio, la derecha se funde con la ultima linea.
 TEST(doc_insert_block_many_lines_in_middle_preserves_edges) {
     Document d = makeDoc({"XabY"});
     Position p = d.insertBlock(0, 1, {"uno", "dos", "tres", "cuatro"});
-    
+
     CHECK_EQ(d.lineCount(), 4);
     CHECK_EQ(d.lineAt(0), "Xuno");
     CHECK_EQ(d.lineAt(1), "dos");
@@ -861,7 +904,7 @@ TEST(doc_insert_block_many_lines_in_middle_preserves_edges) {
 TEST(doc_extract_range_first_char) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 0, 0, 1);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], "a");
 }
@@ -869,7 +912,7 @@ TEST(doc_extract_range_first_char) {
 TEST(doc_extract_range_last_char) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 5, 0, 6);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], "f");
 }
@@ -877,7 +920,7 @@ TEST(doc_extract_range_last_char) {
 TEST(doc_extract_range_middle) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 1, 0, 4);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], "bcd");
 }
@@ -885,7 +928,7 @@ TEST(doc_extract_range_middle) {
 TEST(doc_extract_range_whole_line) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 0, 0, 6);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], "abcdef");
 }
@@ -894,7 +937,7 @@ TEST(doc_extract_range_whole_line) {
 TEST(doc_extract_range_empty_range_rejected) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 2, 0, 2);
-    
+
     CHECK(out.empty());
 }
 
@@ -902,7 +945,7 @@ TEST(doc_extract_range_empty_range_rejected) {
 TEST(doc_extract_range_reverse_single_line_rejected) {
     Document d = makeDoc({"abcdef"});
     auto out = d.extractRange(0, 4, 0, 1);
-    
+
     CHECK(out.empty());
 }
 
@@ -910,17 +953,17 @@ TEST(doc_extract_range_reverse_single_line_rejected) {
 TEST(doc_extract_range_reverse_multiline_rejected) {
     Document d = makeDoc({"abc", "def", "ghi"});
     auto out = d.extractRange(2, 0, 0, 0);
-    
+
     CHECK(out.empty());
 }
 
 // Columna fuera de linea: vector vacio.
 TEST(doc_extract_range_out_of_bounds_rejected) {
     Document d = makeDoc({"abc"});
-    
+
     auto out = d.extractRange(0, 0, 0, 9);
     CHECK(out.empty());
-    
+
     auto out2 = d.extractRange(5, 0, 5, 1); // linea inexistente
     CHECK(out2.empty());
 }
@@ -930,7 +973,7 @@ TEST(doc_extract_range_out_of_bounds_rejected) {
 TEST(doc_extract_range_half_to_half) {
     Document d = makeDoc({"abc", "def", "ghi"});
     auto out = d.extractRange(0, 1, 1, 2);
-    
+
     CHECK_EQ(out.size(), size_t{2});
     CHECK_EQ(out[0], "bc");
     CHECK_EQ(out[1], "de");
@@ -940,7 +983,7 @@ TEST(doc_extract_range_half_to_half) {
 TEST(doc_extract_range_start_to_end) {
     Document d = makeDoc({"abc", "def", "ghi"});
     auto out = d.extractRange(0, 0, 2, 3);
-    
+
     CHECK_EQ(out.size(), size_t{3});
     CHECK_EQ(out[0], "abc");
     CHECK_EQ(out[1], "def");
@@ -951,7 +994,7 @@ TEST(doc_extract_range_start_to_end) {
 TEST(doc_extract_range_whole_lines) {
     Document d = makeDoc({"abc", "def", "ghi"});
     auto out = d.extractRange(1, 0, 2, 3);
-    
+
     CHECK_EQ(out.size(), size_t{2});
     CHECK_EQ(out[0], "def");
     CHECK_EQ(out[1], "ghi");
@@ -961,7 +1004,7 @@ TEST(doc_extract_range_whole_lines) {
 TEST(doc_extract_range_first_to_last_line) {
     Document d = makeDoc({"abc", "def", "ghi"});
     auto out = d.extractRange(0, 0, 1, 3);
-    
+
     CHECK_EQ(out.size(), size_t{2});
     CHECK_EQ(out[0], "abc");
     CHECK_EQ(out[1], "def");
@@ -971,7 +1014,7 @@ TEST(doc_extract_range_first_to_last_line) {
 TEST(doc_extract_range_utf8_single_char) {
     Document d = makeDoc({std::string("\xC3\xA9")});
     auto out = d.extractRange(0, 0, 0, 2);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], std::string("\xC3\xA9"));
 }
@@ -980,7 +1023,7 @@ TEST(doc_extract_range_utf8_single_char) {
 TEST(doc_extract_range_utf8_em_dash) {
     Document d = makeDoc({std::string("\xE2\x80\x94")});
     auto out = d.extractRange(0, 0, 0, 3);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], std::string("\xE2\x80\x94"));
 }
@@ -989,7 +1032,7 @@ TEST(doc_extract_range_utf8_em_dash) {
 TEST(doc_extract_range_utf8_emoji) {
     Document d = makeDoc({std::string("\xF0\x9F\x98\x80")});
     auto out = d.extractRange(0, 0, 0, 4);
-    
+
     CHECK_EQ(out.size(), size_t{1});
     CHECK_EQ(out[0], std::string("\xF0\x9F\x98\x80"));
 }
@@ -997,19 +1040,19 @@ TEST(doc_extract_range_utf8_emoji) {
 // Mezcla "é—😀" (2+3+4 bytes) y extraer subconjuntos por byte.
 TEST(doc_extract_range_utf8_mixed) {
     Document d = makeDoc({std::string("\xC3\xA9\xE2\x80\x94\xF0\x9F\x98\x80")});
-    
+
     auto e = d.extractRange(0, 0, 0, 2);       // "é"
     CHECK_EQ(e.size(), size_t{1});
     CHECK_EQ(e[0], std::string("\xC3\xA9"));
-    
+
     auto em = d.extractRange(0, 2, 0, 5);      // "—"
     CHECK_EQ(em.size(), size_t{1});
     CHECK_EQ(em[0], std::string("\xE2\x80\x94"));
-    
+
     auto emoji = d.extractRange(0, 5, 0, 9);   // "😀"
     CHECK_EQ(emoji.size(), size_t{1});
     CHECK_EQ(emoji[0], std::string("\xF0\x9F\x98\x80"));
-    
+
     auto two = d.extractRange(0, 0, 0, 5);     // "é—"
     CHECK_EQ(two.size(), size_t{1});
     CHECK_EQ(two[0], std::string("\xC3\xA9\xE2\x80\x94"));
@@ -1143,7 +1186,7 @@ TEST(doc_invariants_after_ops) {
 
 TEST(doc_no_unexpected_chars) {
     Document d = makeDoc({"abc"});
-    
+
     d.insertChar(0, 1, 'X');
     CHECK(d.deleteCharBefore(0, 3));
     CHECK_EQ(d.lineAt(0), "aXc");
@@ -1155,7 +1198,7 @@ TEST(doc_no_unexpected_chars) {
 
 TEST(doc_large_1MB_operations) {
     const int target = 1 << 20;
-    
+
     Document d = makeDoc({std::string(target, 'z')});
     CHECK(d.deleteCharAt(0, target / 2));
     CHECK_EQ(d.lineLength(0), target - 1);
@@ -1208,7 +1251,7 @@ TEST(doc_large_newline_split) {
 
 TEST(doc_repeated_insert_delete) {
     Document d;
-    
+
     for (int i = 0; i < 20000; ++i)
         d.insertChar(0, 0, 'a');
     for (int i = 0; i < 20000; ++i)
@@ -1219,7 +1262,7 @@ TEST(doc_repeated_insert_delete) {
 
 TEST(doc_repeated_newline_merge) {
     Document d;
-    
+
     for (int i = 0; i < 1000; ++i)
         d.splitLine(0, 0);
     for (int i = 0; i < 1000; ++i)
@@ -1230,7 +1273,7 @@ TEST(doc_repeated_newline_merge) {
 
 TEST(doc_repeated_edit_consistency) {
     Document d;
-    
+
     for (int i = 0; i < 1000; ++i)
         d.insertChar(0, static_cast<int>(d.lineAt(0).size()), 'a');
     const int n = d.lineLength(0);
@@ -1418,7 +1461,7 @@ TEST(doc_empty_file_is_lf) {
 
 TEST(doc_new_document_defaults_lf) {
     Document d;
-    
+
     CHECK_EQ(d.lineEnding(), Document::LineEnding::LF);
     d.setLineEnding(Document::LineEnding::CRLF);
     CHECK_EQ(d.lineEnding(), Document::LineEnding::CRLF);
@@ -1472,7 +1515,7 @@ TEST(doc_trailing_legacy_cr_is_lost_on_save) {
 
 TEST(doc_indent_line_adds_spaces_at_start) {
     Document d;
-    
+
     d.restore(Lines({"if (x) {", "    foo();", "}", ""}));
     CHECK(d.indentLine(0, true, 4));
     CHECK_EQ(d.lineAt(0), "    if (x) {");
@@ -1483,7 +1526,7 @@ TEST(doc_indent_line_adds_spaces_at_start) {
 
 TEST(doc_indent_line_empty_line) {
     Document d;
-    
+
     d.restore(Lines({"", "x", ""}));
     CHECK(d.indentLine(0, true, 4));
     CHECK_EQ(d.lineAt(0), "    ");
@@ -1491,7 +1534,7 @@ TEST(doc_indent_line_empty_line) {
 
 TEST(doc_indent_line_bad_args_noop) {
     Document d;
-    
+
     d.restore(Lines({"x", "y"}));
     CHECK(!d.indentLine(0, true, 0));    // indentLen <= 0
     CHECK(!d.indentLine(-1, true, 4));   // linea invalida
@@ -1501,12 +1544,12 @@ TEST(doc_indent_line_bad_args_noop) {
 
 TEST(doc_dedent_line_removes_up_to_level) {
     Document d;
-    
+
     d.restore(Lines({"    foo();", "        inner();", "noindent", "\tTab", "  two", ""}));
     // Quita hasta 4 espacios.
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo();");
-    
+
     // Dedenta en dos pasos una indentacion mas profunda.
     CHECK(d.indentLine(1, false, 4));
     CHECK_EQ(d.lineAt(1), "    inner();");
@@ -1516,7 +1559,7 @@ TEST(doc_dedent_line_removes_up_to_level) {
 
 TEST(doc_dedent_line_tab_counts_one_level) {
     Document d;
-    
+
     d.restore(Lines({"\tfoo();", "  "}));
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo();");     // un tab se quita entero
@@ -1526,7 +1569,7 @@ TEST(doc_dedent_line_tab_counts_one_level) {
 
 TEST(doc_dedent_line_no_leading_whitespace_returns_false) {
     Document d;
-    
+
     d.restore(Lines({"foo();", ""}));
     CHECK(!d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo();");
@@ -1538,7 +1581,7 @@ TEST(doc_dedent_line_no_leading_whitespace_returns_false) {
 // el contenido queda intacto y el resultado nunca es negativo.
 TEST(doc_dedent_line_fewer_than_level_spaces_removes_only_present) {
     Document d;
-    
+
     d.restore(Lines({"  foo", "   bar"}));
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo");
@@ -1550,7 +1593,7 @@ TEST(doc_dedent_line_fewer_than_level_spaces_removes_only_present) {
 // exactamente indentLen, el resto (y el contenido) queda intacto.
 TEST(doc_dedent_line_more_than_level_spaces_removes_only_level) {
     Document d;
-    
+
     d.restore(Lines({"             foo"}));   // 13 espacios + "foo"
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "         foo");    // 9 espacios + "foo"
@@ -1560,7 +1603,7 @@ TEST(doc_dedent_line_more_than_level_spaces_removes_only_level) {
 // indentLen espacios ni se traduce a nada mas.
 TEST(doc_dedent_line_leading_tab_removed_whole_is_not_spaces) {
     Document d;
-    
+
     d.restore(Lines({"\tfoo"}));
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo");
@@ -1570,7 +1613,7 @@ TEST(doc_dedent_line_leading_tab_removed_whole_is_not_spaces) {
 // devuelven false y no se modifican.
 TEST(doc_dedent_line_no_indentation_returns_false_untouched) {
     Document d;
-    
+
     d.restore(Lines({"foo", "\t", ""}));
     CHECK(!d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "foo");
@@ -1584,7 +1627,7 @@ TEST(doc_dedent_line_no_indentation_returns_false_untouched) {
 // nunca se traduce a indentLen espacios.
 TEST(doc_dedent_line_mixed_space_tab_keys_off_first_char) {
     Document d;
-    
+
     d.restore(Lines({" \tfoo"}));
     CHECK(d.indentLine(0, false, 4));
     CHECK_EQ(d.lineAt(0), "\tfoo");
@@ -1596,7 +1639,7 @@ TEST(doc_dedent_line_mixed_space_tab_keys_off_first_char) {
 // indent y dedent por igual.
 TEST(doc_indent_line_out_of_range_safe) {
     Document d;
-    
+
     d.restore(Lines({"x", "y"}));
     CHECK(!d.indentLine(-1, true, 4));
     CHECK(!d.indentLine(99, true, 4));
@@ -1609,7 +1652,7 @@ TEST(doc_indent_line_out_of_range_safe) {
 // indentLen <= 0: false sin modificar, para indent=true Y indent=false.
 TEST(doc_indent_line_invalid_indentlen_noop_both_directions) {
     Document d;
-    
+
     d.restore(Lines({"  foo", "bar"}));
     CHECK(!d.indentLine(0, true, 0));
     CHECK(!d.indentLine(0, false, 0));
@@ -1623,7 +1666,7 @@ TEST(doc_indent_line_invalid_indentlen_noop_both_directions) {
 // sin corromper un caracter UTF-8 multibyte que arranque la linea.
 TEST(doc_indent_line_preserves_multibyte_content) {
     Document d;
-    
+
     d.restore(Lines({std::string("\xC3\xA9x")}));        // "éx"
     CHECK(d.indentLine(0, true, 4));
     CHECK_EQ(d.lineAt(0), std::string("    \xC3\xA9x")); // "    éx"
@@ -1659,7 +1702,7 @@ TEST(doc_preview_indent_delta_cases) {
     check("\tabc", false, -1);
     check(" \tabc", false, -1);
     check("", false, 0);
-    
+
     // preview debe ser coherente con indentLine en out-of-range / indentLen invalido
     Document d;
     d.restore(Lines({"x"}));

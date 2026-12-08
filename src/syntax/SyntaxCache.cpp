@@ -15,25 +15,47 @@ void SyntaxCache::invalidateAll() {
     dirtyFrom_ = 0;
     dirtyMax_ = -1;
     parsedUpTo_ = 0;
+    manualDirty_ = false;
+}
+
+void SyntaxCache::invalidateAll(uint64_t version) {
+    invalidateAll();
+    notifiedVersion_ = version;
+}
+
+void SyntaxCache::markDirtyRange(int fromLine, int toLine) {
+    if (fromLine < 0) fromLine = 0;
+    if (toLine < fromLine) toLine = fromLine;
+    dirtyFrom_ = std::min(dirtyFrom_, fromLine);
+    dirtyMax_ = std::max(dirtyMax_, toLine);
 }
 
 void SyntaxCache::markDirty(int fromLine) {
-    if (fromLine < 0) fromLine = 0;
-    dirtyFrom_ = std::min(dirtyFrom_, fromLine);
-    dirtyMax_ = std::max(dirtyMax_, fromLine);
+    markDirty(fromLine, fromLine);
+}
+
+void SyntaxCache::markDirty(int fromLine, int toLine) {
+    markDirtyRange(fromLine, toLine);
+    manualDirty_ = true;
+}
+
+void SyntaxCache::markDirty(int fromLine, int toLine, uint64_t version) {
+    markDirtyRange(fromLine, toLine);
+    notifiedVersion_ = version;
+    manualDirty_ = false;
 }
 
 void SyntaxCache::onInsertLines(int at, int count) {
     if (count <= 0) return;
     if (at < 0) at = 0;
-    
+
     if ((int)before_.size() >= at + 1) {
         before_.insert(before_.begin() + at + 1, count, SyntaxState{});
     }
     if ((int)spans_.size() >= at) {
         spans_.insert(spans_.begin() + at, count, std::vector<SyntaxSpan>{});
     }
-    
+
     // Las líneas insertadas no están parseadas
     parsedUpTo_ = std::min(parsedUpTo_, at);
     // Desplazar el extremo derecho con las líneas y cubrir las nuevas.
@@ -45,7 +67,7 @@ void SyntaxCache::onInsertLines(int at, int count) {
 void SyntaxCache::onRemoveLines(int at, int count) {
     if (count <= 0) return;
     if (at < 0) at = 0;
-    
+
     if ((int)before_.size() > at) {
         int beforeAt = at + 1;
         if (beforeAt < (int)before_.size()) {
@@ -57,7 +79,7 @@ void SyntaxCache::onRemoveLines(int at, int count) {
         int rem = std::min(count, (int)spans_.size() - at);
         spans_.erase(spans_.begin() + at, spans_.begin() + at + rem);
     }
-    
+
     // Conservador: las líneas posteriores pueden haber cambiado
     parsedUpTo_ = std::min(parsedUpTo_, at);
     // Desplazar el extremo derecho: lo que estaba después corre, lo que
@@ -73,27 +95,44 @@ void SyntaxCache::syncDocument(const Document& doc) {
         docPtr_ = &doc;
         docInstanceId_ = doc.instanceId();
         docVersion_ = doc.version();
+        notifiedVersion_ = doc.version();
         invalidateAll();
         return;
     }
     if (docVersion_ != doc.version()) {
-        // Detecta mutación sin callback (standalone tests). Fallback a dirty 0.
-        if (dirtyFrom_ == INT_MAX) dirtyFrom_ = 0;
+        // Un cambio de versión puede venir de:
+        //  - una notificación versionada (markDirty(a,b,version)): el rango
+        //    dirty ya cubre el cambio y se conserva el incremental;
+        //  - una notificación manual sin versión (tests/standalone): se
+        //    conserva el rango fijado por el llamador;
+        //  - una mutación no notificada (bracketCache_, setEndsWithNewline,
+        //    edición directa): el sufijo cacheado es sospechoso y hay que
+        //    invalidar completo. Dejar solo dirtyFrom_=0 con dirtyMax_=-1
+        //    permitía que un ensure parcial convergiera y declarara limpio
+        //    el resto del archivo, dejando spans viejos permanentes.
+        if (manualDirty_) {
+            manualDirty_ = false;
+        } else if (doc.version() != notifiedVersion_) {
+            invalidateAll();
+            notifiedVersion_ = doc.version();
+        }
         docVersion_ = doc.version();
     } else {
-        // mantener versión actualizada por si primera vez
-        docVersion_ = doc.version();
+        // Sin cambio de versión: el rango manual (si lo hubo)
+        // ya quedo procesado por este ensure. Consumir el indicador evita que
+        // sobreviva armado y oculte una mutación silenciosa posterior.
+        manualDirty_ = false;
     }
 }
 
 void SyntaxCache::ensureSize(const Document& doc) {
     int n = doc.lineCount();
     if ((int)spans_.size() == n && (int)before_.size() == n + 1) return;
-    
+
     int oldN = (int)spans_.size();
-    
+
     // ... (todo el código existente de splice heurístico sin cambios) ...
-    
+
     // Ajuste final por si queda desalineado
     if ((int)before_.size() != n + 1) {
         before_.resize(n + 1);
@@ -129,10 +168,10 @@ void SyntaxCache::ensureValid(const Document& doc, int upTo) {
         doRecord(req, 0, 0);
         return;
     }
-    
+
     syncDocument(doc);
     int n = doc.lineCount();
-    
+
     if (n == 0) {
         before_.assign(1, SyntaxState{});
         spans_.clear();
@@ -142,13 +181,13 @@ void SyntaxCache::ensureValid(const Document& doc, int upTo) {
         doRecord(req, 0, 0);
         return;
     }
-    
+
     ensureSize(doc);
-    
+
     if (upTo < 0) upTo = 0;
     if (upTo > n) upTo = n;
     int requestedClamped = upTo;
-    
+
     // Fast path: ya está válido hasta upTo
     if (dirtyFrom_ == INT_MAX && parsedUpTo_ >= upTo) {
         if (doInstr && upTo < 100) {
@@ -158,23 +197,23 @@ void SyntaxCache::ensureValid(const Document& doc, int upTo) {
         doRecord(requestedClamped, 0, 0);
         return;
     }
-    
+
     // Determinar dónde empezar a parsear
     int start = dirtyFrom_;
     if (start > upTo) start = upTo;
-    
+
     // Si no hay dirty pero faltan líneas parseadas, empezar donde termina lo parseado
     if (start >= upTo || start > parsedUpTo_) {
         start = parsedUpTo_;
     }
-    
+
     if (start >= upTo) {
         if (dirtyFrom_ < upTo) dirtyFrom_ = upTo;
         if (dirtyFrom_ >= n) dirtyFrom_ = INT_MAX;
         doRecord(requestedClamped, 0, 0);
         return;
     }
-    
+
         // Parsear desde start hasta upTo (o hasta convergencia en cache caliente)
     std::vector<SyntaxSpan> buf;
     SyntaxState state = before_[start];

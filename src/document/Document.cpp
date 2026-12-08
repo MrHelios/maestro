@@ -351,8 +351,10 @@ void Document::insertChar(int line, int col, char c) {
     if (col > static_cast<int>(target.size())) col = static_cast<int>(target.size());
     target.insert(target.begin() + col, c);
     normalizeEndsWithNewline();
-    notifyTouched(line, line);
+    // Orden unificado: la versión final existe antes de notificar para que
+    // los caches puedan registrar markDirty(a, b, document.version()).
     bumpVersion();
+    notifyTouched(line, line);
 }
 
 namespace {
@@ -420,8 +422,8 @@ Position Document::insertText(int line, int col, const std::string& text) {
     col = alignStart(target, col);
     target.insert(col, text);
     normalizeEndsWithNewline();
-    notifyTouched(line, line);
     bumpVersion();
+    notifyTouched(line, line);
     return {line, col + static_cast<int>(text.size())};
 }
 
@@ -436,8 +438,8 @@ void Document::splitLine(int line, int col) {
     target.erase(col);
     lines_.insert(lines_.begin() + line + 1, rest);
     normalizeEndsWithNewline();
-    notifyTouched(line, line + 1);
     bumpVersion();
+    notifyTouched(line, line + 1);
 }
 
 bool Document::mergeLine(int line) {
@@ -447,8 +449,8 @@ bool Document::mergeLine(int line) {
     lines_.erase(lines_.begin() + line + 1);
     lines_[line] += next;
     normalizeEndsWithNewline();
-    notifyTouched(line, line);
     bumpVersion();
+    notifyTouched(line, line);
     return true;
 }
 
@@ -465,8 +467,8 @@ int Document::deleteCharBefore(int line, int col) {
         int start = cellStartBefore(target, col);
         int bytes = col - start;
         target.erase(start, static_cast<size_t>(bytes));
-        notifyTouched(line, line);
         bumpVersion();
+        notifyTouched(line, line);
         return bytes;
     }
 
@@ -477,8 +479,8 @@ int Document::deleteCharBefore(int line, int col) {
     lines_.erase(lines_.begin() + line);
     lines_[line - 1] += current;
     normalizeEndsWithNewline();
-    notifyTouched(line - 1, line - 1);
     bumpVersion();
+    notifyTouched(line - 1, line - 1);
     return 0;
 }
 
@@ -496,8 +498,8 @@ int Document::deleteCharAt(int line, int col) {
         int end = cellEndAt(target, col);
         int bytes = end - col;
         target.erase(col, static_cast<size_t>(bytes));
-        notifyTouched(line, line);
         bumpVersion();
+        notifyTouched(line, line);
         return bytes;
     }
 
@@ -525,8 +527,8 @@ bool Document::deleteRange(int sl, int sc, int el, int ec) {
         if (start > end) start = end; // Protección por si la alineación invirtiera el rango
         lines_[sl].erase(start, end - start);
         normalizeEndsWithNewline();
-        notifyTouched(sl, sl);
         bumpVersion();
+        notifyTouched(sl, sl);
         return true;
     }
 
@@ -534,20 +536,23 @@ bool Document::deleteRange(int sl, int sc, int el, int ec) {
     lines_[sl].erase(start);
     lines_[sl] += tail;
     lines_.erase(lines_.begin() + sl + 1, lines_.begin() + el + 1);
-    
+
     normalizeEndsWithNewline();
-    notifyTouched(sl, el);
     bumpVersion();
+    // Coordenadas del documento NUEVO: tras borrar sl+1..el, el indice el ya no existe
+    // La unica linea cuyo contenido cambia es sl
+    // (recibe la cola de el); el resto del sufijo solo se desplaza.
+    notifyTouched(sl, sl);
     return true;
 }
 
 /**
  * Extrae el texto en el rango [sl, sc) a [el, ec).
- * 
+ *
  * GARANTÍA DE INTEGRIDAD UTF-8:
- * Si sc o ec caen a mitad de una secuencia multibyte (ej. coordenadas crudas 
- * del mouse), los límites se expanden silenciosamente al borde de celda válido 
- * más cercano. Esto asegura que el texto devuelto sea siempre UTF-8 válido, 
+ * Si sc o ec caen a mitad de una secuencia multibyte (ej. coordenadas crudas del mouse),
+ * los límites se expanden silenciosamente al borde de celda válido mas cercano
+ * Esto asegura que el texto devuelto sea siempre UTF-8 válido,
  * evitando copiar bytes huérfanos al portapapeles.
  */
 std::vector<std::string> Document::extractRange(int sl, int sc, int el, int ec) const {
@@ -587,8 +592,8 @@ Position Document::insertBlock(int line, int col, const std::vector<std::string>
     if (block.size() == 1) {
         target.insert(col, block[0]);
         normalizeEndsWithNewline();
-        notifyTouched(line, line);
         bumpVersion();
+        notifyTouched(line, line);
         return {line, col + static_cast<int>(block[0].size())};
     }
 
@@ -612,8 +617,8 @@ Position Document::insertBlock(int line, int col, const std::vector<std::string>
     lines_.insert(lines_.begin() + line + 1, newLines.begin() + 1, newLines.end());
     lines_[line] = std::move(newLines[0]);
     normalizeEndsWithNewline();
-    notifyTouched(line, line + static_cast<int>(block.size()) - 1);
     bumpVersion();
+    notifyTouched(line, line + static_cast<int>(block.size()) - 1);
     return {line + static_cast<int>(block.size()) - 1,
             static_cast<int>(block.back().size())};
 }
@@ -638,7 +643,7 @@ int Document::indentLine(int line, bool indent, int indentLen) {
     } else {
         s.erase(0, static_cast<size_t>(-delta));
     }
-    notifyTouched(line, line);
     bumpVersion();
+    notifyTouched(line, line);
     return delta;
 }

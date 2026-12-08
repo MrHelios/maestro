@@ -163,3 +163,98 @@ TEST(syntax_hl_delete_range_marks_first_line_dirty) {
     CHECK_EQ(spanMismatch, 0);
     CHECK(b.syntaxCache.dirtyFrom() == INT_MAX);
 }
+
+// Regresión: un reemplazo total con la MISMA cantidad de líneas 
+// (restore/recarga) debe invalidar el cache, no marcar solo la línea 0.
+// Antes, el ensure parcial del viewport superior convergía en la línea 0, declaraba
+// limpio todo el archivo y dejaba el sufijo con spans viejos.
+TEST(syntax_hl_restore_same_line_count_does_not_leave_stale_suffix) {
+    Buffer b;
+    b.filename = "archivo.cpp";
+
+    std::vector<std::string> lines;
+    for (int i = 0; i < 120; ++i) lines.push_back("int a = 1;");
+    b.document.restore(lines);
+    b.syntaxCache.setLanguage(SyntaxLanguage::Cpp);
+    b.syntaxCache.ensureValid(b.document, b.document.lineCount());
+    CHECK(b.syntaxCache.dirtyFrom() == INT_MAX);
+
+    std::vector<std::string> replacement = lines;
+    replacement[40] = "/* bloque";
+    replacement[90] = "*/ fin";
+    CHECK_EQ(replacement.size(), lines.size());
+    b.document.restore(replacement);
+
+    // Ensure parcial como el viewport superior: 
+    // no puede declarar limpio el sufijo que todavía no se reparseó.
+    b.syntaxCache.ensureValid(b.document, 10);
+    b.syntaxCache.ensureValid(b.document, b.document.lineCount());
+
+    SyntaxCache oracle = makeOracle(b.document, SyntaxLanguage::Cpp);
+    int stateMismatch = 0, spanMismatch = 0;
+    for (int l = 0; l < b.document.lineCount(); ++l) {
+        if (b.syntaxCache.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(b.syntaxCache.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+    }
+    CHECK_EQ(stateMismatch, 0);
+    CHECK_EQ(spanMismatch, 0);
+    CHECK(b.syntaxCache.stateBefore(60).inBlockComment);
+    CHECK(b.syntaxCache.dirtyFrom() == INT_MAX);
+}
+
+// Regresión: 
+// el callback de Buffer debe marcar el rango notificado completo [a, b], no solo la línea a. 
+// Un insertBlock de 3 líneas en la línea 1 debe dejar dirty hasta la línea 3.
+TEST(syntax_hl_callback_marks_notified_range_end) {
+    Buffer b;
+    b.filename = "archivo.cpp";
+    b.document.restore({
+        "int a = 1;",
+        "int b = 2;",
+        "int c = 3;",
+        "int d = 4;",
+    });
+    b.syntaxCache.setLanguage(SyntaxLanguage::Cpp);
+    b.syntaxCache.ensureValid(b.document, b.document.lineCount());
+
+    b.document.insertBlock(1, 0, {"l1", "l2", "l3"});
+
+    CHECK_EQ(b.syntaxCache.dirtyFrom(), 1);
+    CHECK_EQ(b.syntaxCache.dirtyMax(), 3);
+}
+
+// Regresión: 
+// un markDirty() manual seguido de un sync SIN cambio de versión debe consumir el indicador manual.
+// Si sobrevive armado, una mutación silenciosa posterior se acepta como cubierta y deja el sufijo stale.
+TEST(syntax_hl_manual_dirty_does_not_mask_later_silent_mutation) {
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 120; ++i) lines.push_back("int a = 1;");
+    doc.restore(lines);
+
+    SyntaxCache c;
+    c.setLanguage(SyntaxLanguage::Cpp);
+    c.ensureValid(doc, doc.lineCount());
+    CHECK(c.dirtyFrom() == INT_MAX);
+
+    // markDirty sin versión y sync sin mutación: procesa el dirty y debe
+    // consumir manualDirty_ aunque docVersion_ no cambie.
+    c.markDirty(5, 5);
+    c.ensureValid(doc, doc.lineCount());
+    CHECK(c.dirtyFrom() == INT_MAX);
+
+    // Mutación silenciosa (sin notificación): abre un comentario lejano.
+    // Debe invalidar completo, no confiar en el dirty manual ya consumido.
+    doc.insertText(40, 0, "/* ");
+    c.ensureValid(doc, doc.lineCount());
+
+    SyntaxCache oracle = makeOracle(doc, SyntaxLanguage::Cpp);
+    int stateMismatch = 0, spanMismatch = 0;
+    for (int l = 0; l < doc.lineCount(); ++l) {
+        if (c.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(c.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+    }
+    CHECK_EQ(stateMismatch, 0);
+    CHECK_EQ(spanMismatch, 0);
+    CHECK(c.stateBefore(60).inBlockComment);
+}

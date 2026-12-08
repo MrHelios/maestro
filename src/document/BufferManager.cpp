@@ -119,19 +119,14 @@ CloseResult BufferManager::closeActive(int rows, int cols, bool force) {
     // nombre (nuevo nombre generico, documento de una linea vacia,
     // modified = false) y seguimos en el.
     if (buffers_.size() == 1) {
-        b.document = Document();
-        b.cursor = Cursor();
+        // El reset vive en Buffer: alli se reengancha el callback de Document
+        // (tras el move assignment) y se invalida el SyntaxCache,
+        // cosas que BufferManager no puede tocar sin romper encapsulamiento.
+        b.resetEmpty();
         fitViewport(b, rows, cols);
         b.filename.clear();
         b.unnamedName = nextUnnamedName();
         unnamedCounter_++;
-        b.syncSavedState();
-        b.selection.reset();
-        b.selectAllActive = false;
-        b.selectAllPrevious.reset();
-        b.savedIdentity = Buffer::FileIdentity{};
-        b.undoStack.clear();
-        b.redoStack.clear();
         // El mismo buffer reiniciado conserva su identidad: la MRU queda
         // con ese unico ID (sin IDs obsoletos).
         resetMru(b.id);
