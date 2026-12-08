@@ -1,5 +1,22 @@
+// Prefijo: invariant_*
+
 #include "test_support.h"
-TEST(state_consistent_after_random_events) {
+
+namespace {
+// Guardar y volver a abrir debe producir exactamente el mismo contenido.
+static void assertRoundTrip(const std::string& path, const Editor& ed) {
+    Editor reloaded;
+    CHECK(reloaded.loadIntoActiveBuffer(path));
+    CHECK_EQ(reloaded.active().document.lineCount(), ed.active().document.lineCount());
+    for (int i = 0; i < ed.active().document.lineCount(); ++i)
+        CHECK_EQ(reloaded.active().document.lineAt(i), ed.active().document.lineAt(i));
+    CHECK_EQ(reloaded.active().cursor.line, 0);
+    CHECK_EQ(reloaded.active().cursor.col, 0);
+    assertStateConsistent(reloaded);
+}
+} // namespace
+
+TEST(invariant_state_consistent_after_random_events) {
     Editor ed;
     assertStateConsistent(ed);
 
@@ -9,28 +26,31 @@ TEST(state_consistent_after_random_events) {
         ev(InputEventType::Delete), ev(InputEventType::MoveDown), insert('z'),
         ev(InputEventType::MoveUp), ev(InputEventType::Undo), ev(InputEventType::Redo),
         ev(InputEventType::MoveHome), ev(InputEventType::MoveEnd), insert('!'),
-        // Paso 8: movimientos dentro del modo seleccion (letra 's').
+    
+        // movimientos dentro del modo seleccion (letra 's').
         insert('s'), ev(InputEventType::MoveLeft),
         ev(InputEventType::MoveRight), ev(InputEventType::MoveRight),
         ev(InputEventType::MoveUp), ev(InputEventType::MoveDown),
         ev(InputEventType::MoveHome), ev(InputEventType::MoveEnd),
         ev(InputEventType::Escape), ev(InputEventType::MoveRight),
+    
         insert('#'), insert('s'), ev(InputEventType::MoveLeft),
         ev(InputEventType::Escape), ev(InputEventType::Undo), ev(InputEventType::Undo),
         ev(InputEventType::Redo),
     };
+    
     for (const InputEvent& e : seq) {
         ed.handleEvent(e);
         assertStateConsistent(ed);
     }
 }
 
-// Paso 8: estresar la seleccion alternando entrada/salida del modo
-// seleccion con movimientos sobre un documento de varias lineas de
-// distinto largo. La seleccion introduce un segundo par de coordenadas
-// (anchor/position) que debe quedar siempre dentro del documento,
+// Estresar la seleccion alternando entrada/salida del modo
+// seleccion con movimientos sobre un documento de varias lineas de distinto largo
+// La seleccion introduce un segundo par de coordenadas (anchor/position) 
+// que debe quedar siempre dentro del documento,
 // aunque el cursor vaya y vuelva cruzando el anchor.
-TEST(state_selection_consistent_after_shift_moves) {
+TEST(invariant_state_selection_consistent_after_shift_moves) {
     Editor ed;
     ed.active().document.restore({"abcde", "xy", "", "abcdefghij", "uv"});
     ed.active().cursor.line = 0;
@@ -42,10 +62,11 @@ TEST(state_selection_consistent_after_shift_moves) {
         InputEventType::MoveUp, InputEventType::MoveDown,
         InputEventType::MoveHome, InputEventType::MoveEnd,
     };
+
     for (int i = 0; i < 400; ++i) {
         InputEventType t = moves[i % 6];
-        // Mitad arma seleccion (letra 's'), mitad la cancela (ESC): asi se
-        // arma y se desarma la seleccion al mover.
+        // Mitad arma seleccion (letra 's'), mitad la cancela (ESC)
+        // asi se arma y se desarma la seleccion al mover.
         if (i % 2 == 0) {
             ed.handleEvent(insert('s'));
             ed.handleEvent(ev(t));
@@ -57,12 +78,10 @@ TEST(state_selection_consistent_after_shift_moves) {
     }
 }
 
-// Paso 8/19: en modo seleccion, Up/Down sobre lineas de distinto largo usan
-// preferredCol_ para recuperar la columna original. El ciclo
-// Shift+Down, Shift+Down, Shift+Up, Shift+Up debe llevar el cursor de vuelta
-// exactamente al anchor (y por tanto anular la seleccion), sin corromper
-// preferredCol_.
-TEST(state_selection_shift_cycle_preserves_preferred_col) {
+// en modo seleccion, Up/Down sobre lineas de distinto largo usan preferredCol_ para recuperar la columna original. 
+// El ciclo Shift+Down, Shift+Down, Shift+Up, Shift+Up debe llevar el cursor de vuelta
+// exactamente al anchor (y por tanto anular la seleccion), sin corromper preferredCol_.
+TEST(invariant_state_selection_shift_cycle_preserves_preferred_col) {
     Editor ed;
     ed.active().document.restore({"abcdef", "xy", "abcdef"});
     ed.active().cursor.line = 0;
@@ -100,7 +119,6 @@ TEST(state_selection_shift_cycle_preserves_preferred_col) {
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 5);
     CHECK_EQ(ed.active().cursor.preferredCol_, 5);
-
     // El ciclo completo devuelve el cursor exactamente al anchor; la
     // seleccion queda vacia (anchor == position) de forma consistente.
     CHECK(ed.active().selection->anchor == anchor);
@@ -108,32 +126,32 @@ TEST(state_selection_shift_cycle_preserves_preferred_col) {
     CHECK(!ed.hasSelection());
 }
 
-TEST(state_modified_flag_tracks_changes) {
+TEST(invariant_state_modified_flag_tracks_changes) {
     Editor ed;
     CHECK(!ed.active().modified);
+
     type(ed, "x");
     CHECK(ed.active().modified);
+
     // Undo vuelve al estado inicial (== al guardado): modified_ se limpia.
     ed.handleEvent(ev(InputEventType::Undo));
     CHECK(!ed.active().modified);
+
     ed.handleEvent(ev(InputEventType::Redo));
     CHECK(ed.active().modified);
 }
 
-// ---------------------------------------------------------------------------
-// Paso 16: stress determinista que mezcla todo tipo de operacion sobre un
-// documento multilinea, verificando las invariantes de estado tras CADA
-// evento. Combina edicion, modo seleccion (letra 's'), movimiento, borrado y
-// reemplazo de seleccion, y undo/redo (incluidas las operaciones sobre
-// seleccion del Paso 12).
-// ---------------------------------------------------------------------------
-TEST(state_stress_mixed_operations_selection) {
+
+// stress determinista que mezcla todo tipo de operacion sobre un
+// documento multilinea, verificando las invariantes de estado tras CADA evento. 
+// Combina edicion, modo seleccion (letra 's'), movimiento, borrado y reemplazo de seleccion, y undo/redo 
+// (incluidas las operaciones sobre seleccion del Paso 12).
+TEST(invariant_state_stress_mixed_operations_selection) {
     Editor ed;
     ed.active().document.restore({"hola", "mundo", "", "chau"});
     ed.active().cursor.line = 1;
     ed.active().cursor.col = 2;
     ed.active().cursor.preferredCol_ = 2;
-
     assertStateConsistent(ed);
 
     // Generador deterministico (LGC simple) para las posiciones de los
@@ -144,8 +162,8 @@ TEST(state_stress_mixed_operations_selection) {
         return static_cast<int>((seed >> 33) & 0xFFFFFFFF);
     };
 
-    // Un solo pasada larga y determinista: tras cada evento se chequean
-    // las invariantes. Se alterna el dominio de operaciones para no caer
+    // Un solo pasada larga y determinista: tras cada evento se chequean las invariantes
+    // Se alterna el dominio de operaciones para no caer
     // en un lazo que solo mueve el cursor alrededor de un par de lineas.
     for (int step = 0; step < 2000; ++step) {
         const int k = rnd() % 6; // dominio general de operacion
@@ -179,7 +197,7 @@ TEST(state_stress_mixed_operations_selection) {
     }
 }
 
-TEST(state_filename_unchanged_by_edits) {
+TEST(invariant_state_filename_unchanged_by_edits) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -189,7 +207,7 @@ TEST(state_filename_unchanged_by_edits) {
     CHECK_EQ(ed.active().filename, f.path);
 }
 
-TEST(state_history_coherent_after_sequence) {
+TEST(invariant_state_history_coherent_after_sequence) {
     Editor ed;
     type(ed, "abc");
     ed.handleEvent(ev(InputEventType::Undo));  // -> "ab"
@@ -198,36 +216,36 @@ TEST(state_history_coherent_after_sequence) {
     ed.handleEvent(ev(InputEventType::Undo));  // -> "a"
     ed.handleEvent(ev(InputEventType::Redo));  // -> "ab"
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
-    // pushHistory guarda el snapshot ANTERIOR a cada mutacion, asi que tras
-    // teclear "abc" el undoStack_ es [init, "a", "ab"]. La secuencia
-    // undo/undo/redo/undo/redo deja undoStack_ == [init, "a"] (2) y
+    // pushHistory guarda el snapshot ANTERIOR a cada mutacion, 
+    // asi que tras teclear "abc" el undoStack_ es [init, "a", "ab"].
+    // La secuencia undo/undo/redo/undo/redo deja undoStack_ == [init, "a"] (2) y
     // redoStack_ == ["abc"] (1).
     CHECK_EQ(ed.active().undoStack.size(), size_t(2));
     CHECK_EQ(ed.active().redoStack.size(), size_t(1));
 }
 
 // ---------------------------------------------------------------------------
-// 20. Secuencias de operaciones completas
+// Secuencias de operaciones completas
 // ---------------------------------------------------------------------------
-TEST(sequence_open_insert_save_close) {
+
+TEST(invariant_sequence_open_insert_save_close) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
     type(ed, "hola");
     save(ed);
     CHECK(!ed.active().modified);
-    // v0.3: Quit solo sale via prefijo (Ctrl+K -> Ctrl+Q).
+    // Quit solo sale via prefijo (Ctrl+K -> Ctrl+Q).
     ed.handleEvent(ev(InputEventType::Prefix));
     ed.handleEvent(ev(InputEventType::Quit));
     CHECK(!ed.running_);
 
     std::ifstream in(f.path, std::ios::binary);
-    std::string content((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK_EQ(content, "hola");
 }
 
-TEST(sequence_open_edit_undo_redo_save) {
+TEST(invariant_sequence_open_edit_undo_redo_save) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -238,61 +256,64 @@ TEST(sequence_open_edit_undo_redo_save) {
     CHECK(!ed.active().modified);
 
     std::ifstream in(f.path, std::ios::binary);
-    std::string content((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK_EQ(content, "hola mundo");
 }
 
-TEST(sequence_insert_enter_write_backspace_undo) {
+TEST(invariant_sequence_insert_enter_write_backspace_undo) {
     Editor ed;
     type(ed, "ab");
     ed.handleEvent(ev(InputEventType::InsertNewline));  // linea0 "ab", linea1 ""
     ed.handleEvent(ev(InputEventType::InsertNewline));  // linea1 "", linea2 ""
     type(ed, "cd");
-    ed.handleEvent(ev(InputEventType::Backspace));  // borra 'd'
+    ed.handleEvent(ev(InputEventType::Backspace));      // borra 'd'
     CHECK_EQ(ed.active().document.lineAt(2), "c");
+
     ed.handleEvent(ev(InputEventType::Undo));
     CHECK_EQ(ed.active().document.lineAt(2), "cd");
     assertStateConsistent(ed);
 }
 
-TEST(sequence_undo_restores_trailing_newline_flag) {
-    // El flag del '\n' final debe viajar con el undo/redo. Abrir "a\n",
-    // Enter al final (el '\n' pasa a ser la linea vacia: flag false) y
-    // undo debe volver al estado ["a"] con flag true. Guardar tras el
-    // undo debe dar "a\n", no "a".
+// El flag del '\n' final debe viajar con el undo/redo. 
+// Abrir "a\n", Enter al final (el '\n' pasa a ser la linea vacia: flag false)
+// y undo debe volver al estado ["a"] con flag true. 
+// Guardar tras el undo debe dar "a\n", no "a".
+TEST(invariant_sequence_undo_restores_trailing_newline_flag) {
     TempFile f;
     f.write("a\n");
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
     CHECK(ed.active().document.endsWithNewline());
+
     enterInteraccion(ed);
     ed.handleEvent(ev(InputEventType::MoveEnd));            // cursor al final de "a"
     ed.handleEvent(ev(InputEventType::InsertNewline));      // ["a",""] flag false
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK(!ed.active().document.endsWithNewline());
+
     ed.handleEvent(ev(InputEventType::Undo));
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK(ed.active().document.endsWithNewline());
+
     ed.handleEvent(ev(InputEventType::Redo));
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK(!ed.active().document.endsWithNewline());
     assertStateConsistent(ed);
 }
 
-TEST(sequence_move_insert_move_delete) {
+TEST(invariant_sequence_move_insert_move_delete) {
     Editor ed;
     type(ed, "abc");
-    ed.handleEvent(ev(InputEventType::MoveLeft));  // col 2
-    ed.handleEvent(insert('X'));              // "abXc", col 3
-    ed.handleEvent(ev(InputEventType::MoveLeft));  // col 2
-    ed.handleEvent(ev(InputEventType::Delete));    // elimina la 'X'
+    ed.handleEvent(ev(InputEventType::MoveLeft));   // col 2
+    ed.handleEvent(insert('X'));                    // "abXc", col 3
+    ed.handleEvent(ev(InputEventType::MoveLeft));   // col 2
+    ed.handleEvent(ev(InputEventType::Delete));     // elimina la 'X'
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
     CHECK_EQ(ed.active().cursor.col, 2);
     assertStateConsistent(ed);
 }
 
-TEST(sequence_mixed_edits_end_consistent) {
+TEST(invariant_sequence_mixed_edits_end_consistent) {
     Editor ed;
     type(ed, "linea");
     ed.handleEvent(ev(InputEventType::InsertNewline));
@@ -308,12 +329,14 @@ TEST(sequence_mixed_edits_end_consistent) {
 }
 
 // ---------------------------------------------------------------------------
-// 18. Casos limite
+// Casos limite
 // ---------------------------------------------------------------------------
-TEST(edge_empty_document) {
+
+TEST(invariant_edge_empty_document) {
     Editor ed;
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "");
+
     ed.handleEvent(ev(InputEventType::Backspace));
     ed.handleEvent(ev(InputEventType::Delete));
     CHECK_EQ(ed.active().document.lineCount(), 1);
@@ -322,59 +345,65 @@ TEST(edge_empty_document) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(edge_single_empty_line) {
+TEST(invariant_edge_single_empty_line) {
     Editor ed;
     enterInteraccion(ed);
     ed.handleEvent(ev(InputEventType::InsertNewline));  // "", ""
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK_EQ(ed.active().document.lineAt(1), "");
+
     ed.handleEvent(ev(InputEventType::Backspace));
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "");
 }
 
-TEST(edge_single_letter) {
+TEST(invariant_edge_single_letter) {
     Editor ed;
     enterInteraccion(ed);
     ed.handleEvent(insert('a'));
     CHECK_EQ(ed.active().document.lineAt(0), "a");
     CHECK_EQ(ed.active().cursor.col, 1);
+
     ed.handleEvent(ev(InputEventType::Backspace));
     CHECK_EQ(ed.active().document.lineAt(0), "");
 }
 
-TEST(edge_long_line_million_chars) {
+TEST(invariant_edge_long_line_million_chars) {
     Editor ed;
     const int n = 1000000;
     ed.active().document.restore({std::string(n, 'x')});
     ed.active().cursor.col = n;
     CHECK_EQ(ed.active().document.lineLength(0), n);
     CHECK_EQ(ed.active().cursor.col, n);
+
     enterInteraccion(ed); // Backspace solo actua en Interaccion (v0.5)
     ed.handleEvent(ev(InputEventType::Backspace));
     CHECK_EQ(ed.active().document.lineLength(0), n - 1);
+
     ed.handleEvent(ev(InputEventType::Undo));
     CHECK_EQ(ed.active().document.lineLength(0), n);
     assertStateConsistent(ed);
 }
 
-TEST(edge_many_empty_lines) {
+TEST(invariant_edge_many_empty_lines) {
     Editor ed;
     const int n = 5000;
     enterInteraccion(ed);
     for (int i = 0; i < n; ++i)
         ed.handleEvent(ev(InputEventType::InsertNewline));
     CHECK_EQ(ed.active().document.lineCount(), n + 1);
+
     for (int i = 0; i < n + 1; ++i)
         CHECK_EQ(ed.active().document.lineAt(i), "");
     CHECK_EQ(ed.active().cursor.line, n);
+
     ed.handleEvent(ev(InputEventType::MoveUp));  // la ultima linea esta vacia
     CHECK_EQ(ed.active().cursor.col, 0);
     assertStateConsistent(ed);
 }
 
-TEST(edge_cursor_at_absolute_start) {
+TEST(invariant_edge_cursor_at_absolute_start) {
     Editor ed;
     type(ed, "abc");
     ed.handleEvent(ev(InputEventType::InsertNewline));
@@ -387,7 +416,7 @@ TEST(edge_cursor_at_absolute_start) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(edge_cursor_at_absolute_end) {
+TEST(invariant_edge_cursor_at_absolute_end) {
     Editor ed;
     type(ed, "abc");
     ed.handleEvent(ev(InputEventType::InsertNewline));
@@ -400,7 +429,7 @@ TEST(edge_cursor_at_absolute_end) {
     CHECK_EQ(ed.active().cursor.col, 3);
 }
 
-TEST(edge_millions_of_chars_roundtrip) {
+TEST(invariant_edge_millions_of_chars_roundtrip) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -417,19 +446,8 @@ TEST(edge_millions_of_chars_roundtrip) {
 }
 
 // ---------------------------------------------------------------------------
-// 21. Invariantes globales
+// Invariantes globales
 // ---------------------------------------------------------------------------
-// Guardar y volver a abrir debe producir exactamente el mismo contenido.
-static void assertRoundTrip(const std::string& path, const Editor& ed) {
-    Editor reloaded;
-    CHECK(reloaded.loadIntoActiveBuffer(path));
-    CHECK_EQ(reloaded.active().document.lineCount(), ed.active().document.lineCount());
-    for (int i = 0; i < ed.active().document.lineCount(); ++i)
-        CHECK_EQ(reloaded.active().document.lineAt(i), ed.active().document.lineAt(i));
-    CHECK_EQ(reloaded.active().cursor.line, 0);
-    CHECK_EQ(reloaded.active().cursor.col, 0);
-    assertStateConsistent(reloaded);
-}
 
 TEST(invariant_save_reload_exact) {
     TempFile f;
@@ -454,9 +472,7 @@ TEST(invariant_save_does_not_change_document) {
     const std::string before = ed.active().document.lineAt(0);
     const int line = ed.active().cursor.line;
     const int col = ed.active().cursor.col;
-
     save(ed);
-
     CHECK_EQ(ed.active().document.lineAt(0), before);
     CHECK_EQ(ed.active().cursor.line, line);
     CHECK_EQ(ed.active().cursor.col, col);
@@ -471,8 +487,8 @@ TEST(invariant_undo_redo_never_corrupts) {
     ed.handleEvent(ev(InputEventType::InsertNewline));
     type(ed, "b");
 
-    // Ciclo undo/redo: el contenido debe quedar siempre dentro de los
-    // estados validos conocidos.
+    // Ciclo undo/redo: 
+    // el contenido debe quedar siempre dentro de los estados validos conocidos.
     for (int round = 0; round < 50; ++round) {
         ed.handleEvent(ev(InputEventType::Undo));
         ed.handleEvent(ev(InputEventType::Redo));
@@ -488,7 +504,6 @@ TEST(invariant_line_count_matches_content) {
     type(ed, "hola");
     ed.handleEvent(ev(InputEventType::InsertNewline));
     type(ed, "mundo");
-
     // lineCount() y lineAt(i) son coherentes entre si.
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
@@ -496,7 +511,7 @@ TEST(invariant_line_count_matches_content) {
 }
 
 // Serializacion: como se ve el contenido en el archivo al guardar.
-// Intentamos/no asumimos el formato exacto (p.ej. si hay newline final).
+// Intentamos/no asumimos el formato exacto
 TEST(invariant_serialize_joins_lines) {
     TempFile f;
     Editor ed;
@@ -507,19 +522,16 @@ TEST(invariant_serialize_joins_lines) {
     save(ed);
 
     std::ifstream in(f.path, std::ios::binary);
-    std::string content((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
     // "hola\nmundo" -- las lineas se unen con \n, sin newline final.
     CHECK_EQ(content, "hola\nmundo");
 }
 
+// Secuencia de eventos (incluye Save y Quit, que corta el loop).
+// No busca cubrir cada tipo de forma uniforme, solo que ninguna secuencia
+// arbitraria rompa el estado.
 TEST(invariant_no_crash_on_event_sequence) {
-    // Secuencia de eventos (incluye Save y Quit, que corta el loop). No
-    // busca cubrir cada tipo de forma uniforme, solo que ninguna secuencia
-    // arbitraria rompa el estado. v0.7: el buffer tiene nombre para que un
-    // Save aleatorio guarde en el TempFile y NO entre al prompt SaveAs
-    // (que, con un Enter aleatorio, escribira un archivo en el cwd).
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -531,6 +543,7 @@ TEST(invariant_no_crash_on_event_sequence) {
         InputEventType::MoveDown,   InputEventType::MoveHome,      InputEventType::MoveEnd,
         InputEventType::Prefix,     InputEventType::Save,          InputEventType::None,
     };
+
     for (int round = 0; round < 1000; ++round) {
         InputEvent e;
         e.type = types[round % types.size()];
@@ -546,12 +559,11 @@ TEST(invariant_no_crash_on_event_sequence) {
 // Invariantes globales nuevas: clipboard, historial y modos
 // ---------------------------------------------------------------------------
 
+// El generador anterior no ejercia el clipboard ni el prefijo.
+// Aqui alternamos cortar/copiar/pegar, entrar en modo seleccion, abrir el prefijo y los movimientos; 
+// tras CADA evento se verifican las invariantes ampliadas 
+// (cuyo conjunto incluye documento, cursor, seleccion, estado, clipboard y limites de historial).
 TEST(invariant_state_consistent_with_clipboard_and_prefix) {
-    // El generador anterior no ejercia el clipboard ni el prefijo. Aqui
-    // alternamos cortar/copiar/pegar, entrar en modo seleccion, abrir el
-    // prefijo y los movimientos; tras CADA evento se verifican las
-    // invariantes ampliadas (cuyo conjunto incluye documento, cursor,
-    // seleccion, estado, clipboard y limites de historial).
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path); // nombre real: un Save aleatorio no abre el prompt
@@ -608,9 +620,9 @@ TEST(invariant_state_consistent_with_clipboard_and_prefix) {
     }
 }
 
+// Copiar y cortar con UTF-8 mezclado, deshacer y rehacer:
+// el clipboard sigue siendo siempre un bloque de lineas UTF-8 valido.
 TEST(invariant_clipboard_stays_valid_across_undo_redo) {
-    // Copiar y cortar con UTF-8 mezclado, deshacer y rehacer: el clipboard
-    // sigue siendo siempre un bloque de lineas UTF-8 valido.
     Editor ed;
     ed.active().document.restore({"caf\xc3\xa9 \xe2\x80\x94 \xf0\x9f\x98\x80"});
     ed.active().cursor.line = 0;
@@ -632,9 +644,9 @@ TEST(invariant_clipboard_stays_valid_across_undo_redo) {
     }
 }
 
+// Verifica que el historial respeta el limite superior y que por debajo
+// el estado nunca se desborda con entradas corruptas.
 TEST(invariant_undo_reaches_limit_unbounded) {
-    // Verifica que el historial respeta el limite superior y que por debajo
-    // el estado nunca se desborda con entradas corruptas.
     Editor ed;
     type(ed, "x");
     // Generamos muchos estados distintos: cada letra nueva empuja historia.
@@ -646,9 +658,10 @@ TEST(invariant_undo_reaches_limit_unbounded) {
     CHECK_EQ(ed.active().undoStack.size(), Editor::MAX_UNDO);
 }
 
+// Despues de un Undo, redoStack_ se rellena;
+// Redo lo reaplica y la pila de undo vuelve a crecer. 
+// Tras una mutacion nueva el redo se vacia.
 TEST(invariant_redo_consistent_with_undo) {
-    // Despues de un Undo, redoStack_ se rellena; Redo lo reaplica y la pila
-    // de undo vuelve a crecer. Tras una mutacion nueva el redo se vacia.
     Editor ed;
     type(ed, "ab");
     ed.handleEvent(ev(InputEventType::Undo));  // "a", redo=["b"]
@@ -674,7 +687,6 @@ TEST(property_undo_redo_roundtrip_random_mixed) {
     ed.active().cursor.line = 1;
     ed.active().cursor.col = 2;
     ed.active().cursor.preferredCol_ = 2;
-
     unsigned long seed = 424242;
     auto rnd = [&seed]() {
         seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
@@ -731,7 +743,7 @@ TEST(property_undo_redo_roundtrip_random_mixed) {
     assertUndoRedoRoundtrip(ed);
 }
 
-TEST(property_undo_redo_roundtrip_empty_document) {
+TEST(invariant_property_undo_redo_roundtrip_empty_document) {
     Editor ed;
     const BufferState initial = capture(ed.active());
 
@@ -751,21 +763,20 @@ TEST(property_undo_redo_roundtrip_empty_document) {
 
     while (!ed.active().undoStack.empty())
         ed.handleEvent(ev(InputEventType::Undo));
-
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
     CHECK(!ed.active().selection.has_value());
-
     CHECK(stateEqual(capture(ed.active()), initial));
     assertStateConsistent(ed);
 }
 
+// El clipboard vive fuera de HistoryState: 
+// deshacer una edicion no debe "devolver" un buffer viejo. 
+// Lo verificamos de forma estructural:
+// los estados guardados no llevan rastro del buffer y el buffer sobrevive.
 TEST(invariant_clipboard_not_in_history) {
-    // El clipboard vive fuera de HistoryState: deshacer una edicion no debe
-    // "devolver" un buffer viejo. Lo verificamos de forma estructural: los
-    // estados guardados no llevan rastro del buffer y el buffer sobrevive.
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
