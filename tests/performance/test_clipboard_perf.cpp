@@ -1,8 +1,8 @@
 // ===========================================================================
-// P3 — Clipboard separado + RenderDiff/StatusBar a escala.
-//   paste 1MB (solo insert) vs deleteRange 1MB (solo delete, informativo).
-//   Un Scoped por operacion: no mezclar costos.
-//   diff 25k + scroll + resize con gate kRenderDiff; statusbar informativo.
+// Clipboard separado + RenderDiff/StatusBar a escala.
+// paste 1MB (solo insert) vs deleteRange 1MB (solo delete, informativo).
+// Un Scoped por operacion: no mezclar costos.
+// diff 25k + scroll + resize con gate kRenderDiff; statusbar informativo.
 // ---------------------------------------------------------------------------
 
 #include <chrono>
@@ -116,6 +116,13 @@ TEST(bench_perf_render_diff_25k_checked) {
     ed.state_ = State::Interaccion;
     Message msg;
     TtyRenderer tr;  // driver de medición (el Editor ya no expone el backend)
+
+    // Mismo cableado que producción (Editor::render): 
+    // el renderer usa el SyntaxCache del buffer activo, que recibe markDirty(version) en cada edicion.
+    // Con el cache interno (sin notificaciones) el primer scroll de
+    // una versión no cubierta invalida todo y reparsea O(N) líneas:
+    // el gate mediría ese falso positivo en vez del costo del diff.
+    tr.setExternalSyntaxCache(&ed.active().syntaxCache);
     // primar cache con frame completo (fuera de medicion)
     {
         std::string base = tr.buildScreen(ed.active().document, ed.active().cursor,
