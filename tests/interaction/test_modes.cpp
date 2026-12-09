@@ -1,13 +1,33 @@
+// Prefijo: modes_*
+
 #include "test_support.h"
-TEST(navigation_starts_in_navegacion) {
+
+namespace {
+
+// Construye un editor con undo/redo pendientes: 
+// doc "abc" escrito por separado (3 entradas) y un Undo que deja "ab" con "c" en el redo.
+static void setupUndoRedoPendientes(Editor& ed) {
+    ed.active().document.restore({""});
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+    ed.handleEvent(insert('i'));
+    ed.handleEvent(insert('a'));
+    ed.handleEvent(insert('b'));
+    ed.handleEvent(insert('c'));
+    press(ed, InputEventType::Undo); // "ab", redo=["c"]
+}
+
+} // namespace
+
+TEST(modes_navigation_starts_in_navegacion) {
     Editor ed;
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(!ed.hasSelection());
 }
 
-TEST(navigation_typing_does_not_insert) {
-    // En navegacion "no se puede escribir": las letras se ignoran salvo
-    // los comandos de modo ('i'/'s').
+// En navegacion "no se puede escribir": 
+// las letras se ignoran salvo los comandos de modo ('i'/'s').
+TEST(modes_navigation_typing_does_not_insert) {
     Editor ed;
     ed.handleEvent(insert('a'));
     ed.handleEvent(insert('b'));
@@ -15,13 +35,13 @@ TEST(navigation_typing_does_not_insert) {
     CHECK(!ed.active().modified);
 }
 
-TEST(navigation_i_enters_interaction) {
+TEST(modes_navigation_i_enters_interaction) {
     Editor ed;
     ed.handleEvent(insert('i'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(navigation_s_enters_selection) {
+TEST(modes_navigation_s_enters_selection) {
     Editor ed;
     ed.handleEvent(insert('s'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
@@ -32,22 +52,24 @@ TEST(navigation_s_enters_selection) {
 // ---------------------------------------------------------------------------
 // Transicion Navegacion -> Seleccion (s)
 // ---------------------------------------------------------------------------
-TEST(navigation_s_does_not_modify_document) {
-    // 's' solo cambia el modo: no inserta, no borra, no crea undo.
+
+// 's' solo cambia el modo: no inserta, no borra, no crea undo.
+TEST(modes_navigation_s_does_not_modify_document) {
     Editor ed;
-    type(ed, "abc");              // doc "abc", con historial
-    press(ed, InputEventType::Escape); // -> Navegacion
+    type(ed, "abc");                                    // doc "abc", con historial
+    press(ed, InputEventType::Escape);                  // -> Navegacion
     size_t undoBefore = ed.active().undoStack.size();
     CHECK(ed.active().modified);
+
     ed.handleEvent(insert('s'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
-    CHECK_EQ(ed.active().document.lineAt(0), "abc");  // el doc queda tal cual
-    CHECK_EQ(ed.active().undoStack.size(), undoBefore); // 's' NO crea undo
+    CHECK_EQ(ed.active().document.lineAt(0), "abc");     // el doc queda tal cual
+    CHECK_EQ(ed.active().undoStack.size(), undoBefore);  // 's' NO crea undo
     CHECK(ed.active().modified);                         // ni toca la bandera
 }
 
-TEST(navigation_s_anchor_equals_cursor_initial) {
-    // Al entrar con 's' (sin mover el cursor), anchor == cursor.
+// Al entrar con 's' (sin mover el cursor), anchor == cursor.
+TEST(modes_navigation_s_anchor_equals_cursor_initial) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::Escape);
@@ -62,30 +84,33 @@ TEST(navigation_s_anchor_equals_cursor_initial) {
     CHECK(!ed.hasSelection());
 }
 
-TEST(navigation_s_then_right_produces_selection) {
-    // s -> Right: la seleccion extiende y ya hay texto marcado.
+// s -> Right: la seleccion extiende y ya hay texto marcado.
+TEST(modes_navigation_s_then_right_produces_selection) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveLeft); // cursor (0,2), no en el fin de linea
+    press(ed, InputEventType::MoveLeft);  // cursor (0,2), no en el fin de linea
     ed.handleEvent(insert('s'));
     CHECK(!ed.hasSelection());
+
     press(ed, InputEventType::MoveRight); // extiende a (0,3)
-    CHECK(ed.hasSelection());        // ya hay rango no vacio
+    CHECK(ed.hasSelection());             // ya hay rango no vacio
+
     auto sel = ed.selection();
     CHECK(sel.has_value());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(navigation_s_then_right_selects_from_anchor) {
-    // Con cursor en medio del texto, s -> Right marca exactamente 1 char.
+// Con cursor en medio del texto, s -> Right marca exactamente 1 char.
+TEST(modes_navigation_s_then_right_selects_from_anchor) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::Escape);
     press(ed, InputEventType::MoveLeft);  // cursor (0,2)
-    ed.handleEvent(insert('s'));     // anchor = (0,2)
+    ed.handleEvent(insert('s'));          // anchor = (0,2)
     press(ed, InputEventType::MoveRight); // position = (0,3)
     CHECK(ed.hasSelection());
+
     auto sel = ed.selection();
     CHECK(sel.has_value());
     CHECK_EQ(sel->start.col, 2);
@@ -93,10 +118,9 @@ TEST(navigation_s_then_right_selects_from_anchor) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(navigation_pcx_noop) {
-    // En navegacion 'c'/'x' no hacen nada. 'p' sin buffer es no-op sobre
-    // el documento (solo informa "Nada para pegar."); con buffer pega
-    // (se cubre en los tests v0.55 de buffer).
+// En navegacion 'c'/'x' no hacen nada. 'p' sin buffer es no-op sobre
+// el documento (solo informa "Nada para pegar."); con buffer pega
+TEST(modes_navigation_pcx_noop) {
     Editor ed;
     ed.handleEvent(insert('c'));
     ed.handleEvent(insert('x'));
@@ -105,8 +129,8 @@ TEST(navigation_pcx_noop) {
     CHECK_EQ(ed.active().document.lineAt(0), "");
 }
 
-TEST(navigation_movement_free_no_selection) {
-    // Las flechas/Home/End se mueven libremente sin iniciar seleccion.
+// Las flechas/Home/End se mueven libremente sin iniciar seleccion.
+TEST(modes_navigation_movement_free_no_selection) {
     Editor ed;
     type(ed, "abc");              // Interaccion
     press(ed, InputEventType::MoveHome);
@@ -117,14 +141,14 @@ TEST(navigation_movement_free_no_selection) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(navigation_escape_noop) {
-    // En navegacion el ESC no tiene a donde volver: no-op.
+// En navegacion el ESC no tiene a donde volver: no-op.
+TEST(modes_navigation_escape_noop) {
     Editor ed;
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(navigation_backspace_delete_enter_noop) {
+TEST(modes_navigation_backspace_delete_enter_noop) {
     Editor ed;
     press(ed, InputEventType::Backspace);
     press(ed, InputEventType::Delete);
@@ -135,17 +159,18 @@ TEST(navigation_backspace_delete_enter_noop) {
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: modo Interaccion (edicion libre)
+// modo Interaccion (edicion libre)
 // ---------------------------------------------------------------------------
-TEST(interaction_types_every_letter_literal) {
-    // En Interaccion toda letra se inserta como texto, incluida i/s/c/x/p.
+
+// En Interaccion toda letra se inserta como texto, incluida i/s/c/x/p.
+TEST(modes_interaction_types_every_letter_literal) {
     Editor ed;
     type(ed, "iscxp");
     CHECK_EQ(ed.active().document.lineAt(0), "iscxp");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_escape_returns_navegacion) {
+TEST(modes_interaction_escape_returns_navegacion) {
     Editor ed;
     type(ed, "hola");
     press(ed, InputEventType::Escape);
@@ -156,61 +181,68 @@ TEST(interaction_escape_returns_navegacion) {
 // ---------------------------------------------------------------------------
 // Transicion Interaccion -> Navegacion (ESC)
 // ---------------------------------------------------------------------------
-TEST(interaction_escape_does_not_modify_document) {
+
+TEST(modes_interaction_escape_does_not_modify_document) {
     Editor ed;
     type(ed, "abc");
     CHECK(ed.active().modified);
+
     size_t before = ed.active().undoStack.size();
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
-    CHECK_EQ(ed.active().document.lineAt(0), "abc"); // el doc queda tal cual
-    CHECK(ed.active().modified);                     // el estado guardado sigue pendiente
-    CHECK_EQ(ed.active().undoStack.size(), before);  // ESC NO crea entrada de undo
+    CHECK_EQ(ed.active().document.lineAt(0), "abc");    // el doc queda tal cual
+    CHECK(ed.active().modified);                        // el estado guardado sigue pendiente
+    CHECK_EQ(ed.active().undoStack.size(), before);     // ESC NO crea entrada de undo
 }
 
-TEST(interaction_escape_does_not_clear_redo) {
-    // Tras un undo queda redo pendiente; ESC desde Interaccion no lo toca.
-    // El undo en si deja Navegacion (el historial no distingue Navegacion de
-    // Interaccion sin seleccion), asi que volvemos a Interaccion con 'i'
-    // antes del ESC para ejercitar el camino Interaccion -> ESC de verdad.
+// Tras un undo queda redo pendiente; ESC desde Interaccion no lo toca.
+// El undo en si deja Navegacion 
+// (el historial no distingue Navegacion de Interaccion sin seleccion), 
+// asi que volvemos a Interaccion con 'i'
+// antes del ESC para ejercitar el camino Interaccion -> ESC de verdad.
+TEST(modes_interaction_escape_does_not_clear_redo) {
     Editor ed;
     type(ed, "abc");
-    press(ed, InputEventType::Undo);   // -> "ab", redo pendiente
+    press(ed, InputEventType::Undo);                    // -> "ab", redo pendiente
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK(!ed.active().redoStack.empty());
+
     size_t redoBefore = ed.active().redoStack.size();
     size_t undoBefore = ed.active().undoStack.size();
-    ed.handleEvent(insert('i'));  // Interaccion explicito
+    ed.handleEvent(insert('i'));                        // Interaccion explicito
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().redoStack.size(), redoBefore); // el redo sigue vivo
     CHECK_EQ(ed.active().undoStack.size(), undoBefore); // y nada nuevo en undo
 }
 
-TEST(interaction_escape_then_char_is_noop) {
-    // Tras ESC, un caracter no se escribe: estamos en Navegacion.
+// Tras ESC, un caracter no se escribe: estamos en Navegacion.
+TEST(modes_interaction_escape_then_char_is_noop) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+
     ed.handleEvent(insert('z'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().document.lineAt(0), "abc"); // 'z' no se inserto
 }
 
-TEST(interaction_escape_then_i_returns_to_interaccion) {
+TEST(modes_interaction_escape_then_i_returns_to_interaccion) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+
     ed.handleEvent(insert('i'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_cycle_i_type_esc_i_type) {
-    // i -> escribir -> ESC -> i -> escribir debe acumular exactamente
-    // el texto esperado, sin perdidas ni repeticiones.
+// i -> escribir -> ESC -> i -> escribir debe acumular exactamente
+// el texto esperado, sin perdidas ni repeticiones.
+TEST(modes_interaction_cycle_i_type_esc_i_type) {
     Editor ed;
     type(ed, "ho");
     press(ed, InputEventType::Escape);
@@ -220,18 +252,19 @@ TEST(interaction_cycle_i_type_esc_i_type) {
     CHECK_EQ(ed.active().cursor.col, 4);
 }
 
-TEST(interaction_newline_and_backspace_work) {
+TEST(modes_interaction_newline_and_backspace_work) {
     Editor ed;
     type(ed, "ab");
     press(ed, InputEventType::InsertNewline);
     CHECK_EQ(ed.active().document.lineCount(), 2);
-    press(ed, InputEventType::Backspace); // une de nuevo
+
+    press(ed, InputEventType::Backspace);          // une de nuevo
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
 }
 
-TEST(interaction_does_not_interpret_i_as_command) {
-    // La 'i' dentro de Interaccion es texto real, no un comando.
+// La 'i' dentro de Interaccion es texto real, no un comando.
+TEST(modes_interaction_does_not_interpret_i_as_command) {
     Editor ed;
     type(ed, "ai");
     CHECK_EQ(ed.active().document.lineAt(0), "ai");
@@ -241,16 +274,18 @@ TEST(interaction_does_not_interpret_i_as_command) {
 // ---------------------------------------------------------------------------
 // Transicion Navegacion -> Interaccion
 // ---------------------------------------------------------------------------
-TEST(navigation_i_changes_state_to_interaccion) {
+
+TEST(modes_navigation_i_changes_state_to_interaccion) {
     Editor ed;
     ed.handleEvent(insert('i'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(navigation_i_alone_does_not_modify_document) {
-    // Pulsar 'i' solo cambia el modo: no inserta texto ni toca el doc.
+// Pulsar 'i' solo cambia el modo: no inserta texto ni toca el doc.
+TEST(modes_navigation_i_alone_does_not_modify_document) {
     Editor ed;
     CHECK(!ed.active().modified);
+
     ed.handleEvent(insert('i'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
     CHECK(!ed.active().modified);
@@ -260,8 +295,8 @@ TEST(navigation_i_alone_does_not_modify_document) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(navigation_i_then_char_inserts_single) {
-    // Tras 'i', el siguiente caracter se inserta de verdad.
+// Tras 'i', el siguiente caracter se inserta de verdad.
+TEST(modes_navigation_i_then_char_inserts_single) {
     Editor ed;
     ed.handleEvent(insert('i'));
     ed.handleEvent(insert('a'));
@@ -271,8 +306,8 @@ TEST(navigation_i_then_char_inserts_single) {
     CHECK(ed.active().modified);
 }
 
-TEST(navigation_i_then_many_chars_insert) {
-    // Varios caracteres seguidos tras 'i' se acumulan en orden.
+// Varios caracteres seguidos tras 'i' se acumulan en orden.
+TEST(modes_navigation_i_then_many_chars_insert) {
     Editor ed;
     ed.handleEvent(insert('i'));
     for (char c : std::string("hola mundo"))
@@ -282,13 +317,14 @@ TEST(navigation_i_then_many_chars_insert) {
     CHECK_EQ(ed.active().cursor.col, 10);
 }
 
-TEST(navigation_re_i_in_interaccion_inserts_text) {
-    // Entrar otra vez con 'i' estando ya en Interaccion NO es una
-    // transicion: se inserta como texto y el modo no cambia.
+// Entrar otra vez con 'i' estando ya en Interaccion NO es una transicion
+// se inserta como texto y el modo no cambia.
+TEST(modes_navigation_re_i_in_interaccion_inserts_text) {
     Editor ed;
     ed.handleEvent(insert('i'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
-    ed.handleEvent(insert('i')); // segunda 'i' = texto
+
+    ed.handleEvent(insert('i'));                    // segunda 'i' = texto
     ed.handleEvent(insert('b'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
     CHECK_EQ(ed.active().document.lineAt(0), "ib"); // no se queda en "b"
@@ -297,30 +333,33 @@ TEST(navigation_re_i_in_interaccion_inserts_text) {
 // ---------------------------------------------------------------------------
 // Permanencia en Interaccion: a/i/s/c/x/p son texto, no comandos
 // ---------------------------------------------------------------------------
-TEST(interaction_a_inserts_literal) {
+
+TEST(modes_interaction_a_inserts_literal) {
     Editor ed;
     type(ed, "a");
     CHECK_EQ(ed.active().document.lineAt(0), "a");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_i_inserts_literal) {
+TEST(modes_interaction_i_inserts_literal) {
     Editor ed;
     type(ed, "i");
     CHECK_EQ(ed.active().document.lineAt(0), "i");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_s_inserts_literal) {
-    // 's' en Interaccion es texto: NO entra al modo Seleccion.
+// 's' en Interaccion es texto: 
+// NO entra al modo Seleccion.
+TEST(modes_interaction_s_inserts_literal) {
     Editor ed;
     type(ed, "s");
     CHECK_EQ(ed.active().document.lineAt(0), "s");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_c_inserts_literal) {
-    // 'c' en Interaccion es texto: NO copia ni sale al modo Navegacion.
+// 'c' en Interaccion es texto: 
+// NO copia ni sale al modo Navegacion.
+TEST(modes_interaction_c_inserts_literal) {
     Editor ed;
     type(ed, "c");
     CHECK_EQ(ed.active().document.lineAt(0), "c");
@@ -328,8 +367,9 @@ TEST(interaction_c_inserts_literal) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_x_inserts_literal) {
-    // 'x' en Interaccion es texto: NO corta ni entra a Navegacion.
+// 'x' en Interaccion es texto: 
+// NO corta ni entra a Navegacion.
+TEST(modes_interaction_x_inserts_literal) {
     Editor ed;
     type(ed, "x");
     CHECK_EQ(ed.active().document.lineAt(0), "x");
@@ -337,8 +377,9 @@ TEST(interaction_x_inserts_literal) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_p_inserts_literal) {
-    // 'p' en Interaccion es texto: NO pega nada del buffer.
+// 'p' en Interaccion es texto: 
+// NO pega nada del buffer.
+TEST(modes_interaction_p_inserts_literal) {
     Editor ed;
     ed.setClipboardBlock(std::vector<std::string>{"sei"});
     type(ed, "p");
@@ -347,9 +388,10 @@ TEST(interaction_p_inserts_literal) {
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: modo Seleccion
+// Modo Seleccion
 // ---------------------------------------------------------------------------
-TEST(selection_s_enters_and_arrows_extend) {
+
+TEST(modes_selection_s_enters_and_arrows_extend) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::MoveHome);
@@ -357,6 +399,7 @@ TEST(selection_s_enters_and_arrows_extend) {
     press(ed, InputEventType::MoveRight); // [a]
     press(ed, InputEventType::MoveRight); // [ab]
     CHECK(ed.hasSelection());
+
     auto sel = ed.selection();
     CHECK(sel.has_value());
     CHECK_EQ(sel->start.col, 0);
@@ -364,22 +407,23 @@ TEST(selection_s_enters_and_arrows_extend) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(selection_c_exits_to_navegacion) {
+TEST(modes_selection_c_exits_to_navegacion) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
     press(ed, InputEventType::MoveRight);
     CHECK(ed.hasSelection());
+
     ed.handleEvent(insert('c'));
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().document.lineAt(0), "abc"); // copiar no modifica el documento
 }
 
-TEST(selection_x_exits_to_navegacion) {
-    // v0.55: 'x' copia el rango al buffer y lo borra del documento.
-    // La "a" queda cortada: doc "bc", buffer ["a"].
+// 'x' copia el rango al buffer y lo borra del documento.
+// La "a" queda cortada: doc "bc", buffer ["a"].
+TEST(modes_selection_x_exits_to_navegacion) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::MoveHome);
@@ -393,47 +437,47 @@ TEST(selection_x_exits_to_navegacion) {
     CHECK(ed.active().modified);
 }
 
-TEST(selection_escape_cancels) {
+TEST(modes_selection_escape_cancels) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
     press(ed, InputEventType::MoveRight);
     CHECK(ed.hasSelection());
+
     press(ed, InputEventType::Escape);
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(selection_char_replaces) {
-    // P0 interaction: escribir una letra sobre un rango marcado REEMPLAZA la
-    // seleccion (en una sola edicion, con una sola entrada de undo para el
-    // grupo de escritura consecutivo) y entra a Interaccion.
+// escribir una letra sobre un rango marcado REEMPLAZA la seleccion
+// (en una sola edicion, con una sola entrada de undo para el grupo de escritura consecutivo) 
+// y entra a Interaccion.
+TEST(modes_selection_char_replaces) {
     Editor ed;
     type(ed, "hello");
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
-    press(ed, InputEventType::MoveRight); // [h]
+    press(ed, InputEventType::MoveRight);              // [h]
     ed.handleEvent(insert('H'));
     CHECK_EQ(ed.active().document.lineAt(0), "Hello"); // 'h' -> 'H'
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(selection_newline_noop_backspace_delete_borran) {
-    // v0.5: InsertNewline sobre una seleccion sigue siendo no-op.
-    // P0 (interaction): Backspace/Delete ahora SÍ borran el rango
-    // seleccionado y vuelven a Navegacion.
+// InsertNewline sobre una seleccion sigue siendo no-op.
+// Backspace/Delete ahora SÍ borran el rango seleccionado y vuelven a Navegacion.
+TEST(modes_selection_newline_noop_backspace_delete_borran) {
     Editor ed;
     type(ed, "abc");
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
-    press(ed, InputEventType::MoveRight); // [a]
-    press(ed, InputEventType::InsertNewline); // no-op: sigue igual
+    press(ed, InputEventType::MoveRight);           // [a]
+    press(ed, InputEventType::InsertNewline);       // no-op: sigue igual
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
     CHECK(ed.hasSelection());
 
-    press(ed, InputEventType::Delete); // borra la seleccion [a]
+    press(ed, InputEventType::Delete);              // borra la seleccion [a]
     CHECK_EQ(ed.active().document.lineAt(0), "bc");
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -441,20 +485,22 @@ TEST(selection_newline_noop_backspace_delete_borran) {
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: prefijo Ctrl+K (guardar / salir)
+// prefijo Ctrl+K (guardar / salir)
 // ---------------------------------------------------------------------------
-TEST(prefix_save_saves_file) {
+
+TEST(modes_prefix_save_saves_file) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
     type(ed, "hola");
     CHECK(ed.active().modified);
+
     save(ed); // Ctrl+K, Ctrl+S
     CHECK(!ed.active().modified);
     CHECK_EQ(fileContent(f.path), "hola");
 }
 
-TEST(prefix_save_returns_to_navegacion) {
+TEST(modes_prefix_save_returns_to_navegacion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -464,29 +510,29 @@ TEST(prefix_save_returns_to_navegacion) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(prefix_save_keeps_interaction_mode) {
-    // Si el prefijo se abrio estando en Interaccion, al guardar se vuelve
-    // a Interaccion (no a Navegacion).
+// Si el prefijo se abrio estando en Interaccion, al guardar se vuelve a Interaccion (no a Navegacion).
+TEST(modes_prefix_save_keeps_interaction_mode) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
-    type(ed, "abc");              // Interaccion
+    type(ed, "abc");  // Interaccion
     save(ed);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(prefix_quit_sets_running_false) {
+TEST(modes_prefix_quit_sets_running_false) {
     Editor ed;
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
 }
 
-TEST(prefix_other_key_cancels_and_discards) {
-    // Ctrl+K + una flecha: se descarta todo y se vuelve al estado previo
-    // sin mover el cursor (el evento de la flecha no se propaga).
+// Ctrl+K + una flecha: 
+// se descarta todo y se vuelve al estado previo sin mover el cursor 
+// (el evento de la flecha no se propaga).
+TEST(modes_prefix_other_key_cancels_and_discards) {
     Editor ed;
-    type(ed, "abc");              // Interaccion, cursor (0,3)
-    press(ed, InputEventType::Escape); // -> Navegacion
+    type(ed, "abc");                      // Interaccion, cursor (0,3)
+    press(ed, InputEventType::Escape);    // -> Navegacion
     press(ed, InputEventType::Prefix);
     press(ed, InputEventType::MoveRight);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -495,34 +541,33 @@ TEST(prefix_other_key_cancels_and_discards) {
     CHECK_EQ(ed.statusMessage_, "Comando cancelado.");
 }
 
-TEST(prefix_cancel_from_interaction_returns_interaction) {
-    // El prefijo recuerda el estado previo: cancelar desde Interaccion
-    // vuelve a Interaccion.
+// El prefijo recuerda el estado previo: cancelar desde Interaccion vuelve a Interaccion.
+TEST(modes_prefix_cancel_from_interaction_returns_interaction) {
     Editor ed;
-    type(ed, "abc");              // Interaccion
+    type(ed, "abc");                       // Interaccion
     press(ed, InputEventType::Prefix);
-    press(ed, InputEventType::MoveRight); // cancela (no guarda/sale)
+    press(ed, InputEventType::MoveRight);  // cancela (no guarda/sale)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
-    CHECK_EQ(ed.active().cursor.col, 3);      // la flecha NO se propago
+    CHECK_EQ(ed.active().cursor.col, 3);   // la flecha NO se propago
 }
 
-TEST(prefix_cancel_keeps_selection) {
-    // Ctrl+K + tecla que no sea guardar/salir: se cancela el prefijo
-    // pero la seleccion (si habia) NO se toca.
+// Ctrl+K + tecla que no sea guardar/salir: 
+// se cancela el prefijo pero la seleccion (si habia) NO se toca.
+TEST(modes_prefix_cancel_keeps_selection) {
     Editor ed;
     type(ed, "hello");
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
     press(ed, InputEventType::MoveRight); // [h]
     CHECK(ed.hasSelection());
+
     prefix(ed, InputEventType::Prefix, InputEventType::MoveRight);
     CHECK(ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(prefix_save_from_selection_keeps_mode) {
-    // Ctrl+K + Ctrl+S dentro del modo seleccion guarda y mantiene la
-    // seleccion activa.
+// Ctrl+K + Ctrl+S dentro del modo seleccion guarda y mantiene la seleccion activa.
+TEST(modes_prefix_save_from_selection_keeps_mode) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -533,14 +578,15 @@ TEST(prefix_save_from_selection_keeps_mode) {
     CHECK(ed.hasSelection());
     CHECK(ed.active().modified);
 
-    save(ed); // Ctrl+K, Ctrl+S
+    // Ctrl+K, Ctrl+S
+    save(ed);
     CHECK(!ed.active().modified);
     CHECK_EQ(fileContent(f.path), "hello");
     CHECK(ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(prefix_quit_in_selection_quits) {
+TEST(modes_prefix_quit_in_selection_quits) {
     Editor ed;
     enterSeleccion(ed);
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
@@ -548,75 +594,83 @@ TEST(prefix_quit_in_selection_quits) {
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: Undo/Redo disponibles en los tres modos
+// Undo/Redo disponibles en los tres modos
 // ---------------------------------------------------------------------------
-TEST(undo_after_interaction_returns_navegacion) {
-    // El historial no sabe distinguir Navegacion de Interaccion: un undo
-    // desde Interaccion (sin seleccion) vuelve a Navegacion.
+
+// El historial no sabe distinguir Navegacion de Interaccion:
+// un undo desde Interaccion (sin seleccion) vuelve a Navegacion.
+TEST(modes_undo_after_interaction_returns_navegacion) {
     Editor ed;
     type(ed, "abc");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(undo_redo_work_in_selection_mode) {
-    // Undo/Redo se evaluan antes del despacho por modo, asi que funcionan
-    // incluso dentro del modo seleccion.
+// Undo/Redo se evaluan antes del despacho por modo,
+// asi que funcionan incluso dentro del modo seleccion.
+TEST(modes_undo_redo_work_in_selection_mode) {
     Editor ed;
     type(ed, "x");
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "");
-    enterSeleccion(ed);           // entramos a seleccion (sin seleccion)
+
+    enterSeleccion(ed);                // entramos a seleccion (sin seleccion)
     press(ed, InputEventType::Redo);   // el redo se aplica igual
     CHECK_EQ(ed.active().document.lineAt(0), "x");
 }
 
-TEST(redo_restores_content_in_navegacion) {
+TEST(modes_redo_restores_content_in_navegacion) {
     Editor ed;
     type(ed, "x");
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "");
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "x");
 }
 
-TEST(selection_does_not_clear_redo) {
-    // Entrar en seleccion es estado, no edicion: no consume el redo.
+// Entrar en seleccion es estado, no edicion: no consume el redo.
+TEST(modes_selection_does_not_clear_redo) {
     Editor ed;
     type(ed, "abc");
-    press(ed, InputEventType::Undo);   // -> "ab", redo pendiente "abc"
+    press(ed, InputEventType::Undo);      // -> "ab", redo pendiente "abc"
     CHECK(!ed.active().redoStack.empty());
+
     press(ed, InputEventType::MoveLeft);
     enterSeleccion(ed);
     press(ed, InputEventType::MoveRight); // selecciona "b"
     CHECK(ed.hasSelection());
-    press(ed, InputEventType::Redo);   // el redo sigue vivo
+
+    press(ed, InputEventType::Redo);      // el redo sigue vivo
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
 }
 
 // ---------------------------------------------------------------------------
-// v0.5: edicion sin pasar por 'i' no modifica el archivo al abrir
+// edicion sin pasar por 'i' no modifica el archivo al abrir
 // ---------------------------------------------------------------------------
-TEST(open_file_starts_in_navegacion) {
+
+TEST(modes_open_file_starts_in_navegacion) {
     TempFile f;
     f.write("contenido");
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+
     ed.handleEvent(insert('x'));  // no se inserta: navegacion
     CHECK_EQ(ed.active().document.lineAt(0), "contenido");
 }
 
 // ---------------------------------------------------------------------------
 // Estado inicial de la maquina de estados
-//   El editor debe comenzar SIEMPRE en Navegacion, con un cursor valido,
-//   sin seleccion, sin portapapeles y sin cambios pendientes.
+// El editor debe comenzar SIEMPRE en Navegacion, con un cursor valido,
+// sin seleccion, sin portapapeles y sin cambios pendientes.
 // ---------------------------------------------------------------------------
 
-TEST(initial_state_fresh_editor_is_navegacion) {
-    // Editor recien creado (aun sin abrir archivo alguno).
+// Editor recien creado (aun sin abrir archivo alguno).
+TEST(modes_initial_state_fresh_editor_is_navegacion) {
     Editor ed;
     assertInitialState(ed);
     CHECK_EQ(ed.active().document.lineCount(), 1); // documento vacio con una linea
@@ -625,18 +679,19 @@ TEST(initial_state_fresh_editor_is_navegacion) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(initial_state_empty_document_is_navegacion) {
-    // Documento vacio (editor sin archivo abierto): estado por defecto.
+// Documento vacio (editor sin archivo abierto): estado por defecto.
+TEST(modes_initial_state_empty_document_is_navegacion) {
     Editor ed;
     CHECK_EQ(ed.active().document.lineCount(), 1);
+
     assertInitialState(ed);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(initial_state_open_new_file_is_navegacion) {
-    // Abrir un archivo que no existe: se crea vacio y hay que empezar
-    // igual en Navegacion.
+// Abrir un archivo que no existe: 
+// se crea vacio y hay que empezar igual en Navegacion.
+TEST(modes_initial_state_open_new_file_is_navegacion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path); // no existe: devuelve false, lo crea
@@ -647,47 +702,48 @@ TEST(initial_state_open_new_file_is_navegacion) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-TEST(initial_state_open_file_with_content_is_navegacion) {
+TEST(modes_initial_state_open_file_with_content_is_navegacion) {
     TempFile f;
     f.write("primera linea\nsegunda linea");
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     assertInitialState(ed);
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "primera linea");
     CHECK_EQ(ed.active().document.lineAt(1), "segunda linea");
 }
 
-TEST(initial_state_open_utf8_file_is_navegacion) {
-    // Abrir un archivo con contenido UTF-8 multibyte: igual en Navegacion.
+// Abrir un archivo con contenido UTF-8 multibyte: igual en Navegacion.
+TEST(modes_initial_state_open_utf8_file_is_navegacion) {
     TempFile f;
     f.write("cafe con \xC3\xB1\xC3\xB1\xC3\xA9 y emoji \xF0\x9F\x98\x80");
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     assertInitialState(ed);
     CHECK_EQ(ed.active().document.lineCount(), 1);
-    CHECK_EQ(ed.active().document.lineAt(0),
-             "cafe con \xC3\xB1\xC3\xB1\xC3\xA9 y emoji \xF0\x9F\x98\x80");
+    CHECK_EQ(ed.active().document.lineAt(0), "cafe con \xC3\xB1\xC3\xB1\xC3\xA9 y emoji \xF0\x9F\x98\x80");
 }
 
-TEST(initial_state_after_save_is_navegacion) {
-    // Tras un ciclo editar + guardar (Ctrl+K Ctrl+S) el editor regresa a
-    // Navegacion con modified_ == false y sin seleccion.
+// Tras un ciclo editar + guardar (Ctrl+K Ctrl+S) el editor regresa a
+// Navegacion con modified_ == false y sin seleccion.
+TEST(modes_initial_state_after_save_is_navegacion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
-    type(ed, "hola");                    // Interaccion
+    type(ed, "hola");                         // Interaccion
     press(ed, InputEventType::Escape);        // -> Navegacion
-    save(ed); // guarda -> vuelve
+    save(ed);                                 // guarda -> vuelve
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(!ed.active().modified);
-    CHECK(ed.getClipboardBlock().empty()); // sin portapapeles
+    CHECK(ed.getClipboardBlock().empty());    // sin portapapeles
     CHECK(!ed.hasSelection());
     CHECK(ed.active().cursor.line >= 0 && ed.active().cursor.col >= 0);
 }
 
-TEST(initial_state_after_quit_ends_running) {
-    // Quit (Ctrl+K Ctrl+Q) detiene el bucle: running_ == false.
+// Quit (Ctrl+K Ctrl+Q) detiene el bucle: running_ == false.
+TEST(modes_initial_state_after_quit_ends_running) {
     Editor ed;
     assertInitialState(ed);
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
@@ -696,23 +752,25 @@ TEST(initial_state_after_quit_ends_running) {
     CHECK(ed.getClipboardBlock().empty());
 }
 
-TEST(initial_state_after_cancel_prefix_returns_navegacion) {
-    // Ctrl+K + tecla cualquiera cancela el prefijo y vuelve al estado
-    // previo sin introducir cambios: Navegacion limpia.
+// Ctrl+K + tecla cualquiera cancela el prefijo y vuelve al estado
+// previo sin introducir cambios: Navegacion limpia.
+TEST(modes_initial_state_after_cancel_prefix_returns_navegacion) {
     Editor ed;
     prefix(ed, InputEventType::Prefix, InputEventType::MoveRight);
     assertInitialState(ed);
 }
 
 // ---------------------------------------------------------------------------
-// v0.55: buffer copiar/cortar/pegar
+// buffer copiar/cortar/pegar
 // ---------------------------------------------------------------------------
-TEST(clipboard_c_copies_without_removing) {
+
+TEST(modes_clipboard_c_copies_without_removing) {
     Editor ed;
-    type(ed, "abc");               // Interaccion, cursor (0,3); modifica + historial
+    type(ed, "abc");                                     // Interaccion, cursor (0,3); modifica + historial
     size_t undoBefore = ed.active().undoStack.size();
-    selectFirstChars(ed, 2);            // selecciona "ab"
+    selectFirstChars(ed, 2);                             // selecciona "ab"
     CHECK(ed.hasSelection());
+
     ed.handleEvent(insert('c'));
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -721,17 +779,18 @@ TEST(clipboard_c_copies_without_removing) {
     CHECK_EQ(ed.active().undoStack.size(), undoBefore);  // copiar no muta: sin pushHistory
 }
 
-TEST(clipboard_c_with_empty_selection_copies_nothing) {
-    // 'c' sobre una seleccion vacia (anchor == position) NO debe tocar el
-    // buffer: si el usuario habia copiado algo antes, se preserva. El gate
-    // correcto es hasSelection(), no selection().has_value() (que es true
-    // incluso para un objeto Selection vacio; ver bug corregido en v0.55).
+// 'c' sobre una seleccion vacia (anchor == position) 
+// NO debe tocar el buffer
+// si el usuario habia copiado algo antes, se preserva.
+// El gate correcto es hasSelection(), no selection().has_value()
+TEST(modes_clipboard_c_with_empty_selection_copies_nothing) {
     Editor ed;
     type(ed, "abc");
     ed.setClipboardBlock(std::vector<std::string>{"precioso"}); // contenido previo
     press(ed, InputEventType::MoveHome);
-    enterSeleccion(ed);            // modo seleccion, pero sin texto marcado
+    enterSeleccion(ed);                                         // modo seleccion, pero sin texto marcado
     CHECK(!ed.hasSelection());
+
     ed.handleEvent(insert('c'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.getClipboardBlock() == std::vector<std::string>{"precioso"}); // intacto
@@ -739,10 +798,10 @@ TEST(clipboard_c_with_empty_selection_copies_nothing) {
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
 }
 
-TEST(clipboard_x_cuts_and_pushes_history) {
+TEST(modes_clipboard_x_cuts_and_pushes_history) {
     Editor ed;
     type(ed, "abc");
-    selectFirstChars(ed, 2);            // selecciona "ab"
+    selectFirstChars(ed, 2);               // selecciona "ab"
     ed.handleEvent(insert('x'));
     CHECK_EQ(ed.active().document.lineAt(0), "c");
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"ab"}));
@@ -751,17 +810,19 @@ TEST(clipboard_x_cuts_and_pushes_history) {
     CHECK(!ed.active().undoStack.empty()); // cortar SI entra al historial
 }
 
-TEST(clipboard_x_with_empty_selection_cuts_nothing) {
+TEST(modes_clipboard_x_with_empty_selection_cuts_nothing) {
     Editor ed;
     type(ed, "abc");
-    press(ed, InputEventType::Undo);    // deja algo pendiente en redoStack_
+    press(ed, InputEventType::Undo);                            // deja algo pendiente en redoStack_
     CHECK(!ed.active().redoStack.empty());
+
     size_t undoBefore = ed.active().undoStack.size();
     size_t redoBefore = ed.active().redoStack.size();
     ed.setClipboardBlock(std::vector<std::string>{"precioso"}); // contenido previo
     press(ed, InputEventType::MoveHome);
     enterSeleccion(ed);
     CHECK(!ed.hasSelection());
+
     ed.handleEvent(insert('x'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.getClipboardBlock() == std::vector<std::string>{"precioso"}); // intacto
@@ -771,12 +832,11 @@ TEST(clipboard_x_with_empty_selection_cuts_nothing) {
     CHECK_EQ(ed.active().redoStack.size(), redoBefore);  // el redo NO se pierde
 }
 
-TEST(clipboard_p_with_empty_buffer_noop) {
+TEST(modes_clipboard_p_with_empty_buffer_noop) {
     Editor ed;
     type(ed, "abc");
-    press(ed, InputEventType::Escape);   // -> Navegacion
-    // 'p' con buffer vacio es no-op sobre el documento y NO entra al
-    // historial (cuenta de undo antes/despues identica).
+    press(ed, InputEventType::Escape); // -> Navegacion
+    // 'p' con buffer vacio es no-op sobre el documento y NO entra al historial
     size_t undoBefore = ed.active().undoStack.size();
     ed.handleEvent(insert('p'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -785,25 +845,24 @@ TEST(clipboard_p_with_empty_buffer_noop) {
     CHECK_EQ(ed.statusMessage_, "Nada para pegar.");
 }
 
-TEST(clipboard_p_pastes_and_repositions_cursor) {
+TEST(modes_clipboard_p_pastes_and_repositions_cursor) {
     Editor ed;
     type(ed, "abc");
     selectFirstChars(ed, 2);             // selecciona "ab"
-    ed.handleEvent(insert('c'));    // copia "ab" -> Navegacion, cursor (0,0)
-    ed.handleEvent(insert('p'));    // pega en (0,0)... cursor real (0,2)
+    ed.handleEvent(insert('c'));         // copia "ab" -> Navegacion, cursor (0,0)
+    ed.handleEvent(insert('p'));         // pega en (0,0)... cursor real (0,2)
     CHECK_EQ(ed.active().document.lineAt(0), "ababc");
-    CHECK_EQ(ed.active().cursor.col, 4);    // cursor al final del bloque pegado (2+2)
+    CHECK_EQ(ed.active().cursor.col, 4); // cursor al final del bloque pegado (2+2)
     CHECK(ed.active().modified);
     CHECK_EQ(ed.statusMessage_, "Pegado.");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(clipboard_p_pastes_multiline_block) {
-    // Pegar un bloque multilinea en (line,col) parte la linea actual en
-    // col, inserta el bloque y deja el cursor al final de la ultima linea
-    // insertada del bloque.
+// Pegar un bloque multilinea en (line,col) parte la linea actual en col,
+// inserta el bloque y deja el cursor al final de la ultima linea insertada del bloque.
+TEST(modes_clipboard_p_pastes_multiline_block) {
     Editor ed;
-    ed.active().document.restore({"Z", "Z"}); // documento de 2 lineas
+    ed.active().document.restore({"Z", "Z"});       // documento de 2 lineas
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.setClipboardBlock(std::vector<std::string>{"X", "Y"});
@@ -813,30 +872,26 @@ TEST(clipboard_p_pastes_multiline_block) {
     CHECK_EQ(ed.active().document.lineAt(1), "YZ"); // ultima del bloque + cola derecha
     CHECK_EQ(ed.active().document.lineAt(2), "Z");
     CHECK_EQ(ed.active().cursor.line, 1);
-    CHECK_EQ(ed.active().cursor.col, 1); // final de la ultima linea insertada
+    CHECK_EQ(ed.active().cursor.col, 1);            // final de la ultima linea insertada
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(clipboard_p_in_interaction_is_literal_p) {
-    // La letra 'p' dentro de Interaccion es texto real, no pegar.
+// La letra 'p' dentro de Interaccion es texto real, no pegar.
+TEST(modes_clipboard_p_in_interaction_is_literal_p) {
     Editor ed;
     type(ed, "ap");
     CHECK_EQ(ed.active().document.lineAt(0), "ap");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-// ---------------------------------------------------------------------------
 // 'p' en Interaccion es texto literal (no pega)
-// ---------------------------------------------------------------------------
 // Los tres significados contextuales de 'p':
-//   Navegacion -> pegar
-//   Interaccion -> insertar 'p' como texto
-//   Seleccion  -> no-op
-// ---------------------------------------------------------------------------
-TEST(interaction_p_single_char) {
-    // i -> p produce el texto "p" (unica linea).
+// Navegacion -> pegar
+// Interaccion -> insertar 'p' como texto
+// Seleccion  -> no-op
+TEST(modes_interaction_p_single_char) {
     Editor ed;
-    ed.handleEvent(insert('i'));     // -> Interaccion
+    ed.handleEvent(insert('i')); // -> Interaccion
     ed.handleEvent(insert('p'));
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "p");
@@ -845,30 +900,31 @@ TEST(interaction_p_single_char) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(interaction_p_between_text_does_not_paste) {
-    // i -> "abc" -> p -> "def" debe dar "abcpdef": la 'p' es un caracter
-    // mas, no un pegado del clipboard.
+// i -> "abc" -> p -> "def" debe dar "abcpdef": 
+// la 'p' es un caracter mas, no un pegado del clipboard.
+TEST(modes_interaction_p_between_text_does_not_paste) {
     Editor ed;
     ed.setClipboardBlock(std::vector<std::string>{"PEGAR"}); // buffer con contenido
     type(ed, "abc");
-    ed.handleEvent(insert('p'));     // 'p' literal
+    ed.handleEvent(insert('p')); // 'p' literal
     type(ed, "def");
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "abcpdef");
     CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 7);     // 6 letras + 'p'
+    CHECK_EQ(ed.active().cursor.col, 7); // 6 letras + 'p'
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
     // El clipboard NO se pego ni se toco.
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"PEGAR"}));
 }
 
-TEST(clipboard_p_in_selection_is_noop) {
-    // 'p' en el modo Seleccion cae en el mismo default que cualquier letra
-    // que no sea c/x: se ignora, sin pegar y sin salir del modo.
+// 'p' en el modo Seleccion cae en el mismo default que cualquier letra que no sea c/x
+// se ignora, sin pegar y sin salir del modo.
+TEST(modes_clipboard_p_in_selection_is_noop) {
     Editor ed;
     type(ed, "abc");
-    selectFirstChars(ed, 1);             // [a]
+    selectFirstChars(ed, 1);  // [a]
     CHECK(ed.hasSelection());
+
     ed.handleEvent(insert('p'));
     CHECK(ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
@@ -876,36 +932,28 @@ TEST(clipboard_p_in_selection_is_noop) {
     CHECK(ed.getClipboardBlock().empty());
 }
 
-// ---------------------------------------------------------------------------
 // 'p' es no-op en Seleccion (aunque haya clipboard con contenido)
-// ---------------------------------------------------------------------------
 // 'p' tiene tres significados contextuales:
 //   Navegacion -> pegar
 //   Interaccion -> insertar 'p'
 //   Seleccion  -> no-op
 // Aqui se verifica el caso Seleccion con clipboard NO vacio: no pega nada,
 // no toca documento/clipboard/seleccion/undo/redo y no sale del modo.
-// ---------------------------------------------------------------------------
-TEST(clipboard_p_in_selection_replaces_selection) {
-    // P0 interaction: 'p' dentro de Seleccion CON rango marcado REEMPLAZA el
-    // texto seleccionado por el clipboard, termina la seleccion y vuelve a
-    // Navegacion en una sola edicion (undoStack +1, redo limpio). El
-    // clipboard se CONSERVA (no se sobreescribe con el rango reemplazado).
+TEST(modes_clipboard_p_in_selection_replaces_selection) {
     Editor ed;
     type(ed, "abcdef");
     ed.setClipboardBlock(std::vector<std::string>{"PEGAR"}); // buffer con contenido
     press(ed, InputEventType::Escape);       // -> Navegacion
     press(ed, InputEventType::MoveHome);     // (0,0)
-    enterSeleccion(ed);                 // 's': anchor (0,0)
+    enterSeleccion(ed);                      // 's': anchor (0,0)
     press(ed, InputEventType::MoveRight);    // (0,1)
     press(ed, InputEventType::MoveRight);    // (0,2): seleccion [0,0)-(0,2)
     press(ed, InputEventType::MoveRight);    // (0,3): seleccion [0,0)-(0,3) == "abc"
     CHECK(ed.hasSelection());
+
     const auto clipBefore = ed.getClipboardBlock();
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     // El rango [0,0)-(0,3) ("abc") se reemplaza por el clipboard.
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"PEGARdef"}));
     // Clipboard identico (no se pego ni se sobreescribio).
@@ -922,94 +970,88 @@ TEST(clipboard_p_in_selection_replaces_selection) {
 }
 
 // ---------------------------------------------------------------------------
-// v0.55: 'p' desde Navegacion — clipboard vacio
+// 'p' desde Navegacion — clipboard vacio
 // ---------------------------------------------------------------------------
-TEST(clipboard_p_from_navegacion_empty_buffer_noop) {
-    // 'p' con clipboard vacio es un no-op total: informa "Nada para pegar.",
-    // no toca el documento, no crea undo, no cambia modified_ y deja el
-    // cursor exactamente donde estaba.
+
+// 'p' con clipboard vacio es un no-op total: informa "Nada para pegar.",
+// no toca el documento, no crea undo, no cambia modified_ y deja el cursor exactamente donde estaba.
+TEST(modes_clipboard_p_from_navegacion_empty_buffer_noop) {
     Editor ed;
     type(ed, "abc");
-    press(ed, InputEventType::Escape);   // -> Navegacion
+    press(ed, InputEventType::Escape);      // -> Navegacion
     ed.active().modified = false;           // simula estado guardado
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     press(ed, InputEventType::MoveHome);
-    press(ed, InputEventType::MoveRight); // cursor (0,1)
+    press(ed, InputEventType::MoveRight);   // cursor (0,1)
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 1);
+
     const size_t undoBefore = ed.active().undoStack.size();
     const size_t redoBefore = ed.active().redoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.statusMessage_, "Nada para pegar.");
-    CHECK_EQ(ed.active().document.lineAt(0), "abc");  // no modifica documento
+    CHECK_EQ(ed.active().document.lineAt(0), "abc");    // no modifica documento
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore); // no crea undo
     CHECK_EQ(ed.active().redoStack.size(), redoBefore); // tampoco crea redo
-    CHECK(!ed.active().modified);                      // no cambia modified_
-    CHECK_EQ(ed.active().cursor.line, 0);              // cursor permanece igual
+    CHECK(!ed.active().modified);                       // no cambia modified_
+    CHECK_EQ(ed.active().cursor.line, 0);               // cursor permanece igual
     CHECK_EQ(ed.active().cursor.col, 1);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
 // ---------------------------------------------------------------------------
-// v0.55: 'p' desde Navegacion — clipboard con contenido
+// 'p' desde Navegacion — clipboard con contenido
 // ---------------------------------------------------------------------------
-TEST(clipboard_p_from_navegacion_single_char) {
-    // Pegar un solo caracter: se inserta en el cursor y este avanza 1.
+
+// Pegar un solo caracter: se inserta en el cursor y este avanza 1.
+TEST(modes_clipboard_p_from_navegacion_single_char) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 1;
     ed.setClipboardBlock({"X"});
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineAt(0), "aXbc");
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 2);              // 1 + 1
+    CHECK_EQ(ed.active().cursor.col, 2);                    // 1 + 1
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1); // UNA entrada de undo
     CHECK_EQ(ed.statusMessage_, "Pegado.");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(clipboard_p_from_navegacion_multiple_chars) {
-    // Pegar varios caracteres: todos se insertan en una sola operacion y
-    // el cursor avanza el largo total del bloque.
+// Pegar varios caracteres: todos se insertan en una sola operacion
+// y el cursor avanza el largo total del bloque.
+TEST(modes_clipboard_p_from_navegacion_multiple_chars) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.setClipboardBlock({"hola"});
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineAt(0), "holaabc");
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 4);              // 0 + 4
+    CHECK_EQ(ed.active().cursor.col, 4);                    // 0 + 4
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1); // UNA entrada, no 4
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_from_navegacion_single_line) {
-    // Pegar una linea completa dentro de una linea existente no parte nada:
-    // se inserta inline y el cursor queda tras el bloque.
+// Pegar una linea completa dentro de una linea existente no parte nada:
+// se inserta inline y el cursor queda tras el bloque.
+TEST(modes_clipboard_p_from_navegacion_single_line) {
     Editor ed;
     ed.active().document.restore({"abc", "def"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 3;
     ed.setClipboardBlock({"XYZ"});
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 2);    // no se partio la linea
     CHECK_EQ(ed.active().document.lineAt(0), "abcXYZ");
     CHECK_EQ(ed.active().document.lineAt(1), "def");
@@ -1019,56 +1061,54 @@ TEST(clipboard_p_from_navegacion_single_line) {
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1);
 }
 
-TEST(clipboard_p_from_navegacion_multiple_lines) {
-    // Pegar un bloque de varias lineas parte la linea actual en el cursor:
-    // la cola derecha se une a la ultima linea del bloque (insertBlock).
+// Pegar un bloque de varias lineas parte la linea actual en el cursor:
+// la cola derecha se une a la ultima linea del bloque (insertBlock).
+TEST(modes_clipboard_p_from_navegacion_multiple_lines) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 1;
     ed.setClipboardBlock({"X", "Y"});
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "aX");
-    CHECK_EQ(ed.active().document.lineAt(1), "Ybc");  // cola derecha pegada al final
-    CHECK_EQ(ed.active().cursor.line, 1);             // fin de la ultima linea del bloque
+    CHECK_EQ(ed.active().document.lineAt(1), "Ybc");        // cola derecha pegada al final
+    CHECK_EQ(ed.active().cursor.line, 1);                   // fin de la ultima linea del bloque
     CHECK_EQ(ed.active().cursor.col, 1);
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1); // UNA entrada, no 2 lineas
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_from_navegacion_utf8) {
-    // El buffer guarda bytes UTF-8 tal cual; pegar inserta el bloque sin
-    // reinterpretar codepoints y el cursor avanza en BYTES (2 por "ñ").
+// El buffer guarda bytes UTF-8 tal cual; 
+// pegar inserta el bloque sin reinterpretar codepoints y el cursor avanza en BYTES 
+// (2 por "ñ").
+TEST(modes_clipboard_p_from_navegacion_utf8) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.setClipboardBlock({"\xC3\xB1"});   // "ñ"
     const size_t undoBefore = ed.active().undoStack.size();
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineAt(0), std::string("\xC3\xB1") + "abc");
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 2);              // 2 bytes, no 1 caracter
+    CHECK_EQ(ed.active().cursor.col, 2);  // 2 bytes, no 1 caracter
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1);
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_from_navegacion_empty_string_element) {
+TEST(modes_clipboard_p_from_navegacion_empty_string_element) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 1;
     ed.setClipboardBlock({""});
     CHECK(ed.getClipboardBlock().empty());
+
     const size_t undoBefore = ed.active().undoStack.size();
     ed.active().modified = false;
     ed.handleEvent(insert('p'));
@@ -1081,24 +1121,17 @@ TEST(clipboard_p_from_navegacion_empty_string_element) {
     CHECK_EQ(ed.statusMessage_, "Nada para pegar.");
 }
 
-// ---------------------------------------------------------------------------
-// v0.55: 'p' en distintas posiciones del documento
-// ---------------------------------------------------------------------------
+// 'p' en distintas posiciones del documento
 // El mismo clipboard ({"XY"}) pegado en inicio / medio / final / linea vacia
-// / otras lineas debe insertarse en el punto exacto y dejar el cursor al
-// final del bloque pegado (posicion de insercion + largo del bloque).
-// ---------------------------------------------------------------------------
-
-TEST(clipboard_p_at_document_start) {
-    // |abcdef -> pega en (0,0): "XY" va antes de todo.
+// / otras lineas debe insertarse en el punto exacto y dejar el cursor al final del bloque pegado
+// |abcdef -> pega en (0,0): "XY" va antes de todo.
+TEST(modes_clipboard_p_at_document_start) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.setClipboardBlock({"XY"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "XYabcdef");
     CHECK_EQ(ed.active().cursor.line, 0);
@@ -1107,16 +1140,14 @@ TEST(clipboard_p_at_document_start) {
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_at_document_middle) {
-    // abc|def -> pega en (0,3): "XY" se inserta en la col 3.
+// abc|def -> pega en (0,3): "XY" se inserta en la col 3.
+TEST(modes_clipboard_p_at_document_middle) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 3;
     ed.setClipboardBlock({"XY"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "abcXYdef");
     CHECK_EQ(ed.active().cursor.line, 0);
@@ -1125,16 +1156,14 @@ TEST(clipboard_p_at_document_middle) {
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_at_document_end) {
-    // abcdef| -> pega en (0,6): "XY" se anexa al final.
+// abcdef| -> pega en (0,6): "XY" se anexa al final.
+TEST(modes_clipboard_p_at_document_end) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
-    ed.active().cursor.col = 6;                       // final de linea
+    ed.active().cursor.col = 6;                      // final de linea
     ed.setClipboardBlock({"XY"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "abcdefXY");
     CHECK_EQ(ed.active().cursor.line, 0);
@@ -1143,16 +1172,14 @@ TEST(clipboard_p_at_document_end) {
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_on_empty_line) {
-    // | -> linea vacia, cursor (0,0): "XY" queda como unica linea.
+// | -> linea vacia, cursor (0,0): "XY" queda como unica linea.
+TEST(modes_clipboard_p_on_empty_line) {
     Editor ed;
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.setClipboardBlock({"XY"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "XY");
     CHECK_EQ(ed.active().cursor.line, 0);
@@ -1161,40 +1188,35 @@ TEST(clipboard_p_on_empty_line) {
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_on_second_line_single_line_block) {
-    // Pegar un bloque de una sola linea en la segunda linea del documento:
-    // la inserta inline y deja las demas lineas intactas. Cursor al final
-    // del bloque en esa linea.
+// Pegar un bloque de una sola linea en la segunda linea del documento:
+// la inserta inline y deja las demas lineas intactas. Cursor al final del bloque en esa linea.
+TEST(modes_clipboard_p_on_second_line_single_line_block) {
     Editor ed;
     ed.active().document.restore({"aaaa", "bbbb", "cccc"});
     ed.active().cursor.line = 1;              // segunda linea (0-based)
     ed.active().cursor.col = 1;
     ed.setClipboardBlock({"XY"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 3);
     CHECK_EQ(ed.active().document.lineAt(0), "aaaa");
     CHECK_EQ(ed.active().document.lineAt(1), "bXYbbb");
     CHECK_EQ(ed.active().document.lineAt(2), "cccc");
     CHECK_EQ(ed.active().cursor.line, 1);
-    CHECK_EQ(ed.active().cursor.col, 3);              // 1 + 2
+    CHECK_EQ(ed.active().cursor.col, 3);      // 1 + 2
     CHECK(ed.active().modified);
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-TEST(clipboard_p_on_third_line_multiline_block) {
-    // Pegar un bloque MULTILINEA en la tercera linea: la linea actual se
-    // parte en el cursor, la cola derecha se une a la ULTIMA linea del
-    // bloque y el cursor queda al final de esa ultima linea insertada.
+// Pegar un bloque MULTILINEA en la tercera linea: 
+// la linea actual se parte en el cursor, la cola derecha se une a la ULTIMA linea del
+// bloque y el cursor queda al final de esa ultima linea insertada.
+TEST(modes_clipboard_p_on_third_line_multiline_block) {
     Editor ed;
     ed.active().document.restore({"aaaa", "bbbb", "cccc", "dddd"});
-    ed.active().cursor.line = 2;              // tercera linea (0-based)
+    ed.active().cursor.line = 2;                     // tercera linea (0-based)
     ed.active().cursor.col = 1;
     ed.setClipboardBlock({"X", "Y", "Z"});
-
     ed.handleEvent(insert('p'));
-
     CHECK_EQ(ed.active().document.lineCount(), 6);
     CHECK_EQ(ed.active().document.lineAt(0), "aaaa");
     CHECK_EQ(ed.active().document.lineAt(1), "bbbb");
@@ -1208,50 +1230,43 @@ TEST(clipboard_p_on_third_line_multiline_block) {
     CHECK_EQ(ed.statusMessage_, "Pegado.");
 }
 
-// ---------------------------------------------------------------------------
-// v0.55: Undo/Redo del pegado
-// ---------------------------------------------------------------------------
-// El clipboard NO participa del historial, pero la operacion de pegar SI
-// modifica el documento, asi que empuja una entrada de undo. Tras pegar:
-//   Undo  -> se elimina el pegado (doc vuelve al estado previo)
-//   Redo  -> se restaura el pegado
+// Undo/Redo del pegado
+// El clipboard NO participa del historial, pero la operacion de pegar
+// SI modifica el documento, asi que empuja una entrada de undo. Tras pegar:
+// Undo  -> se elimina el pegado (doc vuelve al estado previo)
+// Redo  -> se restaura el pegado
 // El clipboard permanece intacto durante todo el ciclo.
-// ---------------------------------------------------------------------------
-TEST(clipboard_paste_undo_removes_paste) {
+TEST(modes_clipboard_paste_undo_removes_paste) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 3;
     ed.setClipboardBlock({"XYZ"});
     const size_t undoBefore = ed.active().undoStack.size();
-
-    ed.handleEvent(insert('p'));     // "abcXYZdef", cursor (0,6)
+    ed.handleEvent(insert('p'));                            // "abcXYZdef", cursor (0,6)
     CHECK_EQ(ed.active().document.lineAt(0), "abcXYZdef");
     CHECK_EQ(ed.active().undoStack.size(), undoBefore + 1); // pegar es una edicion
 
-    press(ed, InputEventType::Undo);      // elimina el pegado
-
-    CHECK_EQ(ed.active().document.lineAt(0), "abcdef");  // doc como antes de pegar
+    press(ed, InputEventType::Undo);                        // elimina el pegado
+    CHECK_EQ(ed.active().document.lineAt(0), "abcdef");     // doc como antes de pegar
     CHECK_EQ(ed.active().document.lineCount(), 1);
-    CHECK_EQ(ed.active().cursor.line, 0);                // cursor como antes de pegar
+    CHECK_EQ(ed.active().cursor.line, 0);                   // cursor como antes de pegar
     CHECK_EQ(ed.active().cursor.col, 3);
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"XYZ"})); // buffer intacto
 }
 
-TEST(clipboard_paste_redo_restores_paste) {
-    // Redo tras el undo del pegado vuelve a insertar el bloque.
+// Redo tras el undo del pegado vuelve a insertar el bloque.
+TEST(modes_clipboard_paste_redo_restores_paste) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 3;
     ed.setClipboardBlock({"XYZ"});
-
-    ed.handleEvent(insert('p'));     // "abcXYZdef"
-    press(ed, InputEventType::Undo);      // -> "abcdef"
+    ed.handleEvent(insert('p'));             // "abcXYZdef"
+    press(ed, InputEventType::Undo);         // -> "abcdef"
     CHECK_EQ(ed.active().document.lineAt(0), "abcdef");
 
-    press(ed, InputEventType::Redo);      // vuelve a pegar
-
+    press(ed, InputEventType::Redo);         // vuelve a pegar
     CHECK_EQ(ed.active().document.lineAt(0), "abcXYZdef");
     CHECK_EQ(ed.active().cursor.line, 0);    // cursor al final del bloque pegado
     CHECK_EQ(ed.active().cursor.col, 6);
@@ -1259,7 +1274,7 @@ TEST(clipboard_paste_redo_restores_paste) {
     CHECK(ed.active().redoStack.empty());    // el redo se consumio
 }
 
-TEST(clipboard_paste_undo_redo_clipboard_stays_constant) {
+TEST(modes_clipboard_paste_undo_redo_clipboard_stays_constant) {
     // El clipboard permanece "abc" durante todo el ciclo pegar->undo->redo.
     Editor ed;
     ed.active().document.restore({"hola"});
@@ -1269,56 +1284,46 @@ TEST(clipboard_paste_undo_redo_clipboard_stays_constant) {
 
     ed.handleEvent(insert('p'));     // "hoabcla"
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"abc"}));
+
     press(ed, InputEventType::Undo);      // -> "hola"
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"abc"}));
+
     press(ed, InputEventType::Redo);      // -> "hoabcla"
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"abc"}));
-
     CHECK_EQ(ed.active().document.lineAt(0), "hoabcla");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-// Test CENTRAL de v0.55: cortar y luego deshacer restaura el DOCUMENTO,
-// pero el BUFFER no vuelve a su estado anterior (decision de diseno del
-// punto 3 de v0.5: el buffer no participa del historial).
-TEST(clipboard_cut_then_undo_keeps_buffer) {
+// cortar y luego deshacer restaura el DOCUMENTO, pero el BUFFER no vuelve a su estado anterior
+TEST(modes_clipboard_cut_then_undo_keeps_buffer) {
     Editor ed;
     type(ed, "hola");
-    selectFirstChars(ed, 2);             // [ho]
+    selectFirstChars(ed, 2);        // [ho]
     ed.handleEvent(insert('x'));    // corta "ho": doc "la", buffer ["ho"]
     CHECK_EQ(ed.active().document.lineAt(0), "la");
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"ho"}));
 
-    press(ed, InputEventType::Undo);     // deshace el corte
-    CHECK_EQ(ed.active().document.lineAt(0), "hola");        // el documento SI se restaura
+    press(ed, InputEventType::Undo);                     // deshace el corte
+    CHECK_EQ(ed.active().document.lineAt(0), "hola");    // el documento SI se restaura
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"ho"})); // el buffer NO
 }
 
-// ---------------------------------------------------------------------------
 // Undo/Redo y modo: transiciones modales + historial
-// ---------------------------------------------------------------------------
 // applyState() decide el modo restaurado con el criterio
-//   anchor != position  -> Seleccion (se restaura la seleccion vigente)
-//   sin seleccion       -> Navegacion
+// anchor != position  -> Seleccion (se restaura la seleccion vigente)
+// sin seleccion       -> Navegacion
 // Aqui se verifican los flujos completos de modo + historial.
-// ---------------------------------------------------------------------------
-
-TEST(undo_after_interaction_esc_restores_navegacion) {
-    // Navegacion -> i -> escribir -> ESC -> Undo: el undo no restaura
-    // Interaccion (el historial no la distingue); vuelve a Navegacion con
-    // el documento deshecho y redo disponible.
+TEST(modes_undo_after_interaction_esc_restores_navegacion) {
     Editor ed;
     press(ed, InputEventType::MoveEnd);            // (0,0) seguros
-    ed.handleEvent(insert('i'));              // -> Interaccion
+    ed.handleEvent(insert('i'));                   // -> Interaccion
     ed.handleEvent(insert('a'));
-    ed.handleEvent(insert('b'));              // "ab"
+    ed.handleEvent(insert('b'));                   // "ab"
     press(ed, InputEventType::Escape);             // -> Navegacion
-
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
 
     press(ed, InputEventType::Undo);               // deshace la 'b'
-
     CHECK_EQ(ed.active().document.lineAt(0), "a");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.col, 1);
@@ -1326,76 +1331,68 @@ TEST(undo_after_interaction_esc_restores_navegacion) {
     CHECK(!ed.active().redoStack.empty());
 
     press(ed, InputEventType::Redo);               // rehace la 'b'
-
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.col, 2);
 }
 
-TEST(undo_after_cut_restores_selection_state) {
-    // Navegacion -> s -> seleccionar -> x -> Undo: el undo debe volver al
-    // ESTADO Seleccion (anchor != position restaurado), con el cursor al
-    // final del rango y la seleccion vigente de nuevo.
+// Navegacion -> s -> seleccionar -> x -> Undo: 
+// el undo debe volver al ESTADO Seleccion (anchor != position restaurado), 
+// con el cursor al final del rango y la seleccion vigente de nuevo.
+TEST(modes_undo_after_cut_restores_selection_state) {
     Editor ed;
     ed.active().document.restore({"hola", "mundo"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
 
     ed.handleEvent(insert('s'));              // -> Seleccion
-    press(ed, InputEventType::MoveEnd);            // selecciona "hola" (0,0)-(0,4)
+    press(ed, InputEventType::MoveEnd);       // selecciona "hola" (0,0)-(0,4)
     CHECK(ed.hasSelection());
-    ed.handleEvent(insert('x'));              // corta: doc {"","mundo"}
 
+    ed.handleEvent(insert('x'));              // corta: doc {"","mundo"}
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"", "mundo"}));
     CHECK(!ed.hasSelection());
 
-    press(ed, InputEventType::Undo);               // deshace el corte
-
+    press(ed, InputEventType::Undo);          // deshace el corte
     // El estado restaurado es Seleccion (se restauro anchor != position).
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
     CHECK(ed.hasSelection());
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"hola", "mundo"}));
     CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 4);              // final de la seleccion restaurada
+    CHECK_EQ(ed.active().cursor.col, 4);      // final de la seleccion restaurada
 
-    press(ed, InputEventType::Redo);               // reaplica el corte
-
+    press(ed, InputEventType::Redo);          // reaplica el corte
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(!ed.hasSelection());
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"", "mundo"}));
 }
 
-TEST(undo_of_empty_selection_stays_navegacion) {
-    // Entrar en Seleccion sin marcar (anchor == position), cancelar con
-    // ESC, y deshacer: como el historial no guardo seleccion, el undo no
-    // debe "inventar" un modo Seleccion.
+// Entrar en Seleccion sin marcar (anchor == position),
+// cancelar con ESC, y deshacer: como el historial no guardo seleccion,
+// el undo no debe "inventar" un modo Seleccion.
+TEST(modes_undo_of_empty_selection_stays_navegacion) {
     Editor ed;
     ed.active().document.restore({"hola"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     ed.handleEvent(insert('s'));              // -> Seleccion (sin marcar)
-    press(ed, InputEventType::Escape);             // -> Navegacion
-
-    press(ed, InputEventType::Undo);               // no hay nada que deshacer
-
+    press(ed, InputEventType::Escape);        // -> Navegacion
+    press(ed, InputEventType::Undo);          // no hay nada que deshacer
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(!ed.hasSelection());
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"hola"}));
 }
 
-TEST(undo_cut_redo_then_undo_cycles_selection) {
-    // Ciclo completo Undo/Redo de un corte: cada undo restaura Seleccion
-    // con el rango, cada redo vuelve a Navegacion con el doc cortado.
+// Ciclo completo Undo/Redo de un corte: cada undo restaura Seleccion
+// con el rango, cada redo vuelve a Navegacion con el doc cortado.
+TEST(modes_undo_cut_redo_then_undo_cycles_selection) {
     Editor ed;
     ed.active().document.restore({"abcdef"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
-    selectFirstChars(ed, 2);                       // [ab] (0,0)-(0,2)
+    selectFirstChars(ed, 2);                  // [ab] (0,0)-(0,2)
     ed.handleEvent(insert('x'));              // corta "ab"
-
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"cdef"}));
 
     press(ed, InputEventType::Undo);
@@ -1418,27 +1415,8 @@ TEST(undo_cut_redo_then_undo_cycles_selection) {
 // ---------------------------------------------------------------------------
 // Acciones globales desde los tres modos
 // ---------------------------------------------------------------------------
-// Undo/Redo/Prefix (Ctrl+K) se evaluan ANTES del despacho por modo, asi que
-// deben funcionar identico desde Navegacion, Interaccion y Seleccion:
-//   - Ctrl+U (Undo): deshace, NO se inserta como texto, funciona en seleccion;
-//   - Ctrl+Y (Redo): rehace, NO se inserta como texto;
-//   - Ctrl+K (Prefix): guarda / sale, devolviendo al estado previo.
-// ---------------------------------------------------------------------------
 
-// Construye un editor con undo/redo pendientes: doc "abc" escrito por
-// separado (3 entradas) y un Undo que deja "ab" con "c" en el redo.
-static void setupUndoRedoPendientes(Editor& ed) {
-    ed.active().document.restore({""});
-    ed.active().cursor.line = 0;
-    ed.active().cursor.col = 0;
-    ed.handleEvent(insert('i'));
-    ed.handleEvent(insert('a'));
-    ed.handleEvent(insert('b'));
-    ed.handleEvent(insert('c'));
-    press(ed, InputEventType::Undo);            // "ab", redo=["c"]
-}
-
-TEST(global_undo_from_navegacion) {
+TEST(modes_global_undo_from_navegacion) {
     Editor ed;
     setupUndoRedoPendientes(ed);
     press(ed, InputEventType::Escape);          // -> Navegacion
@@ -1452,12 +1430,12 @@ TEST(global_undo_from_navegacion) {
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
 }
 
-TEST(global_undo_redo_from_interaccion_not_literal) {
-    // Ctrl+U desde Interaccion deshace; NO inserta una 'u' literal.
+// Ctrl+U desde Interaccion deshace; NO inserta una 'u' literal.
+TEST(modes_global_undo_redo_from_interaccion_not_literal) {
     Editor ed;
     setupUndoRedoPendientes(ed);
     press(ed, InputEventType::Escape);
-    ed.handleEvent(insert('i'));           // -> Interaccion
+    ed.handleEvent(insert('i'));                // -> Interaccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 
     press(ed, InputEventType::Undo);            // deshace la 'b', no escribe "u"
@@ -1469,13 +1447,13 @@ TEST(global_undo_redo_from_interaccion_not_literal) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(global_undo_from_selection_works) {
-    // Ctrl+U funciona incluso mientras se esta seleccionando.
+// Ctrl+U funciona incluso mientras se esta seleccionando.
+TEST(modes_global_undo_from_selection_works) {
     Editor ed;
     setupUndoRedoPendientes(ed);
     press(ed, InputEventType::Escape);
     press(ed, InputEventType::MoveHome);        // cursor a (0,0)
-    ed.handleEvent(insert('s'));           // -> Seleccion
+    ed.handleEvent(insert('s'));                // -> Seleccion
     press(ed, InputEventType::MoveEnd);         // selecciona "ab"
     CHECK(ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
@@ -1484,19 +1462,18 @@ TEST(global_undo_from_selection_works) {
     CHECK_EQ(ed.active().document.lineAt(0), "a");
 }
 
-TEST(global_redo_from_selection_works) {
+TEST(modes_global_redo_from_selection_works) {
     Editor ed;
     setupUndoRedoPendientes(ed);
     press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);        // cursor a (0,0)
+    press(ed, InputEventType::MoveHome);               // cursor a (0,0)
     ed.handleEvent(insert('s'));
-    press(ed, InputEventType::MoveEnd);         // selecciona "ab"
-
+    press(ed, InputEventType::MoveEnd);                // selecciona "ab"
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "abc");   // rehace la 'c' pendiente
 }
 
-TEST(prefix_from_navegacion_returns_to_navegacion) {
+TEST(modes_prefix_from_navegacion_returns_to_navegacion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -1504,14 +1481,16 @@ TEST(prefix_from_navegacion_returns_to_navegacion) {
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
 
-    press(ed, InputEventType::Prefix);          // Ctrl+K
+    press(ed, InputEventType::Prefix);     // Ctrl+K
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
 
-    InputEvent e; e.type = InputEventType::InsertChar; e.text = "s"; ed.handleEvent(e); // Ctrl+K s
+    InputEvent e; 
+    e.type = InputEventType::InsertChar; 
+    e.text = "s"; ed.handleEvent(e);       // Ctrl+K s
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(prefix_from_interaccion_returns_to_interaccion) {
+TEST(modes_prefix_from_interaccion_returns_to_interaccion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -1520,14 +1499,16 @@ TEST(prefix_from_interaccion_returns_to_interaccion) {
     ed.active().cursor.col = 0;
     ed.handleEvent(insert('i'));           // -> Interaccion
 
-    press(ed, InputEventType::Prefix);          // Ctrl+K
+    press(ed, InputEventType::Prefix);     // Ctrl+K
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
 
-    InputEvent e; e.type = InputEventType::InsertChar; e.text = "s"; ed.handleEvent(e); // Ctrl+K s
+    InputEvent e; 
+    e.type = InputEventType::InsertChar; 
+    e.text = "s"; ed.handleEvent(e);       // Ctrl+K s
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(prefix_from_seleccion_returns_to_seleccion) {
+TEST(modes_prefix_from_seleccion_returns_to_seleccion) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
@@ -1536,16 +1517,17 @@ TEST(prefix_from_seleccion_returns_to_seleccion) {
     ed.active().cursor.col = 0;
     ed.handleEvent(insert('s'));
     press(ed, InputEventType::MoveEnd);         // selecciona "abc"
-
     press(ed, InputEventType::Prefix);          // Ctrl+K
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
 
-    InputEvent e; e.type = InputEventType::InsertChar; e.text = "s"; ed.handleEvent(e); // Ctrl+K s
+    InputEvent e; 
+    e.type = InputEventType::InsertChar; 
+    e.text = "s"; ed.handleEvent(e);            // Ctrl+K s
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
-    CHECK(ed.hasSelection());              // la seleccion se conserva
+    CHECK(ed.hasSelection());                   // la seleccion se conserva
 }
 
-TEST(prefix_quit_from_all_modes) {
+TEST(modes_prefix_quit_from_all_modes) {
     // Ctrl+K + Ctrl+Q sale, desde cualquier modo.
     Editor ed;
     ed.active().document.restore({"abc"});
@@ -1577,32 +1559,26 @@ TEST(prefix_quit_from_all_modes) {
     CHECK(!ed3.running_);
 }
 
-// ---------------------------------------------------------------------------
 // Regresiones de Ctrl+Q
-// ---------------------------------------------------------------------------
-// El editor NO debe cerrarse con un Ctrl+Q accidental. Quit SOLO tiene
-// efecto como segundo comando del prefijo (Ctrl+K, Ctrl+Q). Solos o en
-// cualquier modo, no deben cerrar ni tocar el documento.
-// ---------------------------------------------------------------------------
-
-TEST(regression_ctrl_q_alone_does_not_quit) {
+// El editor NO debe cerrarse con un Ctrl+Q accidental.
+// Quit SOLO tiene efecto como segundo comando del prefijo (Ctrl+K, Ctrl+Q).
+// Solos o en cualquier modo, no deben cerrar ni tocar el documento.
+TEST(modes_regression_ctrl_q_alone_does_not_quit) {
     // Ctrl+Q suelto, sin prefijo: no-op.
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(ed.running_);
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"abc"}));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(regression_ctrl_q_in_navegacion_does_not_quit) {
-    // Con undo pendiente: Ctrl+Q no debe deshacer ni cerrar.
+// Con undo pendiente: Ctrl+Q no debe deshacer ni cerrar.
+TEST(modes_regression_ctrl_q_in_navegacion_does_not_quit) {
     Editor ed;
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
@@ -1617,69 +1593,64 @@ TEST(regression_ctrl_q_in_navegacion_does_not_quit) {
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(ed.running_);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore);
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
 }
 
-TEST(regression_ctrl_q_in_interaccion_does_not_quit_or_insert) {
-    // Ctrl+Q en Interaccion: no cierra ni inserta texto.
+// Ctrl+Q en Interaccion: no cierra ni inserta texto.
+TEST(modes_regression_ctrl_q_in_interaccion_does_not_quit_or_insert) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-    ed.handleEvent(insert('i'));           // -> Interaccion
+    ed.handleEvent(insert('i')); // -> Interaccion
     press(ed, InputEventType::MoveEnd);
 
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(ed.running_);
     CHECK_EQ(ed.active().document.lineAt(0), "abc");   // no inserta 'q'
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 }
 
-TEST(regression_ctrl_q_in_seleccion_does_not_quit_or_clear) {
-    // Ctrl+Q en Seleccion: no cierra ni cancela la seleccion.
+// Ctrl+Q en Seleccion: no cierra ni cancela la seleccion.
+TEST(modes_regression_ctrl_q_in_seleccion_does_not_quit_or_clear) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
     ed.handleEvent(insert('s'));
-    press(ed, InputEventType::MoveEnd);         // selecciona "abc"
+    press(ed, InputEventType::MoveEnd); // selecciona "abc"
     CHECK(ed.hasSelection());
 
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(ed.running_);
     CHECK(ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
 }
 
-TEST(regression_ctrl_q_as_incomplete_prefix_does_not_quit) {
-    // Ctrl+K es un prefijo "incompleto": solo. El editor sigue vivo.
+// Ctrl+K es un prefijo "incompleto": solo. El editor sigue vivo.
+TEST(modes_regression_ctrl_q_as_incomplete_prefix_does_not_quit) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
-    press(ed, InputEventType::Prefix);          // Ctrl+K
+    press(ed, InputEventType::Prefix); // Ctrl+K
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     CHECK(ed.running_);
 }
 
-TEST(regression_ctrl_q_followed_by_invalid_key_cancels) {
-    // Ctrl+K, luego una tecla invalida (no Save/Quit): se cancela el
-    // prefijo y el editor sigue vivo, sin efectos secundarios.
+// Ctrl+K, luego una tecla invalida (no Save/Quit):
+// se cancela el prefijo y el editor sigue vivo, sin efectos secundarios.
+TEST(modes_regression_ctrl_q_followed_by_invalid_key_cancels) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);          // Ctrl+K
     press(ed, InputEventType::MoveLeft);        // tecla invalida en prefijo
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -1687,102 +1658,88 @@ TEST(regression_ctrl_q_followed_by_invalid_key_cancels) {
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"abc"}));
 }
 
-TEST(regression_ctrl_q_after_prefix_quits) {
-    // La unica forma de salir es Ctrl+K -> Ctrl+Q.
+// La unica forma de salir es Ctrl+K -> Ctrl+Q.
+TEST(modes_regression_ctrl_q_after_prefix_quits) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(!ed.running_);
 }
 
-// ---------------------------------------------------------------------------
 // Prefijo Prefix: migracion a tres modos no debe romperlo
-// ---------------------------------------------------------------------------
-// En modo Prefix todo pasa por handlePrefixKey ANTES que el despacho por
-// modo. Solo Save y Quit tienen efecto; cualquier otra tecla cancela y
-// vuelve al estado previo SIN filtrar acciones de Navegacion/Interaccion/
-// Seleccion (Ctrl+U/Y no deshacen/rehacen, i/s/c/x/p no hacen nada).
-// ---------------------------------------------------------------------------
-
-TEST(prefix_enters_prefix_state) {
+// En modo Prefix todo pasa por handlePrefixKey ANTES que el despacho por modo
+// Solo Save y Quit tienen efecto; cualquier otra tecla cancela y
+// vuelve al estado previo SIN filtrar acciones de Navegacion/Interaccion/Seleccion
+// (Ctrl+U/Y no deshacen/rehacen, i/s/c/x/p no hacen nada).
+TEST(modes_prefix_enters_prefix_state) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
-
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     CHECK(ed.running_);
 }
 
-TEST(prefix_valid_save_command_returns_to_prior_state) {
-    // Desde Navegacion: Save valido devuelve a Navegacion.
+// Desde Navegacion: Save valido devuelve a Navegacion.
+TEST(modes_prefix_valid_save_command_returns_to_prior_state) {
     TempFile f;
     Editor ed;
     ed.loadIntoActiveBuffer(f.path);
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
-    InputEvent s; s.type = InputEventType::InsertChar; s.text = "s";
+    InputEvent s;
+    s.type = InputEventType::InsertChar; 
+    s.text = "s";
     ed.handleEvent(s);
-
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.running_);
 }
 
-TEST(prefix_invalid_command_cancels_and_returns) {
-    // Una tecla invalida cancela el prefijo y vuelve al estado previo.
+// Una tecla invalida cancela el prefijo y vuelve al estado previo.
+TEST(modes_prefix_invalid_command_cancels_and_returns) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
     press(ed, InputEventType::MoveLeft);        // tecla invalida en prefijo
-
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"abc"}));
 }
 
-TEST(prefix_escape_cancels_and_returns) {
+TEST(modes_prefix_escape_cancels_and_returns) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
-    press(ed, InputEventType::Escape);          // ESC cancela el prefijo
-
+    press(ed, InputEventType::Escape); // ESC cancela el prefijo
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"abc"}));
 }
 
-TEST(prefix_ctrl_k_inside_prefix_cancels) {
-    // Ctrl+K dentro de Prefix no anida: se cancela y vuelve al estado previo.
+// Ctrl+K dentro de Prefix no anida: se cancela y vuelve al estado previo.
+TEST(modes_prefix_ctrl_k_inside_prefix_cancels) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
     press(ed, InputEventType::Prefix);
-
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(prefix_ctrl_u_inside_prefix_does_not_undo) {
-    // Ctrl+U en Prefix NO deshace: se cancela el prefijo y se vuelve al
-    // estado previo con el historial intacto.
+// Ctrl+U en Prefix NO deshace: 
+// se cancela el prefijo y se vuelve al estado previo con el historial intacto.
+TEST(modes_prefix_ctrl_u_inside_prefix_does_not_undo) {
     Editor ed;
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
@@ -1790,18 +1747,16 @@ TEST(prefix_ctrl_u_inside_prefix_does_not_undo) {
     ed.handleEvent(insert('i'));
     ed.handleEvent(insert('a'));
     ed.handleEvent(insert('b'));
-    press(ed, InputEventType::Escape);          // Navegacion, undo=2
+    press(ed, InputEventType::Escape);                    // Navegacion, undo=2
     size_t undoBefore = ed.active().undoStack.size();
-
     press(ed, InputEventType::Prefix);
     press(ed, InputEventType::Undo);
-
     CHECK_EQ(ed.active().undoStack.size(), undoBefore);   // NO deshizo
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(prefix_ctrl_y_inside_prefix_does_not_redo) {
+TEST(modes_prefix_ctrl_y_inside_prefix_does_not_redo) {
     Editor ed;
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
@@ -1809,21 +1764,20 @@ TEST(prefix_ctrl_y_inside_prefix_does_not_redo) {
     ed.handleEvent(insert('i'));
     ed.handleEvent(insert('a'));
     press(ed, InputEventType::Escape);
-    press(ed, InputEventType::Undo);            // "a" -> "", redo=["a"]
+    press(ed, InputEventType::Undo);                      // "a" -> "", redo=["a"]
     size_t redoBefore = ed.active().redoStack.size();
     CHECK(redoBefore > size_t{0});
 
     press(ed, InputEventType::Prefix);
     press(ed, InputEventType::Redo);
-
     CHECK_EQ(ed.active().redoStack.size(), redoBefore);   // NO rehizo
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(prefix_letters_inside_prefix_do_not_leak) {
-    // i/s/c/x/p dentro del prefijo NO deben filtrar acciones de los modos:
-    // ni entrar a Interaccion/Seleccion, ni copiar/cortar/pegar.
+// i/s/c/x/p dentro del prefijo NO deben filtrar acciones de los modos:
+// ni entrar a Interaccion/Seleccion, ni copiar/cortar/pegar.
+TEST(modes_prefix_letters_inside_prefix_do_not_leak) {
     Editor ed;
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
@@ -1837,11 +1791,11 @@ TEST(prefix_letters_inside_prefix_do_not_leak) {
     CHECK(ed.getClipboardBlock().empty());
 
     press(ed, InputEventType::MoveHome);
-    ed.handleEvent(insert('s'));           // seleccionar "abc"
+    ed.handleEvent(insert('s'));                // seleccionar "abc"
     press(ed, InputEventType::MoveEnd);
     CHECK(ed.hasSelection());
-    press(ed, InputEventType::Escape);          // -> Navegacion
 
+    press(ed, InputEventType::Escape);          // -> Navegacion
     // 'c' en Prefix: no copia.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('c'));
@@ -1874,35 +1828,31 @@ TEST(prefix_letters_inside_prefix_do_not_leak) {
     CHECK(!ed.hasSelection());
 }
 
-TEST(prefix_quit_from_prefix_quits) {
-    // Quit es un comando valido del prefijo: si se completa, sale.
+// Quit es un comando valido del prefijo: si se completa, sale.
+TEST(modes_prefix_quit_from_prefix_quits) {
     Editor ed;
     ed.active().document.restore({"abc"});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::Prefix);
     InputEvent q;
     q.type = InputEventType::Quit;
     ed.handleEvent(q);
-
     CHECK(!ed.running_);
 }
 
-// ---------------------------------------------------------------------------
-// Seleccion + AvPag/RePag: el movimiento NO genera undo, el anchor se fija
-// al empezar y el cursor/seleccion/viewport acompanan.
-// ---------------------------------------------------------------------------
-TEST(selection_page_down_up_keeps_anchor_no_undo) {
+// Seleccion + AvPag/RePag: 
+// el movimiento NO genera undo, el anchor se fija al empezar y el cursor/seleccion/viewport acompanan.
+TEST(modes_selection_page_down_up_keeps_anchor_no_undo) {
     Editor ed;
     ed.active().document.restore(std::vector<std::string>(300, "linea"));
     ed.active().viewport.height = 20;
     ed.active().viewport.top = 0;
     ed.active().cursor.line = 10;
     ed.active().cursor.col = 0;
-
     CHECK(ed.active().undoStack.empty());
-    enterSeleccion(ed);              // -> Seleccion (anchor aun vacio)
+
+    enterSeleccion(ed); // -> Seleccion (anchor aun vacio)
     CHECK(ed.state_ == State::Seleccion);
 
     // AvPag: anchor = cursor (10,0); cursor y viewport saltan +20.
@@ -1928,27 +1878,24 @@ TEST(selection_page_down_up_keeps_anchor_no_undo) {
     CHECK_EQ(ed.active().viewport.top, 20);
     CHECK(ed.active().selection->position.line == ed.active().cursor.line &&
           ed.active().selection->position.col == ed.active().cursor.col);
-
     // El movimiento por paginas NO genera historial de undo.
     CHECK(ed.active().undoStack.empty());
     CHECK(ed.active().redoStack.empty());
 }
 
-// ---------------------------------------------------------------------------
-// Seleccion + flecha: la seleccion se EXTENDE (no se cancela). El anchor se
-// fija donde empezaba la seleccion y el cursor/salto aterrizan en la posicion
-// exacta. Regla actual: las flechas extienden igual que AvPag/RePag.
-// ---------------------------------------------------------------------------
-TEST(selection_arrow_extend_keeps_anchor_exact_cursor) {
-    // Cada flecha parte de un editor nuevo: cursor (1,1) sobre
-    // {"abc","def","ghi"} (linea "def"), entra a Seleccion, pulse la flecha.
+// Seleccion + flecha: la seleccion se EXTENDE (no se cancela). 
+// El anchor se fija donde empezaba la seleccion y el cursor/salto aterrizan en la posicion exacta.
+TEST(modes_selection_arrow_extend_keeps_anchor_exact_cursor) {
+    // Cada flecha parte de un editor nuevo: 
+    // cursor (1,1) sobre {"abc","def","ghi"} 
+    // (linea "def"), entra a Seleccion, pulse la flecha.
     auto run = [](InputEventType arrow, Position expectCursor) {
         Editor ed;
         ed.active().document.restore({"abc", "def", "ghi"});
         ed.active().cursor.line = 1;
         ed.active().cursor.col = 0;
         press(ed, InputEventType::MoveRight);  // (1,1): fija preferredCol_=1
-        enterSeleccion(ed);              // Seleccion, anchor aun vacio
+        enterSeleccion(ed);                    // Seleccion, anchor aun vacio
         press(ed, arrow);
 
         CHECK(ed.state_ == State::Seleccion);            // no se cancela
