@@ -1,8 +1,12 @@
+// Prefijo: safe_quit_*
+
 #include "test_support.h"
 #include "helpers/FakeClipboard.h"
+
 TEST(safe_quit_single_saved_exits) {
     Editor ed(std::make_unique<FakeClipboard>());
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
@@ -12,6 +16,7 @@ TEST(safe_quit_single_modified_blocks) {
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
     CHECK(ed.statusMessage_.text.find("sin guardar") != std::string::npos);
@@ -25,6 +30,7 @@ TEST(safe_quit_one_saved_one_modified_from_A) {
     ed.buffers.activateIndex(0);
     CHECK(!ed.buffers.at(0).modified);
     CHECK(ed.buffers.at(1).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
@@ -48,6 +54,7 @@ TEST(safe_quit_active_modified_others_saved) {
     CHECK(!ed.buffers.at(0).modified);
     CHECK(!ed.buffers.at(1).modified);
     CHECK(ed.buffers.at(2).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
@@ -56,7 +63,8 @@ TEST(safe_quit_varios_modificados) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     newBuffer(ed);
-    for (int i = 0; i < 3; ++i) ed.buffers.at(i).modified = true;
+    for (int i = 0; i < 3; ++i) 
+        ed.buffers.at(i).modified = true;
     safeQuit(ed);
     CHECK(ed.running_);
     CHECK(ed.statusMessage_.text.find("sin guardar") != std::string::npos);
@@ -93,6 +101,7 @@ TEST(safe_quit_reintentar_despues_de_guardar) {
     press(ed, InputEventType::Escape);
     safeQuit(ed);
     CHECK(ed.running_);
+
     ed.active().modified = false;
     ed.active().originalSnapshot_ = ed.active().document.snapshot();
     safeQuit(ed);
@@ -105,6 +114,7 @@ TEST(safe_quit_bloquea_forzado_permite) {
     press(ed, InputEventType::Escape);
     safeQuit(ed);
     CHECK(ed.running_);
+
     forcedQuit(ed);
     CHECK(!ed.running_);
 }
@@ -113,9 +123,11 @@ TEST(safe_quit_forzado_varios_modificados) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     newBuffer(ed);
-    for (int i = 0; i < 3; ++i) ed.buffers.at(i).modified = true;
+    for (int i = 0; i < 3; ++i) 
+        ed.buffers.at(i).modified = true;
     safeQuit(ed);
     CHECK(ed.running_);
+
     forcedQuit(ed);
     CHECK(!ed.running_);
 }
@@ -124,6 +136,7 @@ TEST(safe_quit_buffer_nuevo_vacio) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
@@ -134,6 +147,7 @@ TEST(safe_quit_buffer_nuevo_con_contenido) {
     type(ed, "contenido");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
@@ -162,27 +176,36 @@ TEST(safe_quit_mixto_integracion) {
     CHECK(ed.buffers.at(1).modified);
     CHECK(!ed.buffers.at(2).modified);
     CHECK(ed.buffers.at(3).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
+
     ed.buffers.at(1).modified = false;
     ed.buffers.at(3).modified = false;
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(save_as_copy_prefill_editable_and_moves) {
+// --------------
+// Otros
+// --------------
+
+TEST(safe_quit_save_as_copy_prefill_editable_and_moves) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f;
     f.write("hola");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "X");
     press(ed, InputEventType::Escape);
     openSaveAs(ed);  // Ctrl+K Ctrl+S
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
     CHECK_EQ(ed.saveAsFileName_, std::filesystem::path(f.path).filename().string());
+
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().modified);
+
     openSaveAs(ed);
     testfw::TempFile g;
     clearPrompt(ed);
@@ -193,30 +216,34 @@ TEST(save_as_copy_prefill_editable_and_moves) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
-TEST(principal_01_salir_sin_modificados) {
+TEST(safe_quit_salir_sin_modificados) {
     Editor ed(std::make_unique<FakeClipboard>());
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
     CHECK(ed.statusMessage_.text.find("sin guardar") == std::string::npos);
 }
 
-TEST(principal_02_un_buffer_guardado) {
+TEST(safe_quit_un_buffer_guardado) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("contenido");
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(principal_03_un_buffer_modificado_cancela) {
+TEST(safe_quit_un_buffer_modificado_cancela) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "X");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     auto snap = ed.active().document.snapshot();
     int stateBefore = static_cast<int>(ed.state_);
     safeQuit(ed);
@@ -226,94 +253,109 @@ TEST(principal_03_un_buffer_modificado_cancela) {
     CHECK(ed.active().document.snapshot() == snap);
 }
 
-TEST(principal_04_varios_todos_guardados) {
+TEST(safe_quit_varios_todos_guardados) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     newBuffer(ed);
     CHECK(!ed.buffers.at(0).modified);
     CHECK(!ed.buffers.at(1).modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(principal_05_varios_uno_sin_guardar) {
+TEST(safe_quit_varios_uno_sin_guardar) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("A");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     newBuffer(ed);
     type(ed, "modB");
     press(ed, InputEventType::Escape);
     CHECK(!ed.buffers.at(0).modified);
     CHECK(ed.buffers.at(1).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
     CHECK(ed.buffers.at(1).modified);
 }
 
-TEST(principal_06_varios_varios_sin_guardar) {
+TEST(safe_quit_varios_varios_sin_guardar) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     newBuffer(ed);
-    for (int i = 0; i < 3; ++i) ed.buffers.at(i).modified = true;
+    for (int i = 0; i < 3; ++i) 
+        ed.buffers.at(i).modified = true;
     auto snaps = ed.buffers.at(0).document.snapshot();
     safeQuit(ed);
     CHECK(ed.running_);
     CHECK(ed.statusMessage_.text.find("sin guardar") != std::string::npos);
-    for (int i = 0; i < 3; ++i) CHECK(ed.buffers.at(i).modified);
+    for (int i = 0; i < 3; ++i) 
+        CHECK(ed.buffers.at(i).modified);
 }
 
-TEST(caso_07_buffer_nuevo_sin_modificaciones) {
+TEST(safe_quit_buffer_nuevo_sin_modificaciones) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(caso_08_buffer_nuevo_con_contenido) {
+TEST(safe_quit_buffer_2_nuevo_con_contenido) {
     Editor ed(std::make_unique<FakeClipboard>());
     newBuffer(ed);
     type(ed, "hola");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
 
-TEST(caso_09_modificar_guardar_q) {
+TEST(safe_quit_modificar_guardar_q) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "x");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     save(ed);
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(caso_10_modificar_guardar_modificar_nuevamente) {
+TEST(safe_quit_modificar_guardar_modificar_nuevamente) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "X");
     press(ed, InputEventType::Escape);
     save(ed);
     CHECK(!ed.active().modified);
+
     type(ed, "Y");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
     CHECK(ed.statusMessage_.text.find("sin guardar") != std::string::npos);
 }
 
-TEST(caso_11_q_no_guarda_automaticamente) {
+TEST(safe_quit_q_no_guarda_automaticamente) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("orig");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "MOD");
     press(ed, InputEventType::Escape);
     auto snap = ed.active().document.snapshot();
@@ -322,43 +364,51 @@ TEST(caso_11_q_no_guarda_automaticamente) {
     CHECK(ed.running_);
     CHECK(ed.active().modified);
     CHECK(ed.active().document.snapshot() == snap);
+
     std::ifstream in(f.path);
     std::string disk((std::istreambuf_iterator<char>(in)), {});
     CHECK(disk == "orig");
 }
 
-TEST(caso_12_salir_despues_de_guardar_manualmente) {
+TEST(safe_quit_salir_despues_de_guardar_manualmente) {
     Editor ed(std::make_unique<FakeClipboard>());
-    testfw::TempFile f; f.write("a");
+    testfw::TempFile f; 
+    f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "X");
     press(ed, InputEventType::Escape);
     safeQuit(ed);
     CHECK(ed.running_);
+
     save(ed);
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(caso_13_activo_guardado_inactivo_modificado) {
+TEST(safe_quit_activo_guardado_inactivo_modificado) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("A");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     newBuffer(ed);
     type(ed, "Bmod");
     press(ed, InputEventType::Escape);
     ed.buffers.activateIndex(0);
     CHECK(!ed.buffers.at(0).modified);
     CHECK(ed.buffers.at(1).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
 
-TEST(caso_14_activo_modificado_resto_guardado) {
+TEST(safe_quit_activo_modificado_resto_guardado) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("A");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     newBuffer(ed);
     newBuffer(ed);
     ed.buffers.activateIndex(2);
@@ -367,25 +417,29 @@ TEST(caso_14_activo_modificado_resto_guardado) {
     CHECK(ed.buffers.at(2).modified);
     CHECK(!ed.buffers.at(0).modified);
     CHECK(!ed.buffers.at(1).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
 }
 
-TEST(caso_15_cambiar_buffer_despues_cancelada) {
+TEST(safe_quit_cambiar_buffer_despues_cancelada) {
     Editor ed(std::make_unique<FakeClipboard>());
     type(ed, "Amod");
     press(ed, InputEventType::Escape);
     CHECK(ed.buffers.at(0).modified);
+
     safeQuit(ed);
     CHECK(ed.running_);
+
     newBuffer(ed);
     CHECK(ed.buffers.at(0).modified);
+
     ed.buffers.activateIndex(0);
     CHECK(ed.buffers.at(0).modified);
     CHECK(ed.running_);
 }
 
-TEST(caso_16_mensaje_aparece) {
+TEST(safe_quit_mensaje_aparece) {
     Editor ed(std::make_unique<FakeClipboard>());
     type(ed, "x");
     press(ed, InputEventType::Escape);
@@ -394,29 +448,35 @@ TEST(caso_16_mensaje_aparece) {
     CHECK(ed.running_);
 }
 
-TEST(caso_17_mensaje_desaparece) {
+TEST(safe_quit_mensaje_desaparece) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("a");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "x");
     press(ed, InputEventType::Escape);
     safeQuit(ed);
     CHECK(ed.statusMessage_.text.find("sin guardar") != std::string::npos);
+
     save(ed);
     CHECK(!ed.active().modified);
+
     safeQuit(ed);
     CHECK(!ed.running_);
 }
 
-TEST(caso_18_regresion_ctrl_k_s) {
+TEST(safe_quit_regresion_ctrl_k_s) {
     Editor ed(std::make_unique<FakeClipboard>());
     testfw::TempFile f; f.write("orig");
     CHECK(ed.loadIntoActiveBuffer(f.path));
+
     type(ed, "MOD");
     press(ed, InputEventType::Escape);
     CHECK(ed.active().modified);
+
     save(ed);
     CHECK(!ed.active().modified);
+
     std::ifstream in(f.path);
     std::string disk((std::istreambuf_iterator<char>(in)), {});
     CHECK(disk.find("MOD") != std::string::npos);
