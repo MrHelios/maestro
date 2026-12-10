@@ -1,6 +1,6 @@
 // Integración SDL real de SdlClipboard (camino SDL, no memoria).
 //
-// Los tests de tests/unit/test_sdlclipboard.cpp corren headless: sin video
+// Los tests de tests/unit/test_sdl_clipboard.cpp corren headless: sin video
 // SDL, sdlReady() es false y todo se resuelve en memoria. Pasan aunque
 // SDL_SetClipboardText / SDL_GetClipboardText estén rotos. Este archivo
 // cubre el camino real: inicializa video SDL explícitamente, copia con
@@ -19,6 +19,7 @@
 #include <string>
 
 #include "test_framework.h"
+
 #include "platform/clipboard/SdlClipboard.h"
 
 #ifdef HAVE_SDL2
@@ -129,6 +130,7 @@ TEST(sdlclipboard_integration_real_sdl_roundtrip) {
     const std::string probe = "__maestro_clip_probe__";
     if (SDL_SetClipboardText(probe.c_str()) != 0)
         SKIP("backend SDL sin clipboard (SDL_SetClipboardText falla)");
+
     bool ok = false;
     if (readSdlDirect(ok) != probe || !ok)
         SKIP("backend SDL sin clipboard (readback difiere)");
@@ -141,19 +143,20 @@ TEST(sdlclipboard_integration_real_sdl_roundtrip) {
     // en el backend del sistema, independiente de la memoria del wrapper.
     CHECK_EQ(readSdlDirect(ok), "hola SDL");
     CHECK(ok);
+
     auto p = cb.paste();
     CHECK(p.has_value());
-    if (p) CHECK_EQ(*p, "hola SDL");
+    CHECK_EQ(*p, "hola SDL");
 
     // UTF-8 + multilínea por el camino real, en ambas direcciones.
-    const std::string rich =
-        std::string("caf\xC3\xA9 \xF0\x9F\x98\x80\nl\xc3\xadnea 2\nl\xc3\xadnea 3");
+    const std::string rich = std::string("caf\xC3\xA9 \xF0\x9F\x98\x80\nl\xc3\xadnea 2\nl\xc3\xadnea 3");
     CHECK(cb.copy(rich));
     CHECK_EQ(readSdlDirect(ok), rich);
     CHECK(ok);
+
     auto pr = cb.paste();
     CHECK(pr.has_value());
-    if (pr) CHECK_EQ(*pr, rich);
+    CHECK_EQ(*pr, rich);
 
     // Testigo por instancia: otra instancia sin copy() propio no es dueña
     // aunque el backend tenga texto (sin falso positivo cruzado).
@@ -166,8 +169,9 @@ TEST(sdlclipboard_integration_real_sdl_roundtrip) {
     CHECK(!cb.ownsClipboard());
     CHECK_EQ(readSdlDirect(ok), "external-app");
     CHECK(ok);
+
     auto pe = cb.paste();
     CHECK(pe.has_value());
-    if (pe) CHECK_EQ(*pe, "external-app");
+    CHECK_EQ(*pe, "external-app");
 #endif
 }
