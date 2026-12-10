@@ -1,15 +1,17 @@
+// Prefijo: softwrap_*
+
 #include <string>
 #include <vector>
 
 #include "test_support.h"
 #include "helpers/spy_screen_renderer.h"
+
 #include "platform/gui/GuiKeymap.h"
 #include "platform/tty/TtyKeymap.h"
 
 namespace {
 
-void setupWrapEditor(Editor& ed, const std::vector<std::string>& lines,
-                     int cols = 19) {
+void setupWrapEditor(Editor& ed, const std::vector<std::string>& lines,int cols = 19) {
     ed.active().filename = "notes.md";
     ed.active().document.restore(lines);
     ed.active().cursor.line = 0;
@@ -17,10 +19,54 @@ void setupWrapEditor(Editor& ed, const std::vector<std::string>& lines,
     ed.resize(10, cols);
 }
 
+// End en un .md debe llegar al final EXCLUSIVO de la línea (col ==
+// lineLength), no a la última celda. El bug se manifestaba en el camino con
+// soft-wrap, que solo se activa para .md: se comprueba el evento End tal como
+// llega desde cada frontend (GUI por GuiKeymap, TUI por TtyKeymap).
+//
+// Dos casos:
+// 1. Línea corta (sin wrap): la única fila visual es también la última.
+// 2. Línea larga (con wrap): el cursor empieza en la última fila visual
+//    y End debe alcanzar el final exclusivo de la línea (col 30).
+
+void testEndOnLastVisualRow(Editor& ed, InputEventType endEvent) {
+    // Línea de 30 'a': 3 filas visuales (12 + 12 + 6).
+    // Posicionamos en la última fila visual (columna 24).
+    (void)ed.wrapIndex();
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 24;
+    press(ed, endEvent);
+    CHECK_EQ(ed.active().cursor.line, 0);
+    CHECK_EQ(ed.active().cursor.col, 30);
+    CHECK_EQ(ed.active().cursor.col, ed.active().document.lineLength(0));
+}
+
+void testEndOnSingleRow(Editor& ed, InputEventType endEvent) {
+    // Línea de 10 chars: una sola fila visual (no hay wrap real).
+    ed.active().document.restore({"hola mundo"});
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+    press(ed, endEvent);
+    CHECK_EQ(ed.active().cursor.line, 0);
+    CHECK_EQ(ed.active().cursor.col, 10);
+    CHECK_EQ(ed.active().cursor.col, ed.active().document.lineLength(0));
+}
+
+static std::vector<std::string> wrappedLines(int count) {
+    std::vector<std::string> lines;
+    for (int i = 0; i < count; ++i) 
+        lines.push_back(std::string(30, 'a'));
+    return lines;
+}
+
+static bool samePosition(const Position& p, const Cursor& c) {
+    return p.line == c.line && p.col == c.col;
+}
+
 } // namespace
 
-// El test usa textWidth = 12 (19 columnas - gutter 7). Una línea de 30
-// caracteres ocupa tres filas visuales (12 + 12 + 6).
+// El test usa textWidth = 12 (19 columnas - gutter 7).
+// Una linea de 30 caracteres ocupa tres filas visuales (12 + 12 + 6).
 TEST(softwrap_vertical_keeps_preferred_column) {
     Editor ed;
     setupWrapEditor(ed, {
@@ -28,8 +74,8 @@ TEST(softwrap_vertical_keeps_preferred_column) {
         "short",
         std::string(30, 'b'),
     });
-    ed.active().cursor.col = 20; // fila visual 1, columna relativa 8
 
+    ed.active().cursor.col = 20;         // fila visual 1, columna relativa 8
     // Down: debe llegar a la siguiente linea logica conservando la columna pref.
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.active().cursor.line, 1);
@@ -48,9 +94,9 @@ TEST(softwrap_vertical_up_keeps_preferred_column) {
         "short",
         std::string(30, 'b'),
     });
+
     ed.active().cursor.line = 2;
     ed.active().cursor.col = 20; // fila visual 1 dentro de la línea 2
-
     // Up: debe retroceder a la línea lógica anterior conservando la columna pref.
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.active().cursor.line, 1);
@@ -95,15 +141,13 @@ TEST(softwrap_home_end_go_to_logical_line_bounds) {
     CHECK_EQ(ed.active().cursor.col, 0);
 }
 
-// Inicio/Fin en modo Seleccion con soft-wrap: operan sobre los extremos de la
-// LINEA LOGICA, no de la fila visual. El ancla de seleccion se mantiene.
+// Inicio/Fin en modo Seleccion con soft-wrap: operan sobre los extremos de la LINEA LOGICA,
+// no de la fila visual. El ancla de seleccion se mantiene.
 TEST(softwrap_home_end_selection_logical_line_bounds) {
     Editor ed;
     setupWrapEditor(ed, {std::string(30, 'a')}); // 3 filas visuales
-
     // Cursor en fila intermedia (continuacion) de la linea logica.
-    ed.active().cursor.col = 18; // fila visual 1
-
+    ed.active().cursor.col = 18;                 // fila visual 1
     // Entrar en Seleccion: el ancla queda en (0, 18).
     selectPress(ed, InputEventType::MoveHome);
     // Inicio -> inicio de la linea logica (col 0), ancla se mantiene en 18.
@@ -121,50 +165,15 @@ TEST(softwrap_home_end_selection_logical_line_bounds) {
     CHECK_EQ(ed.active().selection->position.col, ed.active().document.lineLength(0));
 }
 
-// End en un .md debe llegar al final EXCLUSIVO de la línea (col ==
-// lineLength), no a la última celda. El bug se manifestaba en el camino con
-// soft-wrap, que solo se activa para .md: se comprueba el evento End tal como
-// llega desde cada frontend (GUI por GuiKeymap, TUI por TtyKeymap).
-//
-// Dos casos:
-// 1. Línea corta (sin wrap): la única fila visual es también la última.
-// 2. Línea larga (con wrap): el cursor empieza en la última fila visual
-//    y End debe alcanzar el final exclusivo de la línea (col 30).
-
-namespace {
-void testEndOnLastVisualRow(Editor& ed, InputEventType endEvent) {
-    // Línea de 30 'a': 3 filas visuales (12 + 12 + 6).
-    // Posicionamos en la última fila visual (columna 24).
-    (void)ed.wrapIndex();
-    ed.active().cursor.line = 0;
-    ed.active().cursor.col = 24;
-    press(ed, endEvent);
-    CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 30);
-    CHECK_EQ(ed.active().cursor.col, ed.active().document.lineLength(0));
-}
-
-void testEndOnSingleRow(Editor& ed, InputEventType endEvent) {
-    // Línea de 10 chars: una sola fila visual (no hay wrap real).
-    ed.active().document.restore({"hola mundo"});
-    ed.active().cursor.line = 0;
-    ed.active().cursor.col = 0;
-    press(ed, endEvent);
-    CHECK_EQ(ed.active().cursor.line, 0);
-    CHECK_EQ(ed.active().cursor.col, 10);
-    CHECK_EQ(ed.active().cursor.col, ed.active().document.lineLength(0));
-}
-} // namespace
-
 TEST(softwrap_markdown_end_gui_reaches_line_end) {
     Editor ed;
     setupWrapEditor(ed, {std::string(30, 'a')});
-
     GuiKeyPress key;
     key.sym = GuiKeySym::End;
     GuiKeymap keymap;
     const auto type = keymap.mapKey(key);
     CHECK(type.has_value());
+
     if (type) {
         testEndOnLastVisualRow(ed, *type);
         testEndOnSingleRow(ed, *type);
@@ -174,10 +183,10 @@ TEST(softwrap_markdown_end_gui_reaches_line_end) {
 TEST(softwrap_markdown_end_tui_reaches_line_end) {
     Editor ed;
     setupWrapEditor(ed, {std::string(30, 'a')});
-
     TtyKeymap keymap;
     const auto type = keymap.sequence("[F");
     CHECK(type.has_value());
+
     if (type) {
         testEndOnLastVisualRow(ed, *type);
         testEndOnSingleRow(ed, *type);
@@ -189,8 +198,8 @@ TEST(softwrap_home_at_continuation_boundary_goes_to_line_start) {
     setupWrapEditor(ed, {std::string(30, 'a')});
     ed.active().cursor.col = 12; // límite: fin fila 0 / inicio fila 1 (misma linea logica)
 
-    // Inicio -> inicio de la LINEA LOGICA (col 0), no se queda en el inicio
-    // de la fila visual 1 (col 12).
+    // Inicio -> inicio de la LINEA LOGICA (col 0), 
+    // no se queda en el inicio de la fila visual 1 (col 12).
     press(ed, InputEventType::MoveHome);
     CHECK_EQ(ed.active().cursor.col, 0); // inicio de la linea logica
 }
@@ -203,15 +212,15 @@ TEST(softwrap_zero_text_width_uses_identity_navigation) {
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 3);
 
-    // Navegación y render deben usar el mismo modo identidad: bajar una
-    // línea lógica conserva la columna, no la colapsa a 0.
+    // Navegación y render deben usar el mismo modo identidad:
+    // bajar una línea lógica conserva la columna, no la colapsa a 0.
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.active().cursor.line, 1);
     CHECK_EQ(ed.active().cursor.col, 3);
 }
 
-// Click en la última celda visual de una línea .md corta (una sola fila
-// visual) debe colocar el cursor en el final exclusivo (col == lineLength).
+// Click en la última celda visual de una línea .md corta (una sola fila visual)
+// debe colocar el cursor en el final exclusivo (col == lineLength).
 TEST(softwrap_mouse_click_at_line_end_places_cursor_at_exclusive_end) {
     Editor ed;
     ed.active().filename = "notes.md";
@@ -222,17 +231,16 @@ TEST(softwrap_mouse_click_at_line_end_places_cursor_at_exclusive_end) {
     ed.active().cursor.col = 0;
 
     // Click en la celda después del último carácter (columna visual 10 = gutter + 10).
-    // gutter=7, text cols 0..9 ocupan celdas 7..16. Click en celda 17 -> visualColInRow=10.
+    // gutter=7, text cols 0..9 ocupan celdas 7..16. 
+    // Click en celda 17 -> visualColInRow=10.
     InputEvent press;
     press.type = InputEventType::MousePress;
     press.cell = CellPos{17, 0}; // gutter 7 + textWidth 10 = 17
     ed.handleEvent(press);
-
     InputEvent release;
     release.type = InputEventType::MouseRelease;
     release.cell = CellPos{17, 0};
     ed.handleEvent(release);
-
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 10); // final exclusivo
     CHECK_EQ(ed.active().cursor.col, ed.active().document.lineLength(0));
@@ -243,11 +251,10 @@ TEST(softwrap_mouse_drag_beyond_eof_selects_last_char) {
     Editor ed;
     ed.active().filename = "notes.md";
     ed.active().document.restore({"abc", "def", "ghi"});
-    ed.resize(7, 20); // contentH 5; las 3 líneas caben y sobran filas ~
+    ed.resize(7, 20);           // contentH 5; las 3 líneas caben y sobran filas ~
     ed.active().viewport.top = 0;
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     InputEvent press;
     press.type = InputEventType::MousePress;
     press.cell = CellPos{7, 0}; // gutter 7, primera celda de texto -> línea 0, col 0
@@ -257,38 +264,33 @@ TEST(softwrap_mouse_drag_beyond_eof_selects_last_char) {
 
     InputEvent drag;
     drag.type = InputEventType::MouseDrag;
-    drag.cell = CellPos{7, 3}; // primera fila ~ después del EOF
+    drag.cell = CellPos{7, 3};  // primera fila ~ después del EOF
     ed.handleEvent(drag);
-
     CHECK(ed.hasSelection());
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->anchor == Position{0, 0}));
-    // EOF lógico de la selección: después de 'i', no el inicio de la
-    // última celda ('i') que devolvería positionAt para un cursor.
+    // EOF lógico de la selección: después de 'i',
+    // no el inicio de la última celda ('i') que devolvería positionAt para un cursor.
     CHECK((ed.active().selection->position == Position{2, 3}));
-    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} ==
-           Position{2, 3}));
+    CHECK((Position{ed.active().cursor.line, ed.active().cursor.col} == Position{2, 3}));
 }
 
 TEST(softwrap_mouse_drag_below_content_at_bottom_selects_eof) {
     Editor ed;
     ed.active().filename = "notes.md";
     ed.active().document.restore({"abc", "def", "ghi"});
-    ed.resize(7, 20); // contentH 5 == totalVisualRows + 2
+    ed.resize(7, 20);             // contentH 5 == totalVisualRows + 2
     ed.active().viewport.top = 0; // maxTop
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     InputEvent press;
     press.type = InputEventType::MousePress;
     press.cell = CellPos{7, 0};
     ed.handleEvent(press);
-
     InputEvent drag;
     drag.type = InputEventType::MouseDrag;
-    drag.cell = CellPos{20, 5}; // chrome inferior, a la derecha del texto
+    drag.cell = CellPos{20, 5};   // chrome inferior, a la derecha del texto
     ed.handleEvent(drag);
-
     CHECK(ed.hasSelection());
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->position == Position{2, 3}));
@@ -299,7 +301,6 @@ TEST(softwrap_renderer_uses_effective_wrap_mode) {
     SpyScreenRenderer& spy = injectSpy(ed);
     NullSink sink;
     ed.setSink(sink);
-
     setupWrapEditor(ed, {std::string(30, 'a')});
     ed.renderFrame();
     CHECK(spy.lastWrapIndex != nullptr);
@@ -312,18 +313,16 @@ TEST(softwrap_renderer_uses_effective_wrap_mode) {
     CHECK(spy.lastWrapIndex == nullptr);
 }
 
-// Softwrap se extiende a buffers SIN extension (category None: buffer nuevo
-// con filename vacio / "SinNombre1" o archivo sin sufijo). Antes solo los
-// archivos ".md" habilitaban el wrap; ahora esos buffers tambien deben ver
-// las filas completas sin scroll horizontal.
+// Softwrap se extiende a buffers SIN extension 
+// (category None: buffer nuevo con filename vacio / "SinNombre1" o archivo sin sufijo). 
+// Antes solo los archivos ".md" habilitaban el wrap; 
+// ahora esos buffers tambien deben ver las filas completas sin scroll horizontal.
 TEST(softwrap_nameless_buffer_applies_softwrap) {
     Editor ed;
     SpyScreenRenderer& spy = injectSpy(ed);
     NullSink sink;
     ed.setSink(sink);
-
     const std::vector<std::string> lines = {std::string(30, 'a')}; // 3 filas visuales (12 + 12 + 6)
-
     // Nombres candidatos: archivo sin extension ("notas") y buffers nuevos
     // (filename vacio -> "SinNombre1", "SinNombre2", ...).
     const std::vector<std::string> names = {"notas", "", "SinNombre1"};
@@ -334,7 +333,6 @@ TEST(softwrap_nameless_buffer_applies_softwrap) {
         ed.active().viewport.top = 0;
         ed.active().cursor.line = 0;
         ed.active().cursor.col = 0;
-
         ed.renderFrame();
         // El renderer recibe el wrap index habilitado (antes: nullptr para
         // cualquier buffer que no sea .md).
@@ -342,21 +340,10 @@ TEST(softwrap_nameless_buffer_applies_softwrap) {
         CHECK(spy.lastWrapIndex->enabled());
         // 30 chars con textWidth 12 -> 3 filas visuales (12 + 12 + 6).
         CHECK_EQ(spy.lastWrapIndex->rowCount(), 3);
-
         // El wrap activo debe estar en el indice: el limite entre filas
         // (col 12) resuelve a la fila visual 1, no a la linea logica 0.
         CHECK_EQ(ed.wrapIndex().visualRowOf({0, 12}), 1);
     }
-}
-
-static std::vector<std::string> wrappedLines(int count) {
-    std::vector<std::string> lines;
-    for (int i = 0; i < count; ++i) lines.push_back(std::string(30, 'a'));
-    return lines;
-}
-
-static bool samePosition(const Position& p, const Cursor& c) {
-    return p.line == c.line && p.col == c.col;
 }
 
 TEST(softwrap_page_down_selection_tracks_cursor) {
@@ -364,7 +351,6 @@ TEST(softwrap_page_down_selection_tracks_cursor) {
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().viewport.top = 0;
     enterSeleccion(ed);
-
     press(ed, InputEventType::PageDown);
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->anchor == Position{0, 0}));
@@ -390,9 +376,8 @@ TEST(softwrap_page_up_selection_tracks_cursor_and_top_limit) {
     ed.active().viewport.top = 3;
     ed.active().viewport.topOffset = 0;
     enterSeleccion(ed);
-
-    // Una página de filas visuales (8) hacia arriba: fila 16 -> fila 8 =
-    // línea 2, fila visual 2 (columna absoluta 24).
+    // Una página de filas visuales (8) hacia arriba: fila 16 -> fila 8 = linea 2
+    // fila visual 2 (columna absoluta 24).
     press(ed, InputEventType::PageUp);
     CHECK((ed.active().selection->anchor == Position{5, 12}));
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
@@ -418,15 +403,15 @@ TEST(softwrap_page_up_selection_tracks_cursor_and_top_limit) {
 TEST(softwrap_page_down_selection_at_bottom_limit) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
-    ed.active().cursor.line = 19; // fila visual 57, primera de la última línea
+    ed.active().cursor.line = 19;       // fila visual 57, primera de la última línea
     ed.active().cursor.col = 0;
     ed.active().viewport.top = 17;
     ed.active().viewport.topOffset = 1; // última página visual del documento
     enterSeleccion(ed);
 
     // Sin scroll posible, pero aún quedan dos filas visuales dentro de la
-    // última línea lógica: AvPág debe llegar a la última fila visual (fila 59,
-    // columna absoluta 24), no quedarse en la 57.
+    // última línea lógica: AvPág debe llegar a la última fila visual
+    // (fila 59, columna absoluta 24), no quedarse en la 57.
     press(ed, InputEventType::PageDown);
     CHECK(ed.active().selection.has_value());
     CHECK((ed.active().selection->anchor == Position{19, 0}));
@@ -440,8 +425,7 @@ TEST(softwrap_page_selection_when_document_fits_viewport) {
     enterSeleccion(ed);
 
     // Aunque el documento cabe entero, la página se mide en filas visuales:
-    // AvPág llega a la última fila visual (fila 2, columna 24) y RePág vuelve
-    // al inicio.
+    // AvPág llega a la última fila visual (fila 2, columna 24) y RePág vuelve al inicio
     press(ed, InputEventType::PageDown);
     CHECK(ed.active().selection.has_value());
     CHECK(samePosition(ed.active().selection->position, ed.active().cursor));
@@ -455,9 +439,9 @@ TEST(softwrap_page_selection_when_document_fits_viewport) {
 // ---------------------------------------------------------------------------
 // Navegacion vertical con soft-wrap (flechas Arriba/Abajo) en .md.
 // Una linea logica larga con textWidth=5 ocupa varias filas visuales
-// ("abcdefghijklmno" -> filas [0,5) [5,10) [10,15)). Down debe llegar a la
-// SIGUIENTE linea logica y Up a la anterior: la cantidad de filas visuales de
-// la linea origen no altera la linea logica alcanzada.
+// ("abcdefghijklmno" -> filas [0,5) [5,10) [10,15)). 
+// Down debe llegar a la SIGUIENTE linea logica y Up a la anterior: 
+// la cantidad de filas visuales de la linea origen no altera la linea logica alcanzada.
 // ---------------------------------------------------------------------------
 
 // Down debe avanzar a la siguiente linea logica (no permanecer en la misma).
@@ -465,20 +449,17 @@ TEST(softwrap_editor_arrow_down_moves_to_next_logical_line) {
     Editor ed;
     setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
     ed.active().cursor.line = 0;
-    ed.active().cursor.col = 0; // fila visual 0, col relativa 0
-
+    ed.active().cursor.col = 0;           // fila visual 0, col relativa 0
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.active().cursor.line, 1); // down: siguiente linea logica
 }
 
-// Down al terminar las filas de la linea actual cruza a la primera fila de la
-// siguiente linea logica.
+// Down al terminar las filas de la linea actual cruza a la primera fila de la siguiente linea logica
 TEST(softwrap_editor_arrow_down_crosses_logical_line) {
     Editor ed;
     setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 12);
     ed.active().cursor.line = 0;
-    ed.active().cursor.col = 15; // ultima fila visual de la linea 0 (fin exclusivo)
-
+    ed.active().cursor.col = 15;          // ultima fila visual de la linea 0 (fin exclusivo)
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.active().cursor.line, 1); // cruzo a la linea logica 1
     CHECK_EQ(ed.active().cursor.col, 5);  // col preferida (5) aplicada en "12345"
@@ -489,37 +470,35 @@ TEST(softwrap_editor_arrow_up_moves_to_previous_logical_line) {
     Editor ed;
     setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
     ed.active().cursor.line = 1;
-    ed.active().cursor.col = 0; // unica fila de la linea corta
-
+    ed.active().cursor.col = 0;           // unica fila de la linea corta
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.active().cursor.line, 0); // up: linea logica anterior
 }
 
-// Arriba al empezar de una linea cruza a la ultima fila visual de la linea
-// anterior (preservando la columna preferida).
+// Arriba al empezar de una linea cruza a la ultima fila visual de la linea anterior
+// (preservando la columna preferida).
 TEST(softwrap_editor_arrow_up_crosses_logical_line) {
     Editor ed;
     setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
     ed.active().cursor.line = 1;
-    ed.active().cursor.col = 0; // unica fila de la linea corta
-
+    ed.active().cursor.col = 0;           // unica fila de la linea corta
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.active().cursor.line, 0); // cruzo a la linea logica 0
-    CHECK_EQ(ed.active().cursor.col, 0); // pref 0 en la linea logica 0
+    CHECK_EQ(ed.active().cursor.col, 0);  // pref 0 en la linea logica 0
 }
 
-// En una posicion exactamente en el limite del wrap (col 5 == fin fila 0 ==
-// inicio fila 1), la fila visual debe resolverse con VisualAffinity::Start
-// (pertenece a la fila siguiente) y el movimiento debe respetarlo. Con el nuevo
-// criterio, Down desde el limite debe intentar la siguiente linea logica.
+// En una posicion exactamente en el limite del wrap (col 5 == fin fila 0 == inicio fila 1),
+// la fila visual debe resolverse con VisualAffinity::Start
+// (pertenece a la fila siguiente) y el movimiento debe respetarlo.
+// Con el nuevo criterio, Down desde el limite debe intentar la siguiente linea logica.
 TEST(softwrap_editor_vertical_wrap_boundary) {
     Editor ed;
     setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 5; // limite: fin fila 0 / inicio fila 1 (misma linea)
-
-    // El primer MoveDown ejecuta el comando -> wrapFor() -> ensure() habilita
-    // el indice; a partir de ahi visualRowOf() responde con el wrap activo.
+    // El primer MoveDown ejecuta el comando -> wrapFor() -> ensure()
+    // habilita el indice; 
+    // a partir de ahi visualRowOf() responde con el wrap activo.
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.wrapIndex().visualRowOf({0, 5}), 1);
     CHECK_EQ(ed.active().cursor.line, 1); // down: siguiente linea logica
@@ -597,6 +576,7 @@ TEST(softwrap_editor_vertical_at_document_limits) {
     // Up: linea 2 -> linea 1 -> linea 0.
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.active().cursor.line, 1);
+
     press(ed, InputEventType::MoveUp);
     CHECK_EQ(ed.active().cursor.line, 0);
 
@@ -613,7 +593,6 @@ TEST(softwrap_editor_vertical_dest_long_pref_column) {
     setupWrapEditor(ed, {"abcdefghijklmno", "ABCDEFGHIJKLMNO"}, 12); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 4; // pref 4 (< ancho util 5)
-
     press(ed, InputEventType::MoveDown);
     CHECK_EQ(ed.active().cursor.line, 1); // primera linea larga
     CHECK_EQ(ed.active().cursor.col, 4);  // primera fila visual de la linea destino
@@ -627,22 +606,20 @@ TEST(softwrap_editor_vertical_dest_long_pref_column) {
 // ---------------------------------------------------------------------------
 
 // AvPag avanza 8 filas visuales desde la fila 0. Con textWidth=12 y líneas de
-// 30 chars (3 filas cada una), la fila 8 es la línea 2, fila visual 2, cuya
-// columna absoluta inicial es 24.
+// 30 chars (3 filas cada una), la fila 8 es la línea 2, fila visual 2, cuya columna absoluta inicial es 24.
 TEST(softwrap_page_down_moves_one_visual_page) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 2);
     CHECK_EQ(ed.active().cursor.col, 24);
 }
 
-// Igual que el caso ASCII pero con caracteres anchos UTF-8 (cada uno ocupa 2
-// columnas y 3 bytes): 30 ideogramas = 5 filas visuales. Avanzar 8 filas
-// aterriza en la línea 1, fila visual 3 (columna 36 -> byte 54).
+// Igual que el caso ASCII pero con caracteres anchos UTF-8
+// (cada uno ocupa 2 columnas y 3 bytes): 30 ideogramas = 5 filas visuales.
+// Avanzar 8 filas aterriza en la línea 1, fila visual 3 (columna 36 -> byte 54).
 TEST(softwrap_page_down_utf8_wide_chars_uses_visual_rows) {
     Editor ed;
     std::string cjk;
@@ -650,30 +627,26 @@ TEST(softwrap_page_down_utf8_wide_chars_uses_visual_rows) {
     setupWrapEditor(ed, std::vector<std::string>(20, cjk));
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 1);
     CHECK_EQ(ed.active().cursor.col, 54);
 
-    const int cursorRow = ed.wrapIndex().visualRowOf(
-        {ed.active().cursor.line, ed.active().cursor.col});
-    const int baseRow = ed.wrapIndex().firstRowOfViewport(
-        ed.active().viewport.top, ed.active().viewport.topOffset);
+    const int cursorRow = ed.wrapIndex().visualRowOf({ed.active().cursor.line, ed.active().cursor.col});
+    const int baseRow = ed.wrapIndex().firstRowOfViewport(ed.active().viewport.top, ed.active().viewport.topOffset);
     CHECK(baseRow >= 0);
     CHECK(cursorRow >= baseRow);
     CHECK(cursorRow < baseRow + ed.active().viewport.height);
 }
 
 // RePag retrocede 8 filas visuales. Cursor en la fila visual 16 (línea 5,
-// fila 1) y viewport mostrando desde la fila 9: al subir una página queda en
-// la fila 8, línea 2, fila visual 2 (columna absoluta 24).
+// (linea 5, fila 1) y viewport mostrando desde la fila 9: 
+// al subir una página queda en la fila 8, línea 2, fila visual 2 (columna absoluta 24).
 TEST(softwrap_page_up_moves_one_visual_page) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 5;
     ed.active().cursor.col = 12; // fila visual 1 de la línea 5
     ed.active().viewport.top = 3;
-
     press(ed, InputEventType::PageUp);
     CHECK_EQ(ed.active().cursor.line, 2);
     CHECK_EQ(ed.active().cursor.col, 24);
@@ -685,13 +658,10 @@ TEST(softwrap_page_up_moves_one_visual_page) {
 TEST(softwrap_page_up_moves_one_visual_page_from_middle) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(24));
-
     ed.active().cursor.line = 12;
     ed.active().cursor.col = 5;
     ed.active().viewport.top = 10;
-
     press(ed, InputEventType::PageUp);
-
     CHECK_EQ(ed.active().cursor.line, 9);
     CHECK_EQ(ed.active().cursor.col, 17);
 }
@@ -702,10 +672,9 @@ TEST(softwrap_page_down_at_document_end_stays) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 19;
-    ed.active().cursor.col = 24; // última fila visual (fila 59) de la línea 19
+    ed.active().cursor.col = 24;        // última fila visual (fila 59) de la línea 19
     ed.active().viewport.top = 17;
     ed.active().viewport.topOffset = 1; // última página visual del documento
-
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 19);
     CHECK_EQ(ed.active().cursor.col, 24);
@@ -718,10 +687,9 @@ TEST(softwrap_page_down_last_line_reaches_last_visual_row) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
     ed.active().cursor.line = 19;
-    ed.active().cursor.col = 0; // fila visual 57
+    ed.active().cursor.col = 0;           // fila visual 57
     ed.active().viewport.top = 17;
-    ed.active().viewport.topOffset = 1; // límite inferior
-
+    ed.active().viewport.topOffset = 1;   // límite inferior
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 19);
     CHECK_EQ(ed.active().cursor.col, 24); // fila visual 59
@@ -737,7 +705,6 @@ TEST(softwrap_page_down_from_previous_line_reaches_last_visual_row) {
     ed.active().cursor.col = 0;
     ed.active().viewport.top = 17;
     ed.active().viewport.topOffset = 1; // límite inferior
-
     press(ed, InputEventType::PageDown);
     CHECK_EQ(ed.active().cursor.line, 19);
     CHECK_EQ(ed.active().cursor.col, 24);
@@ -752,7 +719,6 @@ TEST(softwrap_page_up_within_first_line_reaches_document_start) {
     ed.active().cursor.col = 12; // fila visual 1 de la línea 0
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0;
-
     press(ed, InputEventType::PageUp);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
@@ -768,7 +734,6 @@ TEST(softwrap_page_up_from_later_line_reaches_first_visual_row) {
     ed.active().cursor.col = 0;
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0; // límite superior
-
     press(ed, InputEventType::PageUp);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
@@ -785,17 +750,17 @@ TEST(softwrap_page_up_from_later_line_reaches_first_visual_row) {
 TEST(softwrap_page_down_cursor_stays_in_viewport) {
     Editor ed;
     std::vector<std::string> lines;
-    for (int i = 0; i < 18; ++i) lines.push_back(std::string(12, 'a')); // 1 fila visual cada una
-    lines.push_back(std::string(130, 'b')); // ultima linea: muchas filas visuales
+    for (int i = 0; i < 18; ++i) 
+        lines.push_back(std::string(12, 'a')); // 1 fila visual cada una
+    lines.push_back(std::string(130, 'b'));    // ultima linea: muchas filas visuales
     setupWrapEditor(ed, lines);
     ed.active().cursor.line = 15;
     ed.active().cursor.col = 0;
     ed.active().viewport.top = 15;
-
     press(ed, InputEventType::PageDown);
-
     // El PageDown debe llegar a la ultima linea logica del documento...
     CHECK_EQ(ed.active().cursor.line, 18);
+
     // ...y su fila visual debe seguir dentro del viewport [top, top + height).
     const int cursorRow = ed.wrapIndex().visualRowOf({ed.active().cursor.line, ed.active().cursor.col});
     const int baseRow = ed.wrapIndex().firstRowOfLine(ed.active().viewport.top);
