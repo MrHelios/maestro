@@ -1,3 +1,7 @@
+// ===========================================================================
+// E2E workflows: flujos de usuario COMPLETOS sobre el editor REAL.
+// ---------------------------------------------------------------------------
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -6,38 +10,23 @@
 
 #include "test_framework.h"
 #include "interaction/test_support.h"
-
-#include <string>
-#include <vector>
 #include "platform/InputEvent.h"
+#include "filesystem/FileSystem.h"
+
 #define private public
 #include "app/Editor.h"
 #undef private
-#include "filesystem/FileSystem.h"
+
+namespace {
 
 using testfw::TempFile;
 
-// ===========================================================================
-// E2E workflows: flujos de usuario COMPLETOS sobre el editor REAL.
-//
-// El Editor no es cabeza-sin-terminal (usa Terminal y Renderer concretos, no
-// inyectables), asi que no se puede lanzar run() en un test. En su lugar un
-// E2E aqui conduce el editor mediante handleEvent(), como en produccion,
-// mientras que algunas verificaciones de estado interno usan acceso
-// white-box (#define private public) para comprobar invariantes que no
-// forman parte de la API publica (state_, running_, saveAsFileName_,
-// statusMessage_, fileBrowser._, buffers, etc.). El documento proviene y
-// se persiste en una ruta real del sistema de archivos: al final se lee
-// el archivo FUERA del editor y se comparan los BYTES.
-//
-// Eso convierte cada workflow en una propiedad de extremo a extremo (editar
-// + guardar + releer en disco byte a byte), no solo de la logica interna.
-// ---------------------------------------------------------------------------
-namespace {
-
 static void saveViaS(Editor& ed) {
     press(ed, InputEventType::Prefix);
-    InputEvent e; e.type = InputEventType::InsertChar; e.text = "s"; ed.handleEvent(e);
+    InputEvent e; 
+    e.type = InputEventType::InsertChar; 
+    e.text = "s"; 
+    ed.handleEvent(e);
 }
 
 // Lee el archivo fuera del editor como bytes crudos (verificacion externa).
@@ -59,7 +48,7 @@ void writeBytes(const std::string& path, const std::string& content) {
 } // namespace
 
 // ===========================================================================
-// E2E-01 — Editar y guardar (P0)
+// E2E — Editar y guardar
 //
 //   open existing file
 //   -> insert
@@ -81,12 +70,12 @@ void writeBytes(const std::string& path, const std::string& content) {
 //   quit        : Ctrl+K Ctrl+Q -> running_=false
 //   bytes final : "Hihola mu\nX"  (sin '\n' final, ver normalizeEndsWithNewline)
 // ---------------------------------------------------------------------------
-TEST(e2e_01_edit_and_save_byte_exact) {
+
+TEST(e2e_edit_and_save_byte_exact) {
     TempFile f;
     writeBytes(f.path, "hola\n");
-
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(f.path));                 // open existing file (Success)
+    CHECK(ed.loadIntoActiveBuffer(f.path));          // open existing file (Success)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
@@ -123,6 +112,7 @@ TEST(e2e_01_edit_and_save_byte_exact) {
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().cursor.line, 1);
     CHECK_EQ(ed.active().cursor.col, 0);
+
     type(ed, "X");
     CHECK_EQ(ed.active().document.lineAt(1), "X");
 
@@ -133,13 +123,12 @@ TEST(e2e_01_edit_and_save_byte_exact) {
     // quit: Ctrl+K Ctrl+Q.
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
-
     // read file externally y verificar bytes exactos.
     CHECK_EQ(readBytes(f.path), "Hihola mu\nX");
 }
 
 // ===========================================================================
-// E2E-02 — Undo/Redo completo (P0)
+// E2E — Undo/Redo completo
 //
 //   open -> edit -> edit -> undo -> undo -> redo -> redo -> save -> quit
 //   comparar archivo final.
@@ -154,15 +143,15 @@ TEST(e2e_01_edit_and_save_byte_exact) {
 //   undo      :                            -> "hola", (0,0)
 //   redo      :                            -> "Xhola", (0,1)
 //   redo      :                            -> "XYhola", (0,2)
-//   save+quit :                            -> archivo = "XYhola\n" (LF final
-//              conservado por endsWithNewline).
-// Tras el ciclo undo/redo el documento vuelve al mismo estado previo al
-// guardado; el archivo en disco debe ser EXACTAMENTE "XYhola\n".
+//   save+quit :                            -> archivo = "XYhola\n" 
+// (LF final conservado por endsWithNewline).
+// Tras el ciclo undo/redo el documento vuelve al mismo estado previo al guardando
+// el archivo en disco debe ser EXACTAMENTE "XYhola\n".
 // ---------------------------------------------------------------------------
-TEST(e2e_02_undo_redo_full_byte_exact) {
+
+TEST(e2e_undo_redo_full_byte_exact) {
     TempFile f;
     writeBytes(f.path, "hola\n");
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -184,6 +173,7 @@ TEST(e2e_02_undo_redo_full_byte_exact) {
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "Xhola");
     CHECK_EQ(ed.active().cursor.col, 1);
+
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
     CHECK_EQ(ed.active().cursor.col, 0);
@@ -193,6 +183,7 @@ TEST(e2e_02_undo_redo_full_byte_exact) {
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "Xhola");
     CHECK_EQ(ed.active().cursor.col, 1);
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "XYhola");
     CHECK_EQ(ed.active().cursor.col, 2);
@@ -201,15 +192,15 @@ TEST(e2e_02_undo_redo_full_byte_exact) {
     // save + quit
     saveViaS(ed);
     CHECK(!ed.active().modified);
+
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
-
     // comparar archivo final (byte a byte, conservando el '\n' final).
     CHECK_EQ(readBytes(f.path), "XYhola\n");
 }
 
 // ===========================================================================
-// E2E-03 — Selection replacement (P0)
+// E2E — Selection replacement
 //
 //   open -> select text -> type replacement -> undo -> redo -> save
 //
@@ -229,10 +220,10 @@ TEST(e2e_02_undo_redo_full_byte_exact) {
 // conserva). Ademas verifica que el reemplazo en vivo fue una sola edicion
 // (una entrada de undo) y que el single undo restaura la seleccion.
 // ---------------------------------------------------------------------------
-TEST(e2e_03_selection_replacement_byte_exact) {
+
+TEST(e2e_selection_replacement_byte_exact) {
     TempFile f;
     writeBytes(f.path, "hello world\n");
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -243,8 +234,9 @@ TEST(e2e_03_selection_replacement_byte_exact) {
     CHECK_EQ(ed.active().cursor.col, 6);
 
     // seleccionar "world" = [6,11).
-    ed.handleEvent(insert('s'));             // Navegacion -> Seleccion
+    ed.handleEvent(insert('s'));                  // Navegacion -> Seleccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
+
     for (int i = 0; i < 5; ++i)
         press(ed, InputEventType::MoveRight);     // extiende la seleccion
     CHECK(ed.hasSelection());
@@ -253,8 +245,7 @@ TEST(e2e_03_selection_replacement_byte_exact) {
     CHECK_EQ(ed.active().selection->position.line, 0);
     CHECK_EQ(ed.active().selection->position.col, 11);
 
-    // type replacement: "Maestro" reemplaza el rango y coalesce en UNA
-    // edicion (una entrada de undo).
+    // type replacement: "Maestro" reemplaza el rango y coalesce en UNA edicion
     ed.handleEvent(insert('M'));
     const size_t undoAfterFirst = ed.active().undoStack.size();
     for (char c : std::string("aestro"))
@@ -281,15 +272,15 @@ TEST(e2e_03_selection_replacement_byte_exact) {
     // save + quit.
     saveViaS(ed);
     CHECK(!ed.active().modified);
+
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
-
     // comparar archivo final (byte a byte, conservando el '\n' final).
     CHECK_EQ(readBytes(f.path), "hello Maestro\n");
 }
 
 // ===========================================================================
-// E2E-04 — Multiline selection: delete/undo/redo (P0)
+// E2E — Multiline selection: delete/undo/redo
 //
 //   open -> select across lines -> delete -> undo -> redo -> save -> quit
 //   comparar archivo final.
@@ -311,20 +302,21 @@ TEST(e2e_03_selection_replacement_byte_exact) {
 // guardar, el archivo en disco debe ser EXACTAMENTE "c\n" (queda un '\n'
 // final, el '\n' de la linea "ccc" cortada).
 // ---------------------------------------------------------------------------
-TEST(e2e_04_multiline_selection_delete_undo_redo_byte_exact) {
+
+TEST(e2e_multiline_selection_delete_undo_redo_byte_exact) {
     TempFile f;
     writeBytes(f.path, "aaa\nbbb\nccc\n");
-
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(f.path));                 // open existing file (Success)
+    CHECK(ed.loadIntoActiveBuffer(f.path));          // open existing file (Success)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
     CHECK(!ed.active().modified);
 
     // select: entrar a Seleccion y extender un rango que cruza lineas.
-    ed.handleEvent(insert('s'));                // Navegacion -> Seleccion
+    ed.handleEvent(insert('s'));                     // Navegacion -> Seleccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
+
     for (int i = 0; i < 3; ++i)
         press(ed, InputEventType::MoveRight);        // (0,3) fin de "aaa"
     press(ed, InputEventType::MoveDown);             // (1,3) fin de "bbb"
@@ -348,8 +340,7 @@ TEST(e2e_04_multiline_selection_delete_undo_redo_byte_exact) {
 
     // undo: reconstruye texto + cursor + seleccion exactos.
     press(ed, InputEventType::Undo);
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"aaa", "bbb", "ccc"}));
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"aaa", "bbb", "ccc"}));
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.line, 0);
     CHECK_EQ(ed.active().selection->anchor.col, 0);
@@ -368,15 +359,15 @@ TEST(e2e_04_multiline_selection_delete_undo_redo_byte_exact) {
     // save + quit.
     saveViaS(ed);
     CHECK(!ed.active().modified);
+
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
-
     // comparar archivo final (byte a byte): queda solo "c\n".
     CHECK_EQ(readBytes(f.path), "c\n");
 }
 
 // ===========================================================================
-// E2E-05 — UTF-8 workflow: navigate/select/delete/undo/copy/paste (P0)
+// E2E — UTF-8 workflow: navigate/select/delete/undo/copy/paste
 //
 //   open -> navigate -> select -> delete -> undo -> select -> copy
 //       -> paste -> save -> quit -> comparar bytes.
@@ -409,9 +400,9 @@ TEST(e2e_04_multiline_selection_delete_undo_redo_byte_exact) {
 //                 + 'p' -> insertBlock -> line4 "😀mañana", cursor (4,11)
 //   save+quit   : archivo final = "café\nmañana\n€\n—\n😀mañana\n"
 // ---------------------------------------------------------------------------
-TEST(e2e_05_utf8_workflow_byte_exact) {
-    TempFile f;
 
+TEST(e2e_utf8_workflow_byte_exact) {
+    TempFile f;
     // Bytes originales, escritos como una sola cadena byte-exacta.
     const std::string original =
         "caf" "\xC3\xA9" "\n"
@@ -438,7 +429,7 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
     };
 
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(f.path));                 // open existing file (Success)
+    CHECK(ed.loadIntoActiveBuffer(f.path));          // open existing file (Success)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
@@ -451,12 +442,13 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
 
     // select "ña" cruzando el borde de un codepoint: primero movemos el
     // cursor al INICIO de la celda multibyte (col 2) y recien ahi entramos a
-    // Seleccion (el ancla se fija donde estaba el cursor); luego MoveRight
-    // salta la celda completa y el rango queda [1,2..1,4] = "ñ".
+    // Seleccion (el ancla se fija donde estaba el cursor);
+    // luego MoveRight salta la celda completa y el rango queda [1,2..1,4] = "ñ".
     press(ed, InputEventType::MoveRight);            // (1,1)
     press(ed, InputEventType::MoveRight);            // (1,2) inicio de "ñ"
-    ed.handleEvent(insert('s'));                // Navegacion -> Seleccion, ancla (1,2)
+    ed.handleEvent(insert('s'));                     // Navegacion -> Seleccion, ancla (1,2)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
+
     press(ed, InputEventType::MoveRight);            // (1,4) fin de "ñ" (salta 2 bytes)
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.line, 1);
@@ -471,8 +463,7 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().modified);
 
-    // undo: reconstruye "mañana" EXACTA (mismas 7 bytes) + cursor (1,4) +
-    // seleccion [1,2..1,4] restaurada.
+    // undo: reconstruye "mañana" EXACTA (mismas 7 bytes) + cursor (1,4) + seleccion [1,2..1,4] restaurada.
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(1), "ma" "\xC3\xB1" "ana");
     CHECK_EQ(ed.active().document.lineAt(1).size(), 7u);   // byte-exacto
@@ -482,15 +473,16 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
     CHECK_EQ(ed.active().selection->position.col, 4);
 
     // Resetear el ancla de la seleccion restaurada: el undo devuelve el
-    // editor al modo Seleccion (la seleccion restaurada esta vigente), asi
-    // que Escape la limpia directamente (cursor queda en (1,4), Navegacion).
+    // editor al modo Seleccion (la seleccion restaurada esta vigente),
+    // asi que Escape la limpia directamente.
+    // (cursor queda en (1,4), Navegacion).
     press(ed, InputEventType::Escape);               // limpia la seleccion
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 
     // select "mañana" entera para copiarla.
     press(ed, InputEventType::MoveHome);             // (1,0)
-    ed.handleEvent(insert('s'));                // -> Seleccion, anchor (1,0)
+    ed.handleEvent(insert('s'));                     // -> Seleccion, anchor (1,0)
     press(ed, InputEventType::MoveEnd);              // (1,7) = fin de "mañana"
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.col, 0);
@@ -509,23 +501,23 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
     press(ed, InputEventType::MoveDown);             // (4,4) fin de "😀"
     CHECK_EQ(ed.active().cursor.line, 4);
     CHECK_EQ(ed.active().cursor.col, 4);
-    ed.handleEvent(insert('p'));                // pega "mañana" despues de "😀"
-    CHECK_EQ(ed.active().document.lineAt(4),
-             "\xF0\x9F\x98\x80" "ma" "\xC3\xB1" "ana");
+
+    ed.handleEvent(insert('p'));                     // pega "mañana" despues de "😀"
+    CHECK_EQ(ed.active().document.lineAt(4), "\xF0\x9F\x98\x80" "ma" "\xC3\xB1" "ana");
     CHECK(ed.active().modified);
 
     // save + quit.
     saveViaS(ed);
     CHECK(!ed.active().modified);
+
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
     CHECK(!ed.running_);
-
     // comparar todo el archivo FINAL byte a byte.
     CHECK_EQ(readBytes(f.path), finalBytes);
 }
 
 // ===========================================================================
-// E2E-06 — Multi-buffer basico: dos archivos independientes (P0)
+// E2E — Multi-buffer basico: dos archivos independientes
 //
 //   loadIntoActiveBuffer A -> Ctrl+K n -> escribir B -> volver A -> editar A -> volver B
 //       -> editar B -> save A -> save B -> quit
@@ -550,13 +542,13 @@ TEST(e2e_05_utf8_workflow_byte_exact) {
 // Verifica el aislamiento REAL entre buffers (contenido, cursor, modified,
 // nombre) y que el save es por-buffer: guardar A no toca B y viceversa.
 // ---------------------------------------------------------------------------
-TEST(e2e_06_multibuffer_basic_byte_exact) {
+
+TEST(e2e_multibuffer_basic_byte_exact) {
     TempFile fileA;
     TempFile fileB;
     writeBytes(fileA.path, "AAA\n");
-
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(fileA.path));             // loadIntoActiveBuffer A (buffer 0, activo)
+    CHECK(ed.loadIntoActiveBuffer(fileA.path));  // loadIntoActiveBuffer A (buffer 0, activo)
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
     CHECK(!ed.active().modified);
@@ -564,9 +556,9 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
 
     // Ctrl+K n: buffer B nuevo SIN nombre, activo, en Navegacion.
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('n'));                // buffer.nuevo
+    ed.handleEvent(insert('n'));                 // buffer.nuevo
     CHECK_EQ(ed.buffers.count(), 2);
-    CHECK(ed.active().filename.empty());        // B no tiene nombre aun
+    CHECK(ed.active().filename.empty());         // B no tiene nombre aun
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 
     // escribir B: "BBB".
@@ -579,13 +571,14 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // buffer.selector
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::BufferSelector));
+
     InputEvent enter;
     enter.type = InputEventType::InsertNewline;
-    ed.handleEvent(enter);                      // activar A
+    ed.handleEvent(enter);                           // activar A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
-    CHECK(!ed.active().modified);               // A intacto (su modified)
+    CHECK(!ed.active().modified);                    // A intacto (su modified)
 
     // editar A: mover al final y anexar "A2".
     press(ed, InputEventType::MoveEnd);              // (0,3)
@@ -596,7 +589,7 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
     // volver B: el selector abre en el anterior (B), Enter.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));
-    ed.handleEvent(enter);                      // activar B
+    ed.handleEvent(enter);                             // activar B
     CHECK_EQ(ed.active().document.lineAt(0), "BBB");   // B sigue como quedo
     CHECK_EQ(ed.active().cursor.col, 3);
 
@@ -611,6 +604,7 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
     ed.handleEvent(insert('t'));
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "AAAA2");
+
     saveViaS(ed);
     CHECK(!ed.active().modified);               // A guardado
 
@@ -623,9 +617,9 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
     // El browser arranca en cwd (buffer sin nombre): entrar al dir de fileB.
     CwdGuard g6;
     g6.enter(std::filesystem::path(fileB.path).parent_path().string());
-
     prefix(ed, InputEventType::Prefix, InputEventType::Save);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
+
     // file browser está en el dir de fileB
     // saveAsFileName_ está vacío para buffer sin nombre -> escribir el nombre
     clearPrompt(ed);
@@ -646,7 +640,7 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
 }
 
 // ===========================================================================
-// E2E-07 — Multi-buffer + undo/redo (P0)
+// E2E — Multi-buffer + undo/redo
 //
 //   loadIntoActiveBuffer A -> Ctrl+K n (B) -> A edit -> B edit -> A undo -> B undo
 //       -> B edit -> A redo -> verificar B
@@ -670,7 +664,8 @@ TEST(e2e_06_multibuffer_basic_byte_exact) {
 // En cada paso se verifica tamien que las pilas undo/redo son por-buffer:
 // editar B no vacia el redo pendiente de A, y deshacer A no altera B.
 // ---------------------------------------------------------------------------
-TEST(e2e_07_multibuffer_undo_redo_isolated) {
+
+TEST(e2e_multibuffer_undo_redo_isolated) {
     TempFile fileA;
     writeBytes(fileA.path, "AAA\n");
 
@@ -711,7 +706,7 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // selector en A
     ed.handleEvent(enter);
-    press(ed, InputEventType::Undo);                 // A deshace
+    press(ed, InputEventType::Undo);            // A deshace
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
     CHECK(!ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), 0u);
@@ -721,11 +716,12 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // selector en B
     ed.handleEvent(enter);
-    press(ed, InputEventType::Undo);                 // B deshace
+    press(ed, InputEventType::Undo);            // B deshace
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK(!ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), 0u);
     CHECK_EQ(ed.active().redoStack.size(), 1u);
+
     // Editar/deshacer B NO toco la rama de redo pendiente de A.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // selector en A
@@ -740,6 +736,7 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
     CHECK_EQ(ed.active().document.lineAt(0), "C");
     CHECK_EQ(ed.active().redoStack.size(), 0u); // B perdio su propia rama de redo
     CHECK_EQ(ed.active().undoStack.size(), 1u);
+
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // selector en A
     ed.handleEvent(enter);
@@ -747,7 +744,7 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
 
     // ---- A redo: rehacer en A (el redo de A sigue vivo) -> "AAAX".
-    press(ed, InputEventType::Redo);                 // A rehace
+    press(ed, InputEventType::Redo);            // A rehace
     CHECK_EQ(ed.active().document.lineAt(0), "AAAX");
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().redoStack.size(), 0u);
@@ -766,6 +763,7 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "AAAX");
     CHECK(ed.active().modified);
+
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));                // selector en B
     ed.handleEvent(enter);
@@ -774,7 +772,7 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
 }
 
 // ===========================================================================
-// E2E-08 — FileBrowser: navegar directorios y abrir un archivo (P1)
+// E2E — FileBrowser: navegar directorios y abrir un archivo
 //
 //   loadIntoActiveBuffer A -> Ctrl+K o -> navegar directorios -> openFileInBuffer B -> editar B
 //       -> save -> volver A
@@ -798,22 +796,19 @@ TEST(e2e_07_multibuffer_undo_redo_isolated) {
 //   save        : Ctrl+K Ctrl+S (B tiene nombre) -> modified=false, disco="BBBX\n"
 //   volver A    : Ctrl+K t + Enter -> buffer A, "AAA" (intacto)
 // ---------------------------------------------------------------------------
-TEST(e2e_08_filebrowser_open_edit_save_switch) {
+TEST(e2e_filebrowser_open_edit_save_switch) {
     namespace fs = std::filesystem;
-
-    const std::string base =
-        "/tmp/edit_fb_" + std::to_string(::getpid()) + "_e2e08";
+    const std::string base = "/tmp/edit_fb_" + std::to_string(::getpid()) + "_e2e08";
     testfw::TempDir baseDir(base);
     const std::string dirBeta  = base + "/beta";
     const std::string pathA    = base + "/alpha.txt";
     const std::string pathB    = dirBeta + "/gamma.txt";
-
     fs::create_directories(dirBeta);
     writeBytes(pathA, "AAA\n");
     writeBytes(pathB, "BBB\n");
 
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(pathA));                  // loadIntoActiveBuffer A
+    CHECK(ed.loadIntoActiveBuffer(pathA));      // loadIntoActiveBuffer A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
     CHECK(!ed.active().modified);
 
@@ -822,11 +817,12 @@ TEST(e2e_08_filebrowser_open_edit_save_switch) {
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('o'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::FileBrowser));
+
     ed.fileBrowser.path_ = base;                // sembrar dir inicial
     ed.fileBrowser.reload();
     ed.fileBrowser.index_ = 0;
     CHECK_EQ(ed.fileBrowser.entries_.size(), 3u);
-    CHECK_EQ(ed.fileBrowser.entries_[0].name, "..");      // siempre arriba
+    CHECK_EQ(ed.fileBrowser.entries_[0].name, "..");     // siempre arriba
     CHECK(ed.fileBrowser.entries_[0].isDirectory);
     CHECK_EQ(ed.fileBrowser.entries_[1].name, "beta");   // carpetas primero
     CHECK(ed.fileBrowser.entries_[1].isDirectory);
@@ -837,7 +833,7 @@ TEST(e2e_08_filebrowser_open_edit_save_switch) {
     press(ed, InputEventType::MoveDown);             // 0 -> 1 "beta/"
     InputEvent enter;
     enter.type = InputEventType::InsertNewline;
-    ed.handleEvent(enter);                      // enter() -> entrar a beta/
+    ed.handleEvent(enter);                           // enter() -> entrar a beta/
     CHECK(ed.fileBrowser.path_ == dirBeta);
     CHECK_EQ(ed.fileBrowser.entries_.size(), 2u);
     CHECK_EQ(ed.fileBrowser.entries_[0].name, "..");
@@ -847,22 +843,22 @@ TEST(e2e_08_filebrowser_open_edit_save_switch) {
 
     // openFileInBuffer B: bajar a "gamma.txt" y Enter.
     press(ed, InputEventType::MoveDown);             // 0 -> 1 "gamma.txt"
-    ed.handleEvent(enter);                      // abrir archivo -> buffer B
-    CHECK_EQ(ed.buffers.count(), 2);            // A + B
+    ed.handleEvent(enter);                           // abrir archivo -> buffer B
+    CHECK_EQ(ed.buffers.count(), 2);                 // A + B
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.active().document.lineAt(0) == "BBB");
     CHECK(ed.active().filename == pathB);
 
     // editar B: anexar 'X'.
     press(ed, InputEventType::MoveEnd);              // (0,3)
-    type(ed, "X");                              // B = "BBBX"
+    type(ed, "X");                                   // B = "BBBX"
     CHECK_EQ(ed.active().document.lineAt(0), "BBBX");
     CHECK(ed.active().modified);
 
     // save: Ctrl+K Ctrl+S (B tiene nombre -> guardado directo).
     saveViaS(ed);
     CHECK(!ed.active().modified);
-    CHECK_EQ(readBytes(pathB), "BBBX\n");       // conservo el '\n' final de B
+    CHECK_EQ(readBytes(pathB), "BBBX\n");            // conservo el '\n' final de B
 
     // volver A: el selector ya apunta al anterior (A), Enter.
     press(ed, InputEventType::Prefix);
@@ -870,11 +866,11 @@ TEST(e2e_08_filebrowser_open_edit_save_switch) {
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
     CHECK(!ed.active().modified);
-    CHECK_EQ(readBytes(pathA), "AAA\n");        // A intacto en disco
+    CHECK_EQ(readBytes(pathA), "AAA\n");             // A intacto en disco
 }
 
 // ===========================================================================
-// E2E-09 — Nuevo buffer -> Save As (P0)
+// E2E — Nuevo buffer -> Save As
 //
 //   Ctrl+K n -> escribir archivo -> Save As -> elegir path -> save -> quit
 //   -> verificar filesystem
@@ -894,9 +890,9 @@ TEST(e2e_08_filebrowser_open_edit_save_switch) {
 //   filesystem : readBytes(ruta) == "Hola\nmundo" (sin '\n' final: el buffer
 //                 empezo vacio y nunca termino en newline)
 // ---------------------------------------------------------------------------
-TEST(e2e_09_new_buffer_save_as_byte_exact) {
-    TempFile f;                                 // ruta destino (no existe aun)
 
+TEST(e2e_new_buffer_save_as_byte_exact) {
+    TempFile f;                                 // ruta destino (no existe aun)
     Editor ed;
     // Ctrl+K n: buffer nuevo sin nombre, activo.
     press(ed, InputEventType::Prefix);
@@ -908,19 +904,18 @@ TEST(e2e_09_new_buffer_save_as_byte_exact) {
     // escribir el contenido: "Hola\nmundo".
     type(ed, "Hola");
     CHECK_EQ(ed.active().document.lineAt(0), "Hola");
+
     InputEvent nl;
     nl.type = InputEventType::InsertNewline;
     ed.handleEvent(nl);                         // -> ["Hola", ""]
     type(ed, "mundo");                          // -> ["Hola", "mundo"]
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"Hola", "mundo"}));
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Hola", "mundo"}));
     CHECK(ed.active().modified);
 
     // Save As: Ctrl+K Ctrl+S -> file browser (buffer sin nombre).
     // El browser arranca en cwd: entrar al dir del destino ANTES de abrirlo.
     CwdGuard g9;
     g9.enter(std::filesystem::path(f.path).parent_path().string());
-
     prefix(ed, InputEventType::Prefix, InputEventType::Save);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
 
@@ -928,11 +923,9 @@ TEST(e2e_09_new_buffer_save_as_byte_exact) {
     for (char c : std::filesystem::path(f.path).filename().string())
         ed.handleEvent(insert(c));
     InputEvent saveEvt; saveEvt.type = InputEventType::InsertNewline; ed.handleEvent(saveEvt);  // Enter confirma
-
     CHECK(ed.active().filename == f.path);
     CHECK(!ed.active().modified);
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"Hola", "mundo"}));   // el texto se conserva
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Hola", "mundo"}));   // el texto se conserva
 
     // quit.
     prefix(ed, InputEventType::Prefix, InputEventType::Quit);
@@ -943,7 +936,7 @@ TEST(e2e_09_new_buffer_save_as_byte_exact) {
 }
 
 // ===========================================================================
-// E2E-10 — Nuevo buffer -> Save As cancelado (P1)
+// E2E — Nuevo buffer -> Save As cancelado
 //
 //   Ctrl+K n -> escribir -> Save As -> Esc -> seguir editando -> quit
 //
@@ -961,9 +954,9 @@ TEST(e2e_09_new_buffer_save_as_byte_exact) {
 //   quit       : Ctrl+K Ctrl+Q                 -> running_=false
 //   verificar  : filename aun vacio; el archivo destino NO se creo
 // ---------------------------------------------------------------------------
-TEST(e2e_10_new_buffer_save_as_cancel_keeps_state) {
-    TempFile f;                                 // ruta destino (nunca escrita)
 
+TEST(e2e_new_buffer_save_as_cancel_keeps_state) {
+    TempFile f;                                 // ruta destino (nunca escrita)
     Editor ed;
     // Ctrl+K n: buffer nuevo sin nombre, activo.
     press(ed, InputEventType::Prefix);
@@ -976,10 +969,9 @@ TEST(e2e_10_new_buffer_save_as_cancel_keeps_state) {
     nl.type = InputEventType::InsertNewline;
     ed.handleEvent(nl);
     type(ed, "mundo");
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"Hola", "mundo"}));
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Hola", "mundo"}));
     CHECK(ed.active().modified);
-    CHECK_EQ(ed.active().cursor.col, 5);        // fin de "mundo" (1,5)
+    CHECK_EQ(ed.active().cursor.col, 5);             // fin de "mundo" (1,5)
 
     // Save As: Ctrl+K Ctrl+S -> file browser.
     prefix(ed, InputEventType::Prefix, InputEventType::Save);
@@ -989,21 +981,18 @@ TEST(e2e_10_new_buffer_save_as_cancel_keeps_state) {
     clearPrompt(ed);
     typePrompt(ed, "test.txt");
     press(ed, InputEventType::Escape);               // cancela el file browser
-
     // El estado se CONSERVA: volvio al modo previo (Interaccion), el buffer
     // sigue sin nombre, con su texto intacto y sigue modificado.
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
     CHECK(ed.active().filename.empty());
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"Hola", "mundo"}));
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Hola", "mundo"}));
     CHECK(ed.active().modified);
-    CHECK_EQ(ed.active().cursor.col, 5);        // el cursor no se movio
+    CHECK_EQ(ed.active().cursor.col, 5);             // el cursor no se movio
 
     // seguir editando: anexar '!' a "mundo".
     press(ed, InputEventType::MoveEnd);              // (1,5)
-    ed.handleEvent(insert('!'));                // -> "mundo!"
-    CHECK(ed.active().document.snapshot() ==
-          (std::vector<std::string>{"Hola", "mundo!"}));
+    ed.handleEvent(insert('!'));                     // -> "mundo!"
+    CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Hola", "mundo!"}));
     CHECK(ed.active().modified);
 
     // quit.
@@ -1016,7 +1005,7 @@ TEST(e2e_10_new_buffer_save_as_cancel_keeps_state) {
 }
 
 // ===========================================================================
-// E2E-11 — Buffer selector: A/B/C/D (P1)
+// E2E — Buffer selector: A/B/C/D
 //
 // Con 4 buffers (A B C D), abrir el selector y moverse:
 //   Ctrl+K t -> Down -> Down -> Enter  (elige C)
@@ -1035,88 +1024,90 @@ TEST(e2e_10_new_buffer_save_as_cancel_keeps_state) {
 //   volver C: Ctrl+K t ya apunta a C (anterior) -> Enter
 //   verificar: A="AAA", B="BBB", C="CCC!", D="DDD", y al final se activa C.
 // ---------------------------------------------------------------------------
-TEST(e2e_11_buffer_selector_abc_verify_states) {
+
+TEST(e2e_buffer_selector_abc_verify_states) {
     TempFile fileA;
     writeBytes(fileA.path, "AAA\n");
-
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(fileA.path));             // buffer 0 = A
+    CHECK(ed.loadIntoActiveBuffer(fileA.path));  // buffer 0 = A
+
     InputEvent enter;
     enter.type = InputEventType::InsertNewline;
-
     // B, C, D: buffer nuevo + escribir contenido.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('n'));
-    type(ed, "BBB");                            // buffer 1 = B "BBB"
+    type(ed, "BBB");                             // buffer 1 = B "BBB"
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('n'));
-    type(ed, "CCC");                            // buffer 2 = C "CCC"
+    type(ed, "CCC");                             // buffer 2 = C "CCC"
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('n'));
-    type(ed, "DDD");                            // buffer 3 = D "DDD" (activo)
+    type(ed, "DDD");                             // buffer 3 = D "DDD" (activo)
     CHECK_EQ(ed.buffers.count(), 4);
 
     // Activar A: MRU [D, C, B, A], el cursor abre en C (pos 1).
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));
-    press(ed, InputEventType::MoveDown);             // 1 -> 2 (B)
-    press(ed, InputEventType::MoveDown);             // 2 -> 3 (A)
-    ed.handleEvent(enter);                      // activar A
+    press(ed, InputEventType::MoveDown);         // 1 -> 2 (B)
+    press(ed, InputEventType::MoveDown);         // 2 -> 3 (A)
+    ed.handleEvent(enter);                       // activar A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
 
     // ---- Ctrl+K t: MRU [A, D, C, B]; Down -> C; Enter.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('t'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::BufferSelector));
-    press(ed, InputEventType::MoveDown);             // 1 (D) -> 2 (C)
-    ed.handleEvent(enter);                      // activar C
+
+    press(ed, InputEventType::MoveDown);          // 1 (D) -> 2 (C)
+    ed.handleEvent(enter);                        // activar C
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().document.lineAt(0), "CCC");
 
     // ---- editar C: anexar '!' -> "CCC!".
-    press(ed, InputEventType::MoveEnd);              // (0,3)
-    type(ed, "!");                              // C = "CCC!"
+    press(ed, InputEventType::MoveEnd);           // (0,3)
+    type(ed, "!");                                // C = "CCC!"
     CHECK_EQ(ed.active().document.lineAt(0), "CCC!");
     CHECK(ed.active().modified);
 
     // ---- volver selector y elegir A (ya apunta al anterior A).
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('t'));                // MRU [C, A, D, B]
-    ed.handleEvent(enter);                      // activar A
+    ed.handleEvent(insert('t'));                  // MRU [C, A, D, B]
+    ed.handleEvent(enter);                        // activar A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
-    CHECK(!ed.active().modified);               // A intacto/no modificado
+    CHECK(!ed.active().modified);                 // A intacto/no modificado
 
     // ---- volver a C: el buffer C conserva su edicion "CCC!".
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('t'));                // MRU [A, C, D, B]
-    ed.handleEvent(enter);                      // activar C
+    ed.handleEvent(insert('t'));                  // MRU [A, C, D, B]
+    ed.handleEvent(enter);                        // activar C
     CHECK_EQ(ed.active().document.lineAt(0), "CCC!");
-    CHECK_EQ(ed.active().cursor.col, 4);        // cursor conservado (fin "CCC!")
+    CHECK_EQ(ed.active().cursor.col, 4);          // cursor conservado (fin "CCC!")
 
     // ---- verificar todos los estados: B y D quedaron como estaban.
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('t'));                // MRU [C, A, D, B]
-    press(ed, InputEventType::MoveDown);             // 1 (A) -> 2 (D)
+    ed.handleEvent(insert('t'));                  // MRU [C, A, D, B]
+    press(ed, InputEventType::MoveDown);          // 1 (A) -> 2 (D)
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "DDD");
+
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('t'));                // MRU [D, C, A, B]
-    press(ed, InputEventType::MoveDown);             // 1 (C) -> 2 (A)
-    press(ed, InputEventType::MoveDown);             // 2 (A) -> 3 (B)
+    ed.handleEvent(insert('t'));                  // MRU [D, C, A, B]
+    press(ed, InputEventType::MoveDown);          // 1 (C) -> 2 (A)
+    press(ed, InputEventType::MoveDown);          // 2 (A) -> 3 (B)
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "BBB");
 
     // de vuelta a C (el estado final pedido), aun con su edicion.
     press(ed, InputEventType::Prefix);
-    ed.handleEvent(insert('t'));                // MRU [B, D, C, A]
-    press(ed, InputEventType::MoveDown);             // 1 (D) -> 2 (C)
+    ed.handleEvent(insert('t'));                   // MRU [B, D, C, A]
+    press(ed, InputEventType::MoveDown);           // 1 (D) -> 2 (C)
     ed.handleEvent(enter);
     CHECK_EQ(ed.active().document.lineAt(0), "CCC!");
-    CHECK_EQ(ed.buffers.count(), 4);            // nadie se perdio
+    CHECK_EQ(ed.buffers.count(), 4);               // nadie se perdio
 }
 
 // ===========================================================================
-// E2E-12 — Binario / byte-safe (P0)
+// E2E — Binario / byte-safe
 //
 // Un archivo que contiene TODOS los bytes 0x00..0xFF en orden. El \n (0x0A)
 // actua de separador de linea, por lo que el archivo queda partido en varias
@@ -1135,7 +1126,8 @@ TEST(e2e_11_buffer_selector_abc_verify_states) {
 //   undo   : restaurar el documento exacto -> modified=false
 //   save2  : Ctrl+K Ctrl+S -> readBytes(path) == content original (byte a byte)
 // ---------------------------------------------------------------------------
-TEST(e2e_12_binary_bytes_00_to_ff_roundtrip) {
+
+TEST(e2e_binary_bytes_00_to_ff_roundtrip) {
     std::string content;
     for (int i = 0; i <= 255; ++i)
         content.push_back(static_cast<char>(i));
@@ -1143,14 +1135,12 @@ TEST(e2e_12_binary_bytes_00_to_ff_roundtrip) {
 
     TempFile f;
     writeBytes(f.path, content);
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
-    Buffer& b = ed.active();
 
-    // Serializa el documento como se guardaria en disco (lineas unidas por \n,
-    // mas la cola si endsWithNewline). Comparar contra `content` verifica sin
-    // conversion al abrir.
+    Buffer& b = ed.active();
+    // Serializa el documento como se guardaria en disco (lineas unidas por \n, mas la cola si endsWithNewline). 
+    // Comparar contra `content` verifica sin conversion al abrir.
     auto serialize = [&b] {
         std::string s;
         int n = b.document.lineCount();
@@ -1166,41 +1156,48 @@ TEST(e2e_12_binary_bytes_00_to_ff_roundtrip) {
     CHECK_EQ(serialize(), content);
     CHECK(!b.modified);
 
-    // move: ejercitar el cursor sobre bytes arbitrarios (incluidos 0x80..0xFF).
-    // La linea 0 es 0x00..0x09 y la linea 1 es 0x0B..0xFF; hay que llegar a >=0x80.
+    // move: ejercitar el cursor sobre bytes arbitrarios (incluidos 0x80..0xFF)
+    // La linea 0 es 0x00..0x09 y la linea 1 es 0x0B..0xFF;
+    // hay que llegar a >=0x80
     press(ed, InputEventType::MoveEnd);   // (0,10) fin linea 0
     press(ed, InputEventType::MoveDown);  // (1,10) ~0x15 en linea 1
     press(ed, InputEventType::MoveHome);  // (1,0) -> 0x0B
     press(ed, InputEventType::MoveRight); // (1,1) -> 0x0C
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
-    for (int i = 0; i < 116; ++i) press(ed, InputEventType::MoveRight); // (1,117) -> 0x80
+
+    for (int i = 0; i < 116; ++i) 
+        press(ed, InputEventType::MoveRight); // (1,117) -> 0x80
     CHECK_EQ(b.cursor.col, 117);
     CHECK_EQ(static_cast<unsigned char>(b.document.lineAt(1)[117]), static_cast<unsigned char>(0x80));
-    for (int i = 0; i < 10; ++i) press(ed, InputEventType::MoveRight); // recorre zona alta
+
+    for (int i = 0; i < 10; ++i) 
+        press(ed, InputEventType::MoveRight); // recorre zona alta
     CHECK_EQ(b.cursor.col, 127);
-    press(ed, InputEventType::MoveEnd); // (1,245) fin linea 1
+
+    press(ed, InputEventType::MoveEnd);       // (1,245) fin linea 1
     CHECK_EQ(b.cursor.col, b.document.lineLength(1));
     CHECK_EQ(serialize(), content);
 
     // edit: insertar el byte crudo 0xE9 (secuencia UTF-8 incompleta), bien en Interaccion.
-    ed.handleEvent(insert('i'));                 // entrar a Interaccion
+    ed.handleEvent(insert('i'));              // entrar a Interaccion
     InputEvent raw;
     raw.type = InputEventType::InsertChar;
     raw.text = std::string(1, static_cast<char>(0xE9));
-    ed.handleEvent(raw);                         // insertar 0xE9
+    ed.handleEvent(raw);                      // insertar 0xE9
     CHECK(b.modified);
     {
         std::string modified = serialize();
         CHECK_EQ(modified.size(), 257u);
         CHECK(modified != content);
         CHECK_EQ(static_cast<unsigned char>(modified.back()), static_cast<unsigned char>(0xE9));
+
         // save modificado y verificar byte a byte.
         saveViaS(ed);
         CHECK(!b.modified);
         CHECK_EQ(readBytes(f.path), modified);
-        // El save deja el contenido modificado persistido; luego undo debe
-        // seguir funcionando y volver al estado original, que ahora queda
+        // El save deja el contenido modificado persistido; 
+        // luego undo debe seguir funcionando y volver al estado original, que ahora queda
         // nuevamente como modified=true respecto del archivo en disco.
         CHECK_EQ(serialize(), modified);
     }
@@ -1217,7 +1214,7 @@ TEST(e2e_12_binary_bytes_00_to_ff_roundtrip) {
 }
 
 // ===========================================================================
-// E2E-13 — Error al guardar (P0)
+// E2E — Error al guardar
 //
 // buffer nuevo -> editar -> intentar guardar (Save As) con un nombre
 // imposible (componente > NAME_MAX -> saveToFile()==false). El nombre
@@ -1232,22 +1229,22 @@ TEST(e2e_12_binary_bytes_00_to_ff_roundtrip) {
 //   - editor sigue funcionando (ESC vuelve a Navegacion y un Save As a una
 //     ruta valida termina correctamente en disco)
 // ---------------------------------------------------------------------------
-TEST(e2e_13_save_error_invalid_path) {
+
+TEST(e2e_save_error_invalid_path) {
     TempFile f;                                 // ruta valida de recuperacion
     // Nombre imposible de crear (componente > NAME_MAX -> ENAMETOOLONG):
     // error real de escritura respetando el contrato basename (sin slashes).
     const std::string tooLongName = std::string(300, 'a') + ".txt";
     CwdGuard g13;
     g13.enter(std::filesystem::path(f.path).parent_path().string());
-
     Editor ed;
     InputEvent nl;
     nl.type = InputEventType::InsertNewline;
-
     // buffer nuevo (sin nombre) y escribir contenido.
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('n'));
     CHECK(ed.active().filename.empty());
+
     type(ed, "AAA_world");                       // -> Interaccion
     CHECK_EQ(ed.active().document.lineAt(0), "AAA_world");
     CHECK(ed.active().modified);
@@ -1255,6 +1252,7 @@ TEST(e2e_13_save_error_invalid_path) {
     // Save As a un nombre imposible: Ctrl+K Ctrl+S -> escribir -> Enter.
     prefix(ed, InputEventType::Prefix, InputEventType::Save);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
+
     clearPrompt(ed);
     typePrompt(ed, tooLongName);  // ENAMETOOLONG -> error de guardado
     InputEvent enterEvt; enterEvt.type = InputEventType::InsertNewline; ed.handleEvent(enterEvt);
@@ -1266,14 +1264,13 @@ TEST(e2e_13_save_error_invalid_path) {
         std::error_code ec;
         CHECK(!std::filesystem::exists(tooLongName, ec));
     }
-
     // contenido del buffer INTACTO y seguimos modificados
     CHECK_EQ(ed.active().document.lineAt(0), "AAA_world");
     CHECK(ed.active().modified);
-    CHECK(ed.active().filename.empty());         // no se caso a la ruta mala
+    CHECK(ed.active().filename.empty()); // no se caso a la ruta mala
 
-    // editor sigue funcionando: ESC sale del file browser (vuelve a priorState_,
-    // que aqui es Interaccion, porque la edicion se hizo con type)...
+    // editor sigue funcionando: ESC sale del file browser 
+    // (vuelve a priorState_, que aqui es Interaccion, porque la edicion se hizo con type)...
     press(ed, InputEventType::Escape);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
     CHECK_EQ(ed.active().document.lineAt(0), "AAA_world");   // intacto
@@ -1282,6 +1279,7 @@ TEST(e2e_13_save_error_invalid_path) {
     // (El browser sigue en el mismo dir: no hace falta cambiar cwd.)
     prefix(ed, InputEventType::Prefix, InputEventType::Save);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
+
     clearPrompt(ed);
     typePrompt(ed, std::filesystem::path(f.path).filename().string());
     enterEvt.type = InputEventType::InsertNewline; ed.handleEvent(enterEvt);
@@ -1293,7 +1291,7 @@ TEST(e2e_13_save_error_invalid_path) {
 }
 
 // ===========================================================================
-// E2E-14 — Error al abrir desde el FileBrowser (P1)
+// E2E — Error al abrir desde el FileBrowser
 //
 //   loadIntoActiveBuffer A -> editar (historial) -> seleccionar -> Ctrl+K o -> FileBrowser
 //   -> intentar abrir un archivo con error PermissionDenied -> error visible
@@ -1321,11 +1319,10 @@ TEST(e2e_13_save_error_invalid_path) {
 //   Ctrl+K o     : entra al FileBrowser; sembramos base/
 //   abrir malo   : MoveDown x2 -> "no_perm.txt"; Enter -> error, sin cambio
 // ---------------------------------------------------------------------------
-TEST(e2e_14_filebrowser_open_error_preserves_state) {
-    namespace fs = std::filesystem;
 
-    const std::string base =
-        "/tmp/edit_fb_" + std::to_string(::getpid()) + "_e2e14";
+TEST(e2e_filebrowser_open_error_preserves_state) {
+    namespace fs = std::filesystem;
+    const std::string base = "/tmp/edit_fb_" + std::to_string(::getpid()) + "_e2e14";
     testfw::TempDir baseDir(base);
     const std::string pathA = base + "/alpha.txt";
     const std::string pathNoPerm = base + "/no_perm.txt";
@@ -1341,12 +1338,12 @@ TEST(e2e_14_filebrowser_open_error_preserves_state) {
     struct HookGuard { ~HookGuard(){ filesystem::clearLoadHook(); } } hookGuard;
 
     Editor ed;
-    CHECK(ed.loadIntoActiveBuffer(pathA));                  // buffer 0 = A
+    CHECK(ed.loadIntoActiveBuffer(pathA));           // buffer 0 = A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
 
     // editar: crear historial de undo/redo (sin guardar) - sin coalescing.
     press(ed, InputEventType::MoveEnd);              // (0,3)
-    type(ed, "XYZ");                            // -> "AAAXYZ"
+    type(ed, "XYZ");                                 // -> "AAAXYZ"
     CHECK_EQ(ed.active().document.lineAt(0), "AAAXYZ");
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), 3u); // verifica contrato: 3 ediciones por caracter
@@ -1354,24 +1351,26 @@ TEST(e2e_14_filebrowser_open_error_preserves_state) {
     // seleccionar "XY": ESC a Navegacion, 's' (anchor=cursor), MoveLeft x2.
     press(ed, InputEventType::Escape);               // Interaccion -> Navegacion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
-    ed.handleEvent(insert('s'));                // Seleccion, anchor=(0,6)
+
+    ed.handleEvent(insert('s'));                     // Seleccion, anchor=(0,6)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
+
     press(ed, InputEventType::MoveLeft);             // position -> (0,5)
     press(ed, InputEventType::MoveLeft);             // position -> (0,4)
     CHECK(ed.hasSelection());
 
     // recordar el estado previo, para comparar que nada cambia.
     const std::string beforeDoc = ed.active().document.snapshot().empty()
-                                      ? std::string()
-                                      : ed.active().document.lineAt(0);
+                                      ? std::string(): ed.active().document.lineAt(0);
     CHECK(ed.active().selection.has_value());
+
     const auto anchorBefore = ed.active().selection->anchor;
     const auto posBefore = ed.active().selection->position;
-
-    // Ctrl+K o: abrir el FileBrowser y sembrar base/ (ver E2E-08).
+    // Ctrl+K o: abrir el FileBrowser y sembrar base/
     press(ed, InputEventType::Prefix);
     ed.handleEvent(insert('o'));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::FileBrowser));
+
     ed.fileBrowser.path_ = base;
     ed.fileBrowser.reload();
     ed.fileBrowser.index_ = 0;
@@ -1388,39 +1387,41 @@ TEST(e2e_14_filebrowser_open_error_preserves_state) {
     enter.type = InputEventType::InsertNewline;
     press(ed, InputEventType::MoveDown);             // 0 -> 1 "alpha.txt"
     press(ed, InputEventType::MoveDown);             // 1 -> 2 "no_perm.txt"
-    ed.handleEvent(enter);                      // Enter: intenta abrir
-
+    ed.handleEvent(enter);                           // Enter: intenta abrir
     // --- error visible, editor vivo, nada cambio ---
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::FileBrowser));
     CHECK(ed.statusMessage_.find("Sin permisos de lectura:") == 0);
     CHECK(ed.statusMessage_.find(pathNoPerm) != std::string::npos);
-
-    CHECK_EQ(ed.buffers.count(), 1);            // NO se creo buffer nuevo
-    CHECK(ed.active().filename == pathA);       // sigue el mismo buffer (A)
+    CHECK_EQ(ed.buffers.count(), 1);                       // NO se creo buffer nuevo
+    CHECK(ed.active().filename == pathA);                  // sigue el mismo buffer (A)
     CHECK_EQ(ed.active().document.lineAt(0), beforeDoc);   // contenido intacto
-    CHECK(ed.active().modified);                // sigue sin guardar
-    CHECK_EQ(ed.active().undoStack.size(), 3u); // historial intacto: 3 entradas
+    CHECK(ed.active().modified);                           // sigue sin guardar
+    CHECK_EQ(ed.active().undoStack.size(), 3u);            // historial intacto: 3 entradas
     CHECK_EQ(ed.active().redoStack.size(), 0u);
 
     // historial intacto: undo por caracter -> "AAA", redo -> "AAAXYZ".
-    press(ed, InputEventType::Escape);               // FileBrowser -> Seleccion
+    press(ed, InputEventType::Escape);                     // FileBrowser -> Seleccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
-    CHECK(ed.hasSelection());                   // seleccion intacta
+    CHECK(ed.hasSelection());                              // seleccion intacta
     CHECK(ed.active().selection->anchor == anchorBefore);
     CHECK(ed.active().selection->position == posBefore);
 
-    press(ed, InputEventType::Escape);               // Seleccion -> Navegacion
+    press(ed, InputEventType::Escape);                     // Seleccion -> Navegacion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+
     // historial intacto: undo por caracter -> "AAA", redo -> "AAAXYZ".
     for (int i = 0; i < 3; ++i)
         press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
+
     for (int i = 0; i < 3; ++i)
         press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "AAAXYZ");
-    CHECK(ed.active().filename == pathA);       // nunca se cambio de buffer
+    CHECK(ed.active().filename == pathA);                  // nunca se cambio de buffer
 }
-// E2E-15 — Tabulacion de una seleccion y persistencia en disco (P0)
+
+// ==========================================================================
+// E2E — Tabulacion de una seleccion y persistencia en disco
 //
 //   seleccionar (s + flecha)
 //   -> tabular con '}'
@@ -1428,44 +1429,43 @@ TEST(e2e_14_filebrowser_open_error_preserves_state) {
 //   -> releer el archivo FUERA del editor y comparar bytes.
 //
 // Confirma que saveToFile/loadFromFile no normalizan ni corrompen el
-// whitespace agregado por la tabulacion: los espacios persistidos se
-// releen exactos.
+// whitespace agregado por la tabulacion: 
+// los espacios persistidos se releen exactos.
 // ---------------------------------------------------------------------------
-TEST(e2e_15_indent_selection_save_byte_exact) {
-    TempFile f;
-    writeBytes(f.path, "aaa\nbbb\nccc\n");     // LF, con '\n' final
 
+TEST(e2e_indent_selection_save_byte_exact) {
+    TempFile f;
+    writeBytes(f.path, "aaa\nbbb\nccc\n");           // LF, con '\n' final
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 
-    ed.handleEvent(insert('s'));               // entrar a Seleccion (anchor 0,0)
-    press(ed, InputEventType::MoveDown);            // (1,0)
-    press(ed, InputEventType::MoveRight);           // (1,1): seleccion lineas 0..1
-    ed.handleEvent(insert('}'));               // tabular las lineas 0..1
+    ed.handleEvent(insert('s'));                     // entrar a Seleccion (anchor 0,0)
+    press(ed, InputEventType::MoveDown);             // (1,0)
+    press(ed, InputEventType::MoveRight);            // (1,1): seleccion lineas 0..1
+    ed.handleEvent(insert('}'));                     // tabular las lineas 0..1
     CHECK_EQ(ed.active().document.lineAt(0), "    aaa");
     CHECK_EQ(ed.active().document.lineAt(1), "    bbb");
-    CHECK_EQ(ed.active().document.lineAt(2), "ccc");   // fuera del rango
+    CHECK_EQ(ed.active().document.lineAt(2), "ccc"); // fuera del rango
 
-    press(ed, InputEventType::Escape);              // -> Navegacion
+    press(ed, InputEventType::Escape);               // -> Navegacion
     saveViaS(ed);
-
     CHECK_EQ(readBytes(f.path), "    aaa\n    bbb\nccc\n");
 }
 
 // ===========================================================================
-// E2E-16 — Borrar hasta buffer vacío (P0)
+// E2E — Borrar hasta buffer vacío
 //
-//   open "abc\n" -> borrar todo -> modified -> save -> quit
+// open "abc\n" -> borrar todo -> modified -> save -> quit
 //
 // Cubre el workflow crítico: editar → borrar todo → dejar buffer vacío.
 // Verifica documento vacío, flag modified, resultado de save, bytes en disco
-// y comportamiento de quit (no bloqueado por modified tras guardar).
+// y comportamiento de quit.
 // ---------------------------------------------------------------------------
-TEST(e2e_16_delete_to_empty_and_save_byte_exact) {
+
+TEST(e2e_delete_to_empty_and_save_byte_exact) {
     TempFile f;
     writeBytes(f.path, "abc\n");
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
@@ -1487,15 +1487,19 @@ TEST(e2e_16_delete_to_empty_and_save_byte_exact) {
     };
 
     // borrar todo: MoveEnd + entrar a Interaccion + 3x Backspace -> ""
-    press(ed, InputEventType::MoveEnd);              // (0,3)
+    press(ed, InputEventType::MoveEnd);         // (0,3)
     CHECK_EQ(ed.active().cursor.col, 3);
+
     ed.handleEvent(insert('i'));                // Navegacion -> Interaccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK(ed.active().modified);
+
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.active().document.lineAt(0), "a");
+
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK_EQ(ed.active().document.lineCount(), 1);
@@ -1522,27 +1526,29 @@ TEST(e2e_16_delete_to_empty_and_save_byte_exact) {
 }
 
 // ===========================================================================
-// E2E-18 — Backward selection (anchor > position) (P0)
+// E2E — Backward selection (anchor > position)
 //
-// Todos los tests principales usan anchor < position (forward). Falta
-// anchor > position (backward), caso clasico que rompe comparaciones de
-// rangos: seleccion invertida, delete, replace y undo, tanto single-line
-// como multiline invertida.
+// Todos los tests principales usan anchor < position (forward)
+// Falta anchor > position (backward), caso clasico que rompe comparaciones de rangos:
+// seleccion invertida, delete, replace y undo, tanto single-line como multiline invertida.
 // ---------------------------------------------------------------------------
-TEST(e2e_18_backward_selection_delete_replace_undo) {
+
+TEST(e2e_backward_selection_delete_replace_undo) {
     TempFile f;
     writeBytes(f.path, "hello world\nsecond line\nthird line\n");
     const std::vector<std::string> original = {"hello world", "second line", "third line"};
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK(ed.active().document.snapshot() == original);
 
     // ---- backward single-line delete: anchor 8 > position 3 -> [3,8) "lo wo"
-    for (int i = 0; i < 8; ++i) press(ed, InputEventType::MoveRight); // (0,8) 'r'
+    for (int i = 0; i < 8; ++i) 
+        press(ed, InputEventType::MoveRight); // (0,8) 'r'
     ed.handleEvent(insert('s')); // anchor (0,8)
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
-    for (int i = 0; i < 5; ++i) press(ed, InputEventType::MoveLeft); // (0,3)
+
+    for (int i = 0; i < 5; ++i) 
+        press(ed, InputEventType::MoveLeft); // (0,3)
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.col, 8);
     CHECK_EQ(ed.active().selection->position.col, 3);
@@ -1555,12 +1561,14 @@ TEST(e2e_18_backward_selection_delete_replace_undo) {
         CHECK_EQ(sel->start.col, 3);
         CHECK_EQ(sel->end.col, 8);
     }
+
     press(ed, InputEventType::Delete);
     CHECK_EQ(ed.active().document.lineAt(0), "helrld");
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"helrld", "second line", "third line"}));
     CHECK(!ed.hasSelection());
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().cursor.col, 3);
+
     // undo restaura texto + seleccion backward exacta
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
@@ -1568,14 +1576,17 @@ TEST(e2e_18_backward_selection_delete_replace_undo) {
     CHECK_EQ(ed.active().selection->anchor.col, 8);
     CHECK_EQ(ed.active().selection->position.col, 3);
     CHECK_EQ(ed.active().cursor.col, 3);
+
     // redo reproduce borrado
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "helrld");
     CHECK(!ed.hasSelection());
+
     // undo de nuevo para fase replace
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK(ed.hasSelection());
+
     // Escape limpia para siguiente fase
     press(ed, InputEventType::Escape);
     CHECK(!ed.hasSelection());
@@ -1583,29 +1594,35 @@ TEST(e2e_18_backward_selection_delete_replace_undo) {
 
     // ---- backward single-line replace: mismo rango [3,8) reemplazado por "XYZ"
     // reconstruir seleccion backward
-    press(ed, InputEventType::MoveHome); // (0,0)
-    for (int i = 0; i < 8; ++i) press(ed, InputEventType::MoveRight); // (0,8)
-    ed.handleEvent(insert('s')); // anchor 8
-    for (int i = 0; i < 5; ++i) press(ed, InputEventType::MoveLeft); // (0,3)
+    press(ed, InputEventType::MoveHome);      // (0,0)
+    for (int i = 0; i < 8; ++i) 
+        press(ed, InputEventType::MoveRight); // (0,8)
+    ed.handleEvent(insert('s'));              // anchor 8
+    for (int i = 0; i < 5; ++i) 
+        press(ed, InputEventType::MoveLeft);  // (0,3)
     CHECK_EQ(ed.active().selection->anchor.col, 8);
     CHECK_EQ(ed.active().selection->position.col, 3);
+
     // primer caracter reemplaza y abre grupo coalescente
     size_t beforeReplace = ed.active().undoStack.size();
     ed.handleEvent(insert('X'));
     CHECK_EQ(ed.active().document.lineAt(0), "helXrld");
     CHECK_EQ(ed.active().undoStack.size(), beforeReplace + 1);
+
     size_t afterX = ed.active().undoStack.size();
     ed.handleEvent(insert('Y'));
     ed.handleEvent(insert('Z'));
     CHECK_EQ(ed.active().document.lineAt(0), "helXYZrld");
     CHECK_EQ(ed.active().undoStack.size(), afterX); // coalescido
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     // undo del replace restaura seleccion backward
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.col, 8);
     CHECK_EQ(ed.active().selection->position.col, 3);
+
     press(ed, InputEventType::Escape);
     CHECK(!ed.hasSelection());
 
@@ -1614,9 +1631,10 @@ TEST(e2e_18_backward_selection_delete_replace_undo) {
     press(ed, InputEventType::MoveDown); // (2,3)
     CHECK_EQ(ed.active().cursor.line, 2);
     CHECK_EQ(ed.active().cursor.col, 3);
-    ed.handleEvent(insert('s')); // anchor (2,3)
-    press(ed, InputEventType::MoveUp); // (1,3)
-    press(ed, InputEventType::MoveUp); // (0,3)
+
+    ed.handleEvent(insert('s'));         // anchor (2,3)
+    press(ed, InputEventType::MoveUp);   // (1,3)
+    press(ed, InputEventType::MoveUp);   // (0,3)
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.line, 2);
     CHECK_EQ(ed.active().selection->anchor.col, 3);
@@ -1629,39 +1647,45 @@ TEST(e2e_18_backward_selection_delete_replace_undo) {
         CHECK_EQ(sel->end.line, 2);
         CHECK_EQ(sel->end.col, 3);
     }
+
     press(ed, InputEventType::Delete);
     CHECK_EQ(ed.active().document.lineAt(0), "helrd line");
     CHECK_EQ(ed.active().document.lineCount(), 1);
-    // borrar [0,3)-(2,3) sobre ["hello world","second line","third line"] deja una sola linea "hel" + "rd line"
+
+    // borrar [0,3)-(2,3) sobre ["hello world","second line","third line"] 
+    // deja una sola linea "hel" + "rd line"
     // undo multiline restaura
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK(ed.hasSelection());
     CHECK_EQ(ed.active().selection->anchor.line, 2);
     CHECK_EQ(ed.active().selection->position.line, 0);
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "helrd line");
     CHECK(!ed.hasSelection());
+
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK(ed.hasSelection());
+
     press(ed, InputEventType::Escape);
     CHECK(!ed.hasSelection());
     CHECK(ed.active().document.snapshot() == original);
 }
 
 // ===========================================================================
-// E2E-19 — Unión de líneas vía Backspace/Delete (P0)
+// E2E — Unión de líneas vía Backspace/Delete
 //
-// Operación estructural distinta del borrado normal: Backspace en col 0
-// une con la línea anterior y Delete al final une con la siguiente.
+// Operación estructural distinta del borrado normal:
+// Backspace en col 0 une con la línea anterior y Delete al final une con la siguiente.
 // Se verifica merge, undo/redo y persistencia byte-exacta.
 // ---------------------------------------------------------------------------
-TEST(e2e_19_line_merge_backspace_delete) {
+
+TEST(e2e_line_merge_backspace_delete) {
     TempFile f;
     writeBytes(f.path, "aaa\nbbb\nccc\n");
     const std::vector<std::string> original = {"aaa", "bbb", "ccc"};
-
     Editor ed;
     CHECK(ed.loadIntoActiveBuffer(f.path));
     CHECK(ed.active().document.snapshot() == original);
@@ -1671,8 +1695,10 @@ TEST(e2e_19_line_merge_backspace_delete) {
     press(ed, InputEventType::MoveDown); // (1,0)
     CHECK_EQ(ed.active().cursor.line, 1);
     CHECK_EQ(ed.active().cursor.col, 0);
+
     ed.handleEvent(insert('i')); // Navegacion -> Interaccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "aaabbb");
@@ -1681,28 +1707,34 @@ TEST(e2e_19_line_merge_backspace_delete) {
     CHECK_EQ(ed.active().cursor.col, 3);
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), 1u);
+
     // undo -> vuelve a 3 líneas, cursor (1,0)
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK_EQ(ed.active().cursor.line, 1);
     CHECK_EQ(ed.active().cursor.col, 0);
     CHECK(!ed.active().modified);
+
     // redo -> reunion
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "aaabbb");
     CHECK_EQ(ed.active().cursor.col, 3);
+
     // undo de nuevo para probar Delete
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
 
     // ---- Delete al final de línea 0 une "aaa" + "bbb" -> mismo resultado
-    // cursor está en (1,0) tras undo; subir y ir al final de línea 0
-    press(ed, InputEventType::MoveUp); // (0,0)
+    // cursor está en (1,0) tras undo; 
+    // subir y ir al final de línea 0
+    press(ed, InputEventType::MoveUp);  // (0,0)
     press(ed, InputEventType::MoveEnd); // (0,3)
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 3);
-    ed.handleEvent(insert('i')); // entrar a Interaccion para Delete
+
+    ed.handleEvent(insert('i'));        // entrar a Interaccion para Delete
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Delete);
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(0), "aaabbb");
@@ -1710,11 +1742,13 @@ TEST(e2e_19_line_merge_backspace_delete) {
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 3);
     CHECK(ed.active().modified);
+
     // undo/redo del Delete
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 3);
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "aaabbb");
 
@@ -1728,6 +1762,7 @@ TEST(e2e_19_line_merge_backspace_delete) {
     press(ed, InputEventType::Undo);
     CHECK(ed.active().document.snapshot() == original);
     CHECK(ed.active().modified);
+
     // redo -> merge de nuevo
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "aaabbb");
@@ -1736,13 +1771,10 @@ TEST(e2e_19_line_merge_backspace_delete) {
 }
 
 // ===========================================================================
-// E2E-20 — UTF-8 Backspace/Delete sobre celda multibyte (P0)
-//
-// E2E-05 cubre delete con selección de "ñ", pero no Backspace/Delete
-// directos sobre la celda: cursor después de "ñ" + Backspace, y cursor
-// antes de "ñ" + Delete. Verifica límites de celdas UTF-8.
+// E2E — UTF-8 Backspace/Delete sobre celda multibyte
 // ---------------------------------------------------------------------------
-TEST(e2e_20_utf8_backspace_delete) {
+
+TEST(e2e_utf8_backspace_delete) {
     TempFile f;
     writeBytes(f.path, "ma" "\xC3\xB1" "ana\n");
     Editor ed;
@@ -1756,45 +1788,55 @@ TEST(e2e_20_utf8_backspace_delete) {
     press(ed, InputEventType::MoveRight); // (0,2) inicio "ñ"
     press(ed, InputEventType::MoveRight); // (0,4) después "ñ" (salta 2 bytes)
     CHECK_EQ(ed.active().cursor.col, 4);
+
     ed.handleEvent(insert('i')); // -> Interaccion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
+
     press(ed, InputEventType::Backspace);
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
     CHECK_EQ(ed.active().document.lineAt(0).size(), 5u);
     CHECK_EQ(ed.active().cursor.col, 2);
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().undoStack.size(), 1u);
+
     // undo restaura "mañana" byte-exacto
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ma" "\xC3\xB1" "ana");
     CHECK_EQ(ed.active().document.lineAt(0).size(), 7u);
     CHECK_EQ(ed.active().cursor.col, 4);
     CHECK(!ed.active().modified);
+
     // redo
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
     CHECK_EQ(ed.active().cursor.col, 2);
+
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ma" "\xC3\xB1" "ana");
 
     // ---- cursor antes de "ñ" (col 2) + Delete -> borra "ñ"
-    press(ed, InputEventType::Escape); // Interaccion -> Navegacion
+    press(ed, InputEventType::Escape);    // Interaccion -> Navegacion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
-    press(ed, InputEventType::MoveHome); // (0,0)
+
+    press(ed, InputEventType::MoveHome);  // (0,0)
     press(ed, InputEventType::MoveRight); // (0,1)
     press(ed, InputEventType::MoveRight); // (0,2) inicio "ñ"
     CHECK_EQ(ed.active().cursor.col, 2);
-    ed.handleEvent(insert('i')); // -> Interaccion
+
+    ed.handleEvent(insert('i'));          // -> Interaccion
     press(ed, InputEventType::Delete);
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
     CHECK_EQ(ed.active().cursor.col, 2);
     CHECK(ed.active().modified);
+
     // undo restaura
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ma" "\xC3\xB1" "ana");
     CHECK_EQ(ed.active().cursor.col, 2);
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
+
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ma" "\xC3\xB1" "ana");
     CHECK(!ed.active().modified);
@@ -1809,14 +1851,17 @@ TEST(e2e_20_utf8_backspace_delete) {
     ed.handleEvent(insert('i'));
     press(ed, InputEventType::Backspace); // -> "maana"
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
+
     saveViaS(ed);
     CHECK(!ed.active().modified);
     CHECK_EQ(readBytes(f.path), "maana\n");
+
     // undo tras save -> vuelve a "mañana" y modified=true
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ma" "\xC3\xB1" "ana");
     CHECK(ed.active().modified);
     CHECK_EQ(readBytes(f.path), "maana\n");
+
     press(ed, InputEventType::Redo);
     CHECK_EQ(ed.active().document.lineAt(0), "maana");
     CHECK(!ed.active().modified);
