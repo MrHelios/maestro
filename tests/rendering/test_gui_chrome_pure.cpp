@@ -398,6 +398,46 @@ TEST(chrome_pure_gui_statusline_paridad_con_tty_sin_ansi) {
     }
 }
 
+// Paridad byte a byte con rama Git: misma composición, mismo truncado y
+// mismo ancho exacto en todos los anchos.
+TEST(chrome_pure_branch_statusline_paridad_con_tty) {
+    TtyChrome tty;
+    for (const char* branch : {"main", "feature/rama-larga", ""}) {
+        StatusBarData st;
+        st.name = "x.cc";
+        st.path = "/home/a";
+        st.branch = branch;
+        st.estado = "NAVEGACION";
+        st.totalLines = 10;
+        st.cursorLine = 3;
+        st.cursorCol = 7;
+        for (int w = 1; w <= 100; ++w) {
+            const std::string gui = guichrome::statusLine(st, w);
+            const std::string plain =
+                testutil::stripAnsi(tty.renderStatusBar(w, st));
+            CHECK_EQ(plain, gui);
+            CHECK_EQ(colWidth(gui), w);
+        }
+    }
+}
+
+TEST(chrome_pure_branch_statusline_order) {
+    StatusBarData st;
+    st.name = "x.cc";
+    st.path = "/home/a";
+    st.branch = "main";
+    st.estado = "NAVEGACION";
+    st.totalLines = 1;
+    const std::string line = guichrome::statusLine(st, 200);
+    CHECK(contains(line, "x.cc - /home/a - main - NAVEGACION"));
+
+    // Sin rama no quedan separadores vacíos.
+    st.branch.clear();
+    const std::string sin = guichrome::statusLine(st, 200);
+    CHECK(contains(sin, "x.cc - /home/a - NAVEGACION"));
+    CHECK(!contains(sin, "-  -"));
+}
+
 // MessageBar angosto + input largo: 
 // el cursor va más allá de lo visible y debe quedar clampeado a lo pintado, nunca fuera de la barra.
 TEST(chrome_pure_gui_messagebar_truncado_cursor_clampeado_a_visible) {

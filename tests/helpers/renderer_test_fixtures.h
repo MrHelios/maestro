@@ -172,7 +172,8 @@ inline constexpr const char* abcedef = "abc\xc3\xa9" "def";
 // el estado de guardado, el estado de la maquina de estados, el mensaje y el ancho de la terminal.
 // El documento es una unica linea vacia.
 inline std::string barFrame(const std::string& file, bool modified,
-                            const std::string& msg, State state, int width) {
+                            const std::string& msg, State state, int width,
+                            const std::string& branch = {}) {
     Document doc;
     doc.restore({""});
 
@@ -186,7 +187,8 @@ inline std::string barFrame(const std::string& file, bool modified,
     c.col = 0;
 
     TtyRenderer r;
-    return r.buildScreen(doc, c, v, file, modified, makeChromeRequest(msg, state), std::nullopt);
+    return r.buildScreen(doc, c, v, file, modified,
+                         makeChromeRequest(msg, state, branch), std::nullopt);
 }
 
 // Anchura VISIBLE de la fila de la barra de estado

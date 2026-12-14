@@ -49,6 +49,37 @@ TEST(rchrome_left_format_name_path_estado) {
     CHECK(contains(stripAnsi(out), "odo.txt - /home/alice/proyecto - NAVEGACION"));
 }
 
+// La rama se intercala entre la ruta y el estado. Sin rama la composición
+// histórica queda intacta (sin separadores vacíos).
+TEST(rchrome_branch_appears_between_path_and_estado) {
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
+                               200, "main");
+    CHECK(contains(stripAnsi(out), "x.cc - /home/a - main - NAVEGACION"));
+}
+
+TEST(rchrome_branch_without_path) {
+    std::string out = barFrame("x.cc", false, "", State::Navegacion, 200,
+                               "feature/x");
+    CHECK(contains(stripAnsi(out), "x.cc - feature/x - NAVEGACION"));
+}
+
+TEST(rchrome_branch_empty_keeps_historical_format) {
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
+                               200, "");
+    CHECK(contains(stripAnsi(out), "x.cc - /home/a - NAVEGACION"));
+    CHECK(!contains(stripAnsi(out), "-  -"));
+}
+
+// En terminales angostas la rama se sacrifica (como la ruta) pero la barra
+// nunca desborda: el ancho visible sigue siendo exactamente `width`.
+TEST(rchrome_branch_narrow_width_never_overflows) {
+    for (int w : {4, 8, 12, 20, 30, 40, 80}) {
+        std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
+                                   w, "main");
+        CHECK_EQ(barVisibleCols(out), w);
+    }
+}
+
 TEST(rchrome_modified_indicator) {
     // Un cambio sin guardar agrega [*] junto al nombre
     std::string out = barFrame("/home/a/x.cc", true, "", State::Navegacion, 200);

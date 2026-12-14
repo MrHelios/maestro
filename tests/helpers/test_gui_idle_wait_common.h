@@ -58,7 +58,8 @@ struct CountingGuiRenderer : public GuiRenderer {
                           const std::optional<Selection>& selection,
                           const std::optional<Selection>& searchHighlight,
                           const std::optional<BracketPair>& bracketPair,
-                          const Layout& layout) override {
+                          const Layout& layout,
+                          const GitMarks* gitMarks = nullptr) override {
         ++renderCount;
         lastDocLineCount.store(doc.lineCount());
         {
@@ -67,7 +68,7 @@ struct CountingGuiRenderer : public GuiRenderer {
         }
         GuiRenderer::renderScreenDiff(doc, cursor, viewport, filename, modified,
                                       chrome, sink, selection, searchHighlight,
-                                      bracketPair, layout);
+                                      bracketPair, layout, gitMarks);
     }
 
     std::vector<std::pair<int, int>> cursorSamples() {

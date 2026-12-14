@@ -65,6 +65,9 @@ struct SpyScreenRenderer : public ScreenRenderer {
     std::optional<Selection> lastSelection;
     std::optional<Selection> lastSearchHighlight;
     std::optional<BracketPair> lastBracketPair;
+    // Últimas marcas Git recibidas (nullptr = sin columna reservada).
+    bool lastHadGitMarks = false;
+    uint64_t lastGitEpoch = 0;
 
     int lastBufferListSelected = -1;
     std::vector<std::string> lastBufferNames;
@@ -134,13 +137,16 @@ struct SpyScreenRenderer : public ScreenRenderer {
                           const std::optional<Selection>& selection = std::nullopt,
                           const std::optional<Selection>& searchHighlight = std::nullopt,
                           const std::optional<BracketPair>& bracketPair = std::nullopt,
-                          const Layout& layout = Layout{}) override {
+                          const Layout& layout = Layout{},
+                          const GitMarks* gitMarks = nullptr) override {
         (void)layout;
         ++renderScreenDiffCount;
         pendingInvalidation = false; // el render consume
         lastChrome = chrome;
         lastFilename = filename;
         lastModified = modified;
+        lastHadGitMarks = gitMarks != nullptr;
+        lastGitEpoch = gitMarks ? gitMarks->epoch : 0;
         // Asignación incondicional: un frame sin selección debe LIMPIAR el
         // snapshot, no conservar el valor del frame anterior.
         lastSelection = selection;
