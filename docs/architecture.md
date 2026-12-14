@@ -133,3 +133,61 @@ Cerrar el buffer activo elimina su ID y activa el nuevo frente de `mru_`
 (normalmente el anterior); reiniciar el último buffer conserva su ID y deja
 `mru_` con ese único ID. TUI y GUI comparten este estado: el render solo
 traduce `mruNames()` + la posición MRU.
+
+## 8. Integración Git (inspección y marcas por línea)
+
+La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
+
+- `filesystem/ProcessRunner`: `posix_spawn` con pipe/stdout/stderr drenados,
+  timeout y límite de salida. Nunca usa shell. La variante con stdin prepara
+  la entrada literal en un `memfd` (sin pipe interactivo); `check-ignore` la
+  usa con `--stdin -z` porque ese subcomando no admite `--literal-pathspecs`.
+- `filesystem/GitService` (`IGitService`): única capa que ejecuta la CLI de
+  Git. `tracked = (en índice) OR (en HEAD)`; el baseline es el blob de `HEAD`
+  y un error de proceso es `Unavailable`, nunca `Untracked`.
+- `app/GitInspector` (`IGitInspector`): ejecuta `inspect()` en un worker
+  (`AsyncGitInspector`) y despierta el run loop por `eventfd`. Los tests usan
+  `InlineGitInspector` para la lógica síncrona y también ejercitan el worker
+  real, su `eventfd` y `forget()` en vuelo (`gitasync_*`). El worker es el
+  único que usa `IGitService`; el Editor
+  aplica resultados por `token`/`path`/`generation` y descarta los viejos. La
+  generación de cada solicitud sale de un contador global monotónico del
+  `Editor` (no del estado por buffer), así un resultado pendiente no se acepta
+  aunque el buffer se reinicie/reutilice su id y se reabra la misma ruta. Un
+  cambio de ruta invalida el estado anterior al solicitar la inspección;
+  render, geometría y debounce solo usan estado cuyo `inspectedPath` coincide
+  con el `filename` actual. Al cerrar un buffer se borra su estado solo si el
+  cierre se realizó: un `ModifiedBlocked` lo deja abierto con sus marcas y su
+  rama. La
+  integración se habilita desde el punto de composición (`main`) con
+  `Editor::enableGitIntegration()`: un Editor sin inspector (el default en
+  tests) no lanza procesos Git ni añade deadlines de idle.
+- `app/GitMarksBuilder`: diff determinista entre las líneas del documento en
+  memoria y el baseline. No conoce `Document`, `Editor` ni rendering. Aplica un
+  presupuesto de bytes por lado además de los límites de líneas/celdas; el
+  Editor comprueba el documento antes de copiarlo para el diff.
+- `rendering/GitMarks`: DTO puro (`lines`, `deletionBefore`, `epoch`) que
+  `FrameBuilder` inyecta explícitamente en el frame. `markersVisible()` es la
+  única condición que reserva la columna del gutter y depende solo de
+  `hasChanges`: un archivo nuevo guardado pero todavía no trackeado también
+  la reserva, con todas sus líneas `Added` (verde), para que el usuario vea
+  que existe y no está en Git. Los ignorados, binarios, symlinks y filtros/LFS
+  no generan marcas. La ruta relativa canonicaliza solo los directorios padres
+  (conserva el último componente) para inspeccionar el symlink y no su destino;
+  si el blob de HEAD existe pero no se puede leer, el resultado es
+  `Unavailable` (nunca un baseline vacío que pintaría todo como agregado).
+- La rama se muestra en el `StatusBar` para archivos dentro de un repo no
+  ignorados (trackeados o nuevos sin trackear); se oculta en modales y fuera
+  de Git. La composición `nombre [*] - ruta - rama - ESTADO` es compartida por
+  `ChromeLayout` para TTY y GUI.
+
+Geometría: `Editor::gitMarkerColsFor()` (0/1) es la fuente única; `gutterMetrics`
+reparte marcador, número y gap, y lo usan render, cursor, clicks, soft-wrap y
+scroll. La marca va antes del número. TTY dibuja `▏` (agregada/modificada) y
+`▼` (borrado) en una celda; GUI dibuja una barra de píxeles (3–6 px según la
+celda) y un triángulo en los límites de borrado.
+
+Frescura: debounce de 200 ms (máx. 800 ms con edición continua) para recalcular
+marcas contra el baseline ya inspeccionado, y polling cada 3 s del buffer
+activo para detectar commits/cambios de rama externos. Cerrar o renombrar un
+buffer libera el cache del servicio (`forget`).
