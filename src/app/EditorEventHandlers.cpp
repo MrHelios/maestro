@@ -46,6 +46,8 @@ void Editor::handleFileChange(const FileChangeEvent& ev) {
                         invalidateWrapIndex();
                         resetPreferredVisualColumn();
                         setActionMessage("Archivo recargado desde disco.", MessageKind::Success);
+                        // Re-inspeccionar Git tras recarga desde disco.
+                        requestInspection(b.id, b.filename, true);
                     } else if (res == LoadResult::NotFound) {
                         setActionMessage("El archivo '" + b.filename + "' fue eliminado del disco.", MessageKind::Error);
                         b.savedIdentity = Buffer::FileIdentity{};
@@ -77,6 +79,8 @@ void Editor::handleFileChange(const FileChangeEvent& ev) {
             invalidateWrapIndex();
             resetPreferredVisualColumn();
             setActionMessage("Archivo recargado desde disco.", MessageKind::Success);
+            // Re-inspeccionar Git tras recarga desde disco.
+            requestInspection(b.id, b.filename, true);
         } else if (res == LoadResult::NotFound) {
             setActionMessage("El archivo '" + b.filename + "' fue eliminado del disco.", MessageKind::Error);
             b.savedIdentity = Buffer::FileIdentity{};
@@ -235,6 +239,9 @@ void Editor::openFileInBuffer(const std::string& path) {
     watchFile(nuevo.filename);
     // push() deja el buffer nuevo activo y al frente de la MRU.
     buffers.push(std::move(nuevo));
+    // Inspeccionar Git: la ruta se abrió desde el explorador, así que sin
+    // este hook el buffer no tendría estado hasta el próximo tick/poll.
+    requestInspection(active().id, active().filename, true);
     state_ = State::Navegacion;
     renderer_->invalidateCache();
     if (result == LoadResult::Success) {
@@ -378,6 +385,10 @@ void Editor::handleMousePress(const InputEvent& event) {
     const Layout layout =
         computeLayout(currentRows_, currentCols_);
 
+    // markerCols: fuente única (Editor::gitMarkerColsFor). Cubre trackeados
+    // con cambios y archivos nuevos no trackeados que se pintan verdes.
+    const int markerCols = gitMarkerColsFor(b.id, b.filename);
+
     // El chrome ocupa el rectangulo layout.chrome (filas contiguas justo
     // despues del contenido, exactamente kChromeRows filas segun
     // Layout::computeLayout). Identificarlo por su rectangulo real, no
@@ -393,12 +404,11 @@ void Editor::handleMousePress(const InputEvent& event) {
     }
 
     std::optional<Position> pos;
-    if (isWrapEnabledFor(b)) {
-        const softwrap::Index& idx = wrapFor(this, b);
-        int gutterW = gutterWidth(b.document.lineCount(), layout.content.width);
-        pos = screenToCursorWrap(idx, event.cell, layout, b.viewport, b.document, gutterW);
+    if (isWrapEnabledFor(b, markerCols)) {
+        const softwrap::Index& idx = wrapFor(this, b, markerCols);
+        pos = screenToCursorWrap(idx, event.cell, layout, b.viewport, b.document, markerCols);
     } else {
-        pos = screenToCursor(event.cell, layout, b.viewport, b.document);
+        pos = screenToCursor(event.cell, layout, b.viewport, b.document, markerCols);
     }
 
     if (!pos.has_value()) {
@@ -1315,6 +1325,7 @@ void Editor::commitSaveAsFileBrowser() {
             watchFile(b.filename);
             setActionMessage("Guardado: " + path, MessageKind::Success);
             state_ = priorState_;
+            requestInspection(b.id, b.filename, true);
         } else {
             setActionMessage("Error al guardar: " + path, MessageKind::Error);
         }
@@ -1335,6 +1346,7 @@ void Editor::commitSaveAsFileBrowser() {
     renderer_->invalidateCache();
     setActionMessage("Guardado: " + path, MessageKind::Success);
     state_ = priorState_;
+    requestInspection(active().id, active().filename, true);
 }
 
 void Editor::handleSaveAsFileBrowserEvent(const InputEvent& event) {
@@ -1506,7 +1518,7 @@ void Editor::clearSearchHighlight() {
 
 void Editor::centerViewportOnCursor() {
     Buffer& b = active();
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         // En wrap `viewport.top` es una línea lógica y `topOffset` la fila
         // visual dentro de esa línea. Centrar la línea lógica del cursor con
         // offset 0 (primera fila visible).
@@ -1878,6 +1890,9 @@ void Editor::commitRename() {
     state_ = priorState_;
     setStatusMessage("", MessageKind::Info);
     setActionMessage("Renombrado: " + newPath, MessageKind::Success);
+    // La ruta vieja ya no existe: soltar su cache y luego inspeccionar la nueva.
+    if (gitInspector_) gitInspector_->forget(oldPath);
+    requestInspection(b.id, b.filename, true);
 }
 
 void Editor::handleRenameEvent(const InputEvent& event) {

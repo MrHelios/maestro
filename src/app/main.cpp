@@ -80,6 +80,7 @@ int main(int argc, char* argv[]) {
         auto guiRenderer = std::make_unique<GuiRenderer>(args.guiOptions);
         GuiRenderer* raw = guiRenderer.get();
         Editor editor(std::move(guiRenderer), makeSdlClipboard(), makeFileWatcher());
+        editor.enableGitIntegration();
         if (int rc = openFile(editor)) 
             return rc;
         GuiRunLoop loop(editor, args.guiOptions);
@@ -96,6 +97,7 @@ int main(int argc, char* argv[]) {
 
     // Backend de presentación real + clipboard/watcher reales
     Editor editor(std::make_unique<TtyRenderer>());
+    editor.enableGitIntegration();
 
     editor.setSink(ttySink);
 

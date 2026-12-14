@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "layout/BracketMatcher.h"
+#include "layout/Gutter.h"
 #include "layout/SoftWrap.h"
 #include "document/Buffer.h"
 #include "document/BufferManager.h"
@@ -20,7 +21,10 @@
 #include "app/CommandMap.h"
 #include "app/EditorState.h"
 #include "app/FileBrowser.h"
+#include "app/GitInspector.h"
 #include "app/Message.h"
+#include "filesystem/GitService.h"
+#include "rendering/GitMarks.h"
 #include "rendering/Renderer.h"
 #include "rendering/ScreenRenderer.h"
 #include "platform/InputEvent.h"
@@ -124,6 +128,64 @@ public:
 
     // Duración máxima de un mensaje de acción.
     static constexpr auto kActionMessageTimeout = std::chrono::seconds(5);
+
+    // ---- Git por buffer ----
+    // Estado de inspección Git por buffer (clave: Buffer::id). Público para
+    // que los tests de integración puedan inspeccionarlo sin getters extra.
+    struct GitBufferState {
+        bool everChecked = false;
+        std::string inspectedPath;  // ruta de la última inspección aplicada
+        std::string root;
+        std::string branch;
+        std::string headOid;
+        bool hasHeadCommit = false;
+        bool inIndex = false;
+        bool hasHeadBlob = false;
+        bool marksSupported = false;
+        std::string skipReason;
+
+        bool tracked = false;
+        bool ignored = false; // el archivo está ignorado por .gitignore
+        bool hasChanges = false;
+
+        std::shared_ptr<const std::vector<std::string>> headLines;
+        GitMarks marks;
+
+        uint64_t requestedGeneration = 0;
+        uint64_t appliedGeneration = 0;
+
+        uint64_t observedDocVersion = 0;
+        uint64_t marksDocVersion = UINT64_MAX;
+        bool debounceActive = false;
+        std::chrono::steady_clock::time_point debounceDeadline{};
+        std::chrono::steady_clock::time_point firstDirtyAt{};
+
+        std::chrono::steady_clock::time_point lastApplied{};
+        std::chrono::steady_clock::time_point nextPoll{};
+    };
+
+    // Inyecta un inspector Git (para tests usar InlineGitInspector).
+    void setGitInspectorForTesting(std::unique_ptr<IGitInspector> inspector);
+    // Habilita la integración Git de producción (worker AsyncGitInspector +
+    // servicio CLI). Idempotente. El punto de composición la llama al
+    // arrancar; sin ella, el Editor no ejecuta procesos Git.
+    void enableGitIntegration();
+
+    // ---- Geometría Git (fuente única) ----
+    // Columnas reservadas al marcador (0 o 1) para un buffer concreto. Solo si
+    // el estado inspeccionado corresponde a `path`, nunca para una ruta vieja.
+    int gitMarkerColsFor(int token, const std::string& path) const;
+    // Lo mismo para el buffer activo (frente de la MRU).
+    int activeGitMarkerCols() const;
+    // Gutter del buffer activo sobre un ancho de contenido dado. Es la única
+    // fórmula que deben usar render, cursor, wrap y hit-test.
+    GutterMetrics activeGutterMetrics(int width) const;
+
+    // Descriptor con el que el loop TTY despierta cuando hay resultados Git.
+    // -1 si no aplica.
+    int gitEventFd() const;
+    // Aplica los resultados pendientes. Devuelve true si cambió algo visible.
+    bool drainGitResults();
 
     // Ejecuta un comando por nombre; la GUI utiliza esta entrada para sus acciones.
     void executeCommand(const std::string& name);
@@ -494,6 +556,14 @@ private:
 
     std::unique_ptr<FileWatcher> watcher_;
     std::unordered_set<std::string> watchedFiles_;
+    std::unordered_map<int, GitBufferState> gitStates_;
+    // Generación global monotónica de solicitudes Git. Vive en el Editor, no
+    // en GitBufferState, para sobrevivir al borrado del estado al cerrar o
+    // reiniciar un buffer: un resultado pendiente de una inspección anterior
+    // no puede coincidir con la generación de una solicitud nueva aunque se
+    // reutilice el id de buffer y la ruta (ABA).
+    uint64_t gitRequestGeneration_ = 0;
+    std::unique_ptr<IGitInspector> gitInspector_;
     mutable softwrap::Index wrapIndex_;         // Índice de soft-wrap del buffer activo.
     std::optional<int> preferredVisualCol_;     // Columna preferida para moverse verticalmente con soft-wrap.
 
@@ -511,6 +581,17 @@ private:
     // Actualiza el buffer cuando cambia el archivo en disco.
     void handleFileChange(const FileChangeEvent& ev);
 
+    // ---- Git helpers (privados) ----
+    GitBufferState& gitStateFor(int token);
+    const GitBufferState* gitStateFor(int token) const;
+    void requestInspection(int token, const std::string& path, bool force);
+    bool applyGitResult(const GitInspectResult& result);
+    bool drainGitInspector();
+    // Recalcula marcas locales contra el baseline ya inspeccionado. No ejecuta
+    // Git: lo usan la aplicación de resultados y el debounce de tick().
+    void recomputeGitMarks(GitBufferState& st, const Document& doc);
+    void maybeRequestPoll(int token, const std::string& path,
+                          std::chrono::steady_clock::time_point now);
 
     bool hasClipboardPending() const;
     void pollWatcherEvents();

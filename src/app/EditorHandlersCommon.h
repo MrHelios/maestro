@@ -55,8 +55,9 @@ inline int shiftColumn(int col, int delta) {
 
 // Ancho de texto a partir de un ancho de CONTENIDO explicito 
 // (columnas del area de contenido del layout, ya descontada la reserva del rail si la hay).
-inline int textWidthForContentWidth(int contentWidth, int totalLines) {
-    const int gutterW = gutterWidth(totalLines, contentWidth);
+// `markerCols` (0 o 1) reserva la columna del marcador Git cuando corresponde.
+inline int textWidthForContentWidth(int contentWidth, int totalLines, int markerCols = 0) {
+    const int gutterW = gutterWidth(totalLines, contentWidth, markerCols);
     const int w = contentWidth - gutterW;
     return w < 0 ? 0 : w;
 }
@@ -64,24 +65,32 @@ inline int textWidthForContentWidth(int contentWidth, int totalLines) {
 // textWidthFor sigue local a proposito: es una derivacion usada por el
 // Editor, no politica compartida.
 // Usa viewport.width como ancho de contenido para los caminos que operan
-// sobre la ventana de desplazamiento (wrap, navegacion); 
+// sobre la ventana de desplazamiento (wrap, navegacion);
 // el scroll horizontal que depende del rail usa textWidthForContentWidth con el layout efectivo.
-inline int textWidthFor(const Viewport& vp, int totalLines) {
-    return textWidthForContentWidth(vp.width, totalLines);
+inline int textWidthFor(const Viewport& vp, int totalLines, int markerCols = 0) {
+    return textWidthForContentWidth(vp.width, totalLines, markerCols);
 }
 
 // Helpers de soft-wrap para el Editor.
 // Condición EFECTIVA compartida por navegación, mouse y renderizado:
 // un archivo Markdown o un buffer sin extensión usa soft-wrap si queda ancho util para el texto
-inline bool isWrapEnabledFor(const Buffer& b) {
-    return softwrap::isWrapEnabledForFilename(b.filename) && textWidthFor(b.viewport, b.document.lineCount()) > 0;
+inline bool isWrapEnabledFor(const Buffer& b, int markerCols = 0) {
+    return softwrap::isWrapEnabledForFilename(b.filename) && textWidthFor(b.viewport, b.document.lineCount(), markerCols) > 0;
+}
+
+// Variante con la columna de marcador Git resuelta por el Editor: mantiene
+// navegación, soft-wrap y render sobre la misma geometría.
+inline bool isWrapEnabledFor(const Editor& ed, const Buffer& b) {
+    return isWrapEnabledFor(b, ed.gitMarkerColsFor(b.id, b.filename));
 }
 
 // Asegura que el índice de wrap del buffer activo esté actualizado.
 // La ventana del índice se define desde la primera línea lógica visible y la altura en filas del viewport.
-inline const softwrap::Index& wrapFor(Editor* ed, const Buffer& b) {
-    int tw = textWidthFor(b.viewport, b.document.lineCount());
-    ed->wrapIndex().ensure(b.document, tw, isWrapEnabledFor(b), b.viewport.top, b.viewport.height);
+// `markerCols < 0` resuelve la columna Git del buffer en el propio Editor.
+inline const softwrap::Index& wrapFor(Editor* ed, const Buffer& b, int markerCols = -1) {
+    if (markerCols < 0) markerCols = ed->gitMarkerColsFor(b.id, b.filename);
+    int tw = textWidthFor(b.viewport, b.document.lineCount(), markerCols);
+    ed->wrapIndex().ensure(b.document, tw, isWrapEnabledFor(b, markerCols), b.viewport.top, b.viewport.height);
     return ed->wrapIndex();
 }
 
@@ -101,7 +110,7 @@ inline std::optional<Position> screenToCursorWrap(const softwrap::Index& idx,
                                                    const Layout& layout,
                                                    const Viewport& viewport,
                                                    const Document& doc,
-                                                   int gutterW) {
+                                                   int markerCols = 0) {
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
 
@@ -110,6 +119,8 @@ inline std::optional<Position> screenToCursorWrap(const softwrap::Index& idx,
     if (relRow < 0 || relRow >= layout.content.height) return std::nullopt;
 
     if (relCol < 0) return std::nullopt;
+
+    const int gutterW = gutterWidth(doc.lineCount(), viewport.width, markerCols);
 
     // `viewport.top` es una línea lógica y `topOffset` 
     // la fila visual dentro de esa línea desde la cual empieza el viewport. 
@@ -140,9 +151,9 @@ inline Position dragEofPosition(const Document& doc) {
     return Position{line, doc.lineLength(line)};
 }
 
-inline Position dragEdgePosition(int relRow, int relCol, const Viewport& vp, const Document& doc, int h, int totalW) {
+inline Position dragEdgePosition(int relRow, int relCol, const Viewport& vp, const Document& doc, int h, int totalW, int markerCols = 0) {
     const int count = doc.lineCount();
-    const int gutterW = gutterWidth(count, totalW);
+    const int gutterW = gutterWidth(count, totalW, markerCols);
     const int clampedRow = std::min(std::max(relRow, 0), h - 1);
     const int clampedCol = std::min(std::max(relCol, 0), totalW - 1);
     int line = vp.top + clampedRow;

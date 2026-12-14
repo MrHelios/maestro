@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 #include "app/EditorState.h"
 #include "app/Message.h"
@@ -85,10 +86,12 @@ inline MessageBarData toMessageBar(const Message& m) {
 // Traducción completa (Message, State) -> presentación pura. 
 // app/ la invoca antes de llamar al rendering 
 // asi ningún header de rendering/ necesita conocer app/.
-inline ChromeRequest makeChromeRequest(const Message& m, State s) {
+inline ChromeRequest makeChromeRequest(const Message& m, State s,
+                                        std::string branch = {}) {
     ChromeRequest r;
     r.message = toMessageBar(m);
     r.estado = stateLabelForPresentation(s);
+    r.branch = std::move(branch);
     r.accent = accentRoleFor(s);
     r.cursorShape = cursorShapeFor(s);
     r.cursorVisibleByMode = cursorVisibleForMode(s);

@@ -68,7 +68,7 @@ void TtyRunLoop::run() {
         // pantalla vieja.
         editor_.processClipboardEvents();
         int cfd = editor_.clipboardFd();
-        struct pollfd pfds[3];
+        struct pollfd pfds[4];
         pfds[0].fd = STDIN_FILENO;
         pfds[0].events = POLLIN;
         pfds[0].revents = 0;
@@ -86,6 +86,15 @@ void TtyRunLoop::run() {
         if (wfd >= 0) {
             watcherIdx = nfds;
             pfds[nfds].fd = wfd;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            nfds++;
+        }
+        int gitIdx = -1;
+        int gfd = editor_.gitEventFd();
+        if (gfd >= 0) {
+            gitIdx = nfds;
+            pfds[nfds].fd = gfd;
             pfds[nfds].events = POLLIN;
             pfds[nfds].revents = 0;
             nfds++;
@@ -120,10 +129,17 @@ void TtyRunLoop::run() {
         bool xReady = (clipboardIdx >= 0 && (pfds[clipboardIdx].revents & POLLIN));
         bool inReady = (pfds[0].revents & POLLIN);
         bool watcherReady = (watcherIdx >= 0 && (pfds[watcherIdx].revents & POLLIN));
+        bool gitReady = (gitIdx >= 0 && (pfds[gitIdx].revents & POLLIN));
+        bool gitChanged = false;
+        if (gitReady) gitChanged = editor_.drainGitResults();
         if (xReady || watcherReady) editor_.pollExternalEvents();
         if (inReady) {
             InputEvent event;
             if (!terminal.readEvent(event, 0)) {
+                if (gitChanged) {
+                    editor_.clearExpiredMessages(std::chrono::steady_clock::now());
+                    editor_.renderFrame();
+                }
                 if (xReady || watcherReady) continue;
             } else {
                 const auto now = std::chrono::steady_clock::now();
@@ -146,6 +162,10 @@ void TtyRunLoop::run() {
                 editor_.clearExpiredMessages(now);
                 editor_.renderFrame();
             }
+        } else if (gitChanged) {
+            // Resultado Git listo (eventfd): repintar ya, sin esperar input.
+            editor_.clearExpiredMessages(std::chrono::steady_clock::now());
+            editor_.renderFrame();
         } else if (xReady || watcherReady) {
             // Sin autoscroll acá: no hay render después y movería la
             // selección con la pantalla desactualizada.

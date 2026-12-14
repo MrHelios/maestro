@@ -8,6 +8,7 @@
 #include "app/Editor.h"
 #include "app/EditorHandlersCommon.h"
 #include "app/ChromePresentation.h"
+#include "app/GitMarksBuilder.h"
 #include "base/utf8.h"
 #include "layout/Gutter.h"
 #include "layout/ScreenToCursor.h"
@@ -32,6 +33,14 @@ inline Edit makeIndentEditForLine(int line, int delta, const std::string& before
 
 } // namespace
 
+// ---- Constantes de inspección Git ----
+static constexpr auto kGitDebounce = std::chrono::milliseconds(200);
+static constexpr auto kGitMaxLatency = std::chrono::milliseconds(800);
+static constexpr auto kGitPollInterval = std::chrono::milliseconds(3000);
+static constexpr auto kGitActivationMaxAge = std::chrono::seconds(1);
+static constexpr auto kGitBusyPollMs = 25;
+
+
 Editor::Editor() : Editor(makeSystemClipboard(), makeFileWatcher()) {}
 
 Editor::Editor(std::unique_ptr<ScreenRenderer> renderer)
@@ -55,8 +64,10 @@ Editor::Editor(std::unique_ptr<ScreenRenderer> renderer, std::unique_ptr<SystemC
     assert(watcher_   != nullptr && "Editor: watcher nulo   (usar makeNullFileWatcher() explícito si es intencional)");
     setStatusMessage(kHelpEmpty);
     registerCommands();
-    
-    // Garantía del fallback 24x80
+    // La integración Git (worker + CLI) NO arranca en el constructor: es un
+    // recurso de producción que el punto de composición (main) habilita con
+    // enableGitIntegration(). Así los tests que no inyectan un inspector no
+    // lanzan procesos `git` ni alteran sus deadlines de idle.
     // el Buffer recién creado trae el default del struct Viewport,
     // que no coincide con el contenido (filas - chrome)
     // Sincronizar acá deja una geometría coherente aunque el dueño nunca llame a resize()
@@ -444,7 +455,7 @@ void Editor::registerCommands() {
             jumpSelectAllEdge(false);
             return;
         }
-        if (isWrapEnabledFor(b)) {
+        if (isWrapEnabledFor(*this, b)) {
             const softwrap::Index& idx = wrapFor(this, b);
             int prevLine = b.cursor.line - 1;
             if (prevLine >= 0) {
@@ -483,7 +494,7 @@ void Editor::registerCommands() {
             jumpSelectAllEdge(true);
             return;
         }
-        if (isWrapEnabledFor(b)) {
+        if (isWrapEnabledFor(*this, b)) {
             const softwrap::Index& idx = wrapFor(this, b);
             int nextLine = b.cursor.line + 1;
             if (nextLine < b.document.lineCount()) {
@@ -519,7 +530,7 @@ void Editor::registerCommands() {
     commands_.registerCommand("cursor.mover.inicio", [this] {
         Buffer& b = active();
         if (state_ == State::Seleccion && b.selectAllActive) return;
-        if (isWrapEnabledFor(b)) {
+        if (isWrapEnabledFor(*this, b)) {
             // Inicio de la LINEA LOGICA. En wrap el cursor puede estar en una
             // fila de continuación; Inicio siempre va al comienzo lógico.
             if (state_ == State::Seleccion) {
@@ -546,7 +557,7 @@ void Editor::registerCommands() {
     commands_.registerCommand("cursor.mover.fin", [this] {
         Buffer& b = active();
         if (state_ == State::Seleccion && b.selectAllActive) return;
-        if (isWrapEnabledFor(b)) {
+        if (isWrapEnabledFor(*this, b)) {
             // Fin de la LINEA LOGICA (posición exclusiva), no de la fila
             // visual donde cae el cursor.
             const int endCol = b.document.lineLength(b.cursor.line);
@@ -719,6 +730,8 @@ bool Editor::loadIntoActiveBuffer(const std::string& path) {
     if (result == LoadResult::NotFound) {
         setActionMessage("Archivo nuevo: " + path, MessageKind::Success);
     }
+    // Inspeccionar Git tras cargar (ruta nueva o existente).
+    requestInspection(b.id, b.filename, true);
     return result == LoadResult::Success;
 }
 
@@ -760,10 +773,18 @@ void Editor::closeActiveBuffer(bool force) {
     resetPreferredVisualColumn();
     Buffer& cur = active();
     std::string oldPath = cur.filename;
+    const int closedId = cur.id;
     const int rows = currentRows_, cols = currentCols_;
     auto cr = buffers.closeActive(rows, cols, force);
-    if (cr != CloseResult::ModifiedBlocked) 
+    if (cr != CloseResult::ModifiedBlocked) {
         unwatchFile(oldPath);
+        // El buffer se cerró o reinició de verdad: borrar su estado Git.
+        // En ModifiedBlocked el buffer sigue abierto y debe conservar marcas
+        // y rama, así que ni el estado ni el cache del servicio se tocan.
+        gitStates_.erase(closedId);
+        if (gitInspector_ && !oldPath.empty())
+            gitInspector_->forget(oldPath);
+    }
     
     switch (cr) {
         case CloseResult::ModifiedBlocked:
@@ -795,6 +816,16 @@ void Editor::activateBuffer(int idx) {
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
     renderer_->invalidateCache();
+    // (Re)inspeccionar Git al activar si no hay estado, cambió la ruta o
+    // el estado aplicado es muy antiguo.
+    Buffer& b = active();
+    auto now = std::chrono::steady_clock::now();
+    auto it = gitStates_.find(b.id);
+    bool needInspect = (it == gitStates_.end() ||
+                        it->second.inspectedPath != b.filename ||
+                        now - it->second.lastApplied >= kGitActivationMaxAge);
+    if (needInspect && gitInspector_)
+        requestInspection(b.id, b.filename, true);
 }
 
 void Editor::activateBufferAtMruPosition(int pos) {
@@ -804,6 +835,14 @@ void Editor::activateBufferAtMruPosition(int pos) {
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
     renderer_->invalidateCache();
+    Buffer& b = active();
+    auto now = std::chrono::steady_clock::now();
+    auto it = gitStates_.find(b.id);
+    bool needInspect = (it == gitStates_.end() ||
+                        it->second.inspectedPath != b.filename ||
+                        now - it->second.lastApplied >= kGitActivationMaxAge);
+    if (needInspect && gitInspector_)
+        requestInspection(b.id, b.filename, true);
 }
 
 void Editor::switchToPreviousBuffer() {
@@ -821,11 +860,6 @@ void Editor::switchToPreviousBuffer() {
 
 std::vector<std::string> Editor::bufferNames() const {
     return buffers.mruNames();
-}
-
-void Editor::tick(std::chrono::steady_clock::time_point now) {
-    clearExpiredActionMessage(now);
-    tickMouseAutoscroll(now);
 }
 
 void Editor::clearExpiredMessages(
@@ -861,6 +895,302 @@ void Editor::pollExternalEvents() {
     pollWatcherEvents();
 }
 
+// ---------------------------------------------------------------------------
+// Git: estado por buffer, inspección asíncrona, debounce y polling.
+// ---------------------------------------------------------------------------
+
+Editor::GitBufferState& Editor::gitStateFor(int token) {
+    return gitStates_[token];
+}
+
+const Editor::GitBufferState* Editor::gitStateFor(int token) const {
+    auto it = gitStates_.find(token);
+    if (it == gitStates_.end()) return nullptr;
+    return &it->second;
+}
+
+void Editor::setGitInspectorForTesting(std::unique_ptr<IGitInspector> inspector) {
+    gitInspector_ = std::move(inspector);
+}
+
+void Editor::enableGitIntegration() {
+    if (gitInspector_) return;
+    gitInspector_ = std::make_unique<AsyncGitInspector>(makeCliGitService());
+}
+
+int Editor::gitMarkerColsFor(int token, const std::string& path) const {
+    const GitBufferState* st = gitStateFor(token);
+    // Fuente única: la misma condición que usan TTY, GUI y FrameBuilder.
+    // `markersVisible()` cubre trackeados con cambios y archivos nuevos
+    // (guardados pero todavía no trackeados, que se pintan verdes). La ruta
+    // debe coincidir: un estado de la ruta anterior nunca reserva columna.
+    return (st && st->inspectedPath == path && st->marks.markersVisible()) ? 1 : 0;
+}
+
+int Editor::activeGitMarkerCols() const {
+    const Buffer& b = active();
+    return gitMarkerColsFor(b.id, b.filename);
+}
+
+GutterMetrics Editor::activeGutterMetrics(int width) const {
+    const Buffer& b = active();
+    return gutterMetrics(b.document.lineCount(), width,
+                         gitMarkerColsFor(b.id, b.filename));
+}
+
+int Editor::gitEventFd() const {
+    return gitInspector_ ? gitInspector_->wakeFd() : -1;
+}
+
+bool Editor::drainGitResults() { return drainGitInspector(); }
+
+void Editor::requestInspection(int token, const std::string& path, bool force) {
+    if (!gitInspector_ || path.empty()) return;
+    auto& st = gitStateFor(token);
+    if (!st.inspectedPath.empty() && st.inspectedPath != path) {
+        // SaveAs/Rename/reapertura en el mismo buffer: el estado anterior no
+        // describe el nuevo archivo. No conservar rama, baseline ni marcas
+        // mientras llega la inspección asíncrona de la nueva ruta.
+        const auto nextPoll = st.nextPoll;
+        st = GitBufferState{};
+        st.nextPoll = nextPoll;
+        renderer_->invalidateCache();
+    }
+    // Generación global monotónica (no por buffer): si el estado se borra al
+    // cerrar/reiniciar un buffer y luego se reutiliza el id o se reabre la
+    // misma ruta, un resultado pendiente de la inspección anterior nunca
+    // coincide con la nueva generación (evita el ABA token+path+generation).
+    st.requestedGeneration = ++gitRequestGeneration_;
+    st.everChecked = true;
+    if (force) {
+        // Una inspección forzada (abrir/guardar/renombrar) no debe disparar
+        // además el polling periódico inmediatamente después.
+        st.nextPoll = std::chrono::steady_clock::now() + kGitPollInterval;
+    }
+    gitInspector_->request(token, path, st.requestedGeneration);
+}
+
+bool Editor::drainGitInspector() {
+    if (!gitInspector_) return false;
+    bool changed = false;
+    for (const auto& result : gitInspector_->takeCompleted()) {
+        if (applyGitResult(result)) changed = true;
+    }
+    return changed;
+}
+
+// DocLines: líneas del documento como vector de strings (helper local).
+// Solo se llama después de comprobar los presupuestos de líneas y bytes.
+static std::vector<std::string> docLines(const Document& doc) {
+    std::vector<std::string> out;
+    out.reserve(static_cast<size_t>(doc.lineCount()));
+    for (int l = 0; l < doc.lineCount(); ++l)
+        out.push_back(doc.lineAt(l));
+    return out;
+}
+
+// Mismo coste aproximado que GitMarksBuilder: contenido + separador por línea.
+// Se recorren las strings ya existentes, sin copiarlas, y se corta al superar
+// el límite. Así una línea gigante no se duplica antes de descartar el diff.
+static bool documentExceedsByteBudget(const Document& doc, size_t limit) {
+    size_t total = 0;
+    for (int l = 0; l < doc.lineCount(); ++l) {
+        total += doc.lineAt(l).size() + 1;
+        if (total > limit) return true;
+    }
+    return false;
+}
+
+// markNewFileAdded: archivo nuevo sin baseline en HEAD (trackeado solo en el
+// índice, o todavía no trackeado) se pinta entero de verde (Added). No necesita
+// copiar el contenido: las marcas solo dependen de la cantidad de líneas.
+// `tracked` refleja el estado real del archivo; la columna del gutter no
+// depende de él sino de hasChanges (ver GitMarks::markersVisible).
+static void markNewFileAdded(GitMarks& marks, size_t lineCount,
+                             uint64_t epoch, bool tracked) {
+    marks.tracked = tracked;
+    marks.epoch = epoch;
+    marks.lines.assign(lineCount, GitLineMark::Added);
+    marks.deletionBefore.assign(lineCount + 1, 0);
+    marks.hasChanges = lineCount > 0;
+}
+
+// Recalcula las marcas contra el baseline ya inspeccionado (sin ejecutar
+// Git). Punto único para los tres casos: trackeado con blob, archivo nuevo
+// sin baseline (índice o untracked no ignorado) y sin marcas.
+void Editor::recomputeGitMarks(GitBufferState& st, const Document& doc) {
+    const GitDiffLimits limits;
+    // Aplicar el presupuesto de bytes ANTES de docLines(): copiar primero y
+    // rechazar después permitiría duplicar en memoria una línea enorme.
+    if (documentExceedsByteBudget(doc, limits.maxBaselineBytes)) {
+        st.marks = GitMarks{};
+        st.hasChanges = false;
+        return;
+    }
+
+    const size_t lineCount = static_cast<size_t>(std::max(0, doc.lineCount()));
+    const bool nonEmpty = lineCount > 0;
+    if (st.tracked && st.headLines) {
+        // El builder repetiría este rechazo después de la copia. Adelantarlo
+        // evita materializar un documento que no puede entrar al diff. Usa el
+        // mismo modelo de "efectivamente vacío" para no cambiar sus límites.
+        const bool baseEmpty =
+            !st.hasHeadBlob || st.headLines->empty() ||
+            (st.headLines->size() == 1 && st.headLines->front().empty());
+        const bool curEmpty =
+            lineCount == 0 || (lineCount == 1 && doc.lineAt(0).empty());
+        const size_t baseCount = baseEmpty ? 0 : st.headLines->size();
+        const size_t curCount = curEmpty ? 0 : lineCount;
+        if (baseCount + curCount >
+            static_cast<size_t>(std::max(0, limits.maxLines))) {
+            st.marks = GitMarks{};
+        } else {
+            const std::vector<std::string> current = docLines(doc);
+            st.marks = buildGitMarks(current, *st.headLines, st.hasHeadBlob,
+                                     st.marksSupported, st.marks.epoch);
+        }
+    } else if (st.tracked && !st.hasHeadBlob && st.marksSupported && nonEmpty) {
+        // Solo un archivo nuevo en el índice (no hay blob de HEAD) se pinta
+        // entero verde. `headLines == nullptr` con `hasHeadBlob == true`
+        // significa que el blob no se pudo leer: no se inventan marcas.
+        markNewFileAdded(st.marks, lineCount, st.marks.epoch, /*tracked=*/true);
+    } else if (!st.tracked && !st.ignored && st.marksSupported && nonEmpty) {
+        markNewFileAdded(st.marks, lineCount, st.marks.epoch, /*tracked=*/false);
+    } else {
+        st.marks = GitMarks{};
+    }
+    st.hasChanges = st.marks.hasChanges;
+}
+
+bool Editor::applyGitResult(const GitInspectResult& result) {
+    auto it = gitStates_.find(result.token);
+    if (it == gitStates_.end()) return false;  // buffer ya cerrado
+    Editor::GitBufferState& st = it->second;
+    Buffer* b = nullptr;
+    for (int i = 0; i < buffers.count(); ++i) {
+        if (buffers.at(i).id == result.token) { b = &buffers.at(i); break; }
+    }
+    if (!b) return false;
+
+    // Estado render-visible previo (para decidir si invalidar renderer).
+    const bool prevTracked = st.tracked;
+    const bool prevIgnored = st.ignored;
+    const bool prevHasChanges = st.hasChanges;
+    const std::string prevBranch = st.branch;
+    const std::string prevHeadOid = st.headOid;
+    const bool prevMarkersVisible = st.marks.markersVisible();
+    const uint64_t prevEpoch = st.marks.epoch;
+    const bool prevTrackedMarks = st.marks.tracked;
+    const GitMarks prevMarks = st.marks;
+    // El plazo de polling no forma parte del estado visible: preservarlo
+    // cuando se reinicia el estado (cambio de ruta o resultado no trackeado)
+    // evita que tick() re-solicite una inspección inmediata en bucle.
+    const auto prevNextPoll = st.nextPoll;
+
+    // Descartar resultado viejo (ruta o generación no coinciden).
+    if (result.path != b->filename) return false;
+    if (result.generation != st.requestedGeneration) return false;
+    st.appliedGeneration = result.generation;
+
+    const bool kindTracked = (result.info.kind == GitKind::Tracked);
+    bool renderChanged = false;
+
+    if (kindTracked) {
+        // Si cambió de path, limpiar estado previo para no mezclar archivos.
+        if (st.inspectedPath != result.path) {
+            const uint64_t savedGen = st.requestedGeneration;
+            st = GitBufferState{};
+            st.requestedGeneration = savedGen;
+            st.nextPoll = prevNextPoll;
+            st.everChecked = true;
+        }
+        st.root = result.info.root;
+        st.branch = result.info.branch;
+        st.headOid = result.info.headOid;
+        st.hasHeadCommit = result.info.hasHeadCommit;
+        st.inIndex = result.info.inIndex;
+        st.hasHeadBlob = result.info.hasHeadBlob;
+        st.marksSupported = result.info.marksSupported;
+        st.skipReason = result.info.skipReason;
+        st.headLines = result.info.headLines;
+        st.tracked = true;
+        st.ignored = result.info.ignored;
+        st.inspectedPath = result.path;
+        st.lastApplied = std::chrono::steady_clock::now();
+
+        // Recalcular marcas contra el documento actual (sin ejecutar Git).
+        // Si no hay baseline en HEAD (archivo nuevo en índice) o el archivo
+        // todavía no está trackeado, recomputeGitMarks lo pinta entero verde.
+        const uint64_t docVersion = b->document.version();
+        recomputeGitMarks(st, b->document);
+        st.marksDocVersion = docVersion;
+        // Las marcas ya se recalcularon contra el documento actual: no hay
+        // una edición pendiente que deba entrar en debounce.
+        st.observedDocVersion = docVersion;
+        st.debounceActive = false;
+    } else {
+        // Untracked / NotRepository / Unavailable sin path previo.
+        if (result.info.kind == GitKind::Unavailable &&
+            st.inspectedPath == result.path && st.everChecked) {
+            // Error temporal: conservar último estado válido de esta ruta.
+            // No tocar tracked/ignored/hasChanges/marks: el renderer sigue
+            // mostrando lo último válido hasta que Git se recupere.
+            st.lastApplied = std::chrono::steady_clock::now();
+        } else {
+            st = GitBufferState{};
+            st.nextPoll = prevNextPoll;
+            st.everChecked = true;
+            st.inspectedPath = result.path;
+            st.lastApplied = std::chrono::steady_clock::now();
+            st.tracked = (result.info.kind == GitKind::Tracked);
+            st.ignored = result.info.ignored;
+            st.marksSupported = result.info.marksSupported;
+            st.branch = result.info.branch;
+            st.root = result.info.root;
+
+            // Untracked no ignorado en un repo válido: todas las líneas
+            // verdes (Added). NotRepository/Unavailable/ignorado: sin marcas.
+            recomputeGitMarks(st, b->document);
+            st.marksDocVersion = UINT64_MAX;
+            st.observedDocVersion = b->document.version();
+            st.debounceActive = false;
+        }
+    }
+
+    // Detectar cambios que afectan al render y actualizar el epoch.
+    // El epoch es responsabilidad de Editor: se incrementa cuando cambian
+    // branch, headOid, tracked, ignored, hasChanges o el patrón de marcas,
+    // para que TTY y GUI fuercen un rebuild total de sus caches diferenciales.
+    // `ignored` también decide si la rama se muestra en el StatusBar.
+    if (st.tracked != prevTracked || st.ignored != prevIgnored ||
+        st.hasChanges != prevHasChanges ||
+        st.branch != prevBranch || st.headOid != prevHeadOid ||
+        st.marks.markersVisible() != prevMarkersVisible ||
+        st.marks.tracked != prevTrackedMarks ||
+        st.marks.lines != prevMarks.lines ||
+        st.marks.deletionBefore != prevMarks.deletionBefore) {
+        renderChanged = true;
+        st.marks.epoch = prevEpoch + 1;
+    }
+
+    if (renderChanged) {
+        renderer_->invalidateCache();
+    }
+    return renderChanged;
+}
+
+void Editor::maybeRequestPoll(int token, const std::string& path,
+                              std::chrono::steady_clock::time_point now) {
+    if (!gitInspector_) return;
+    auto it = gitStates_.find(token);
+    if (it == gitStates_.end()) return;
+    Editor::GitBufferState& st = it->second;
+    if (st.nextPoll > now) return;
+    st.nextPoll = now + kGitPollInterval;
+    requestInspection(token, path, false);
+}
+
+
 bool Editor::requestQuit(bool force) {
     if (!force) {
         bool anyModified = false;
@@ -894,6 +1224,88 @@ static int msUntil(std::chrono::steady_clock::time_point now,std::chrono::steady
     return ms <= 0 ? 0 : static_cast<int>(std::min<long>(ms, INT_MAX));
 }
 
+// Ruta es un directorio (defensa: no inspeccionar directorios).
+static bool isDirectoryPath(const std::string& path);
+
+void Editor::tick(std::chrono::steady_clock::time_point now) {
+    clearExpiredActionMessage(now);
+    tickMouseAutoscroll(now);
+
+    // ---- Git: debounce, polling y drenado de resultados del inspector ----
+    Buffer* activeBuf = nullptr;
+    int activeToken = -1;
+    if (buffers.count() > 0) {
+        activeBuf = &buffers.at(0);  // buffer activo (MRU frente)
+        activeToken = activeBuf->id;
+    }
+
+    // Drenar resultados pendientes del inspector (aplica marcas/rama).
+    drainGitInspector();
+
+    // Solo archivos regulares con nombre tienen estado Git. Los buffers
+    // anónimos o directorios no deben crear un estado que después dispare
+    // polling sin sentido.
+    GitBufferState* st = nullptr;
+    const bool validPath = activeBuf && !activeBuf->filename.empty() &&
+                           !isDirectoryPath(activeBuf->filename);
+    if (activeToken >= 0 && validPath)
+        st = &gitStateFor(activeToken);
+
+    if (st && gitInspector_ && activeBuf) {
+        // Debounce: reiniciar plazo en cada nueva versión del documento.
+        const uint64_t v = activeBuf->document.version();
+        if (v != st->observedDocVersion) {
+            st->observedDocVersion = v;
+            st->debounceDeadline = now + kGitDebounce;
+            if (!st->debounceActive) {
+                st->debounceActive = true;
+                st->firstDirtyAt = now;
+            }
+        }
+
+        const bool due =
+            st->debounceActive &&
+            (now >= st->debounceDeadline ||
+             now - st->firstDirtyAt >= kGitMaxLatency);
+
+        if (due && st->marksDocVersion != v) {
+            if (st->inspectedPath != activeBuf->filename) {
+                // Todavía no hay baseline de esta ruta (SaveAs/Rename o primera
+                // apertura). No recalcular el documento nuevo contra el estado
+                // anterior: la inspección en vuelo rehará las marcas al llegar.
+                st->marksDocVersion = v;
+                st->debounceActive = false;
+            } else {
+                // Recalcular marcas contra el baseline actual (sin ejecutar Git).
+                // recomputeGitMarks cubre tracked con HEAD, archivo nuevo en el
+                // índice y untracked no ignorado (todo verde).
+                const GitMarks prevMarks = st->marks;
+                recomputeGitMarks(*st, activeBuf->document);
+                st->marksDocVersion = v;
+                st->debounceActive = false;
+                // Si el patrón de marcas cambió (líneas añadidas/modificadas/
+                // borradas en distinto patrón), incrementar el epoch para forzar
+                // rebuild total en los caches diferenciales de TTY y GUI.
+                if (st->marks.lines != prevMarks.lines ||
+                    st->marks.deletionBefore != prevMarks.deletionBefore) {
+                    st->marks.epoch = prevMarks.epoch + 1;
+                    renderer_->invalidateCache();
+                }
+            }
+        }
+
+        // Polling obligatorio: inspeccionar aunque no haya eventos.
+        maybeRequestPoll(activeToken, activeBuf->filename, now);
+    }
+}
+
+// Ruta es un directorio (defensa: no inspeccionar directorios).
+static bool isDirectoryPath(const std::string& path) {
+    if (path.empty()) return true;
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec);
+}
+
 int Editor::nextTimeoutMs(std::chrono::steady_clock::time_point now) const {
     int waitMs = -1;
     if (hasClipboardPending()) waitMs = 20;
@@ -909,6 +1321,47 @@ int Editor::nextTimeoutMs(std::chrono::steady_clock::time_point now) const {
         if (waitMs < 0) waitMs = tickMs;
         else waitMs = std::min(waitMs, tickMs);
     }
+
+    // ---- Git: próximos plazos ----
+    if (gitInspector_) {
+        // Resultados listos: hay que drenar YA (no esperar al polling).
+        if (gitInspector_->hasCompletedResults()) {
+            return 0;
+        }
+        // 25 ms mientras el inspector esté ocupado (procesando o con
+        // solicitudes pendientes).
+        if (gitInspector_->busy()) {
+            int busyMs = static_cast<int>(kGitBusyPollMs);
+            if (waitMs < 0) waitMs = busyMs;
+            else waitMs = std::min(waitMs, busyMs);
+        }
+        if (buffers.count() > 0) {
+            const Buffer& b = buffers.at(0);
+            const bool validPath =
+                !b.filename.empty() && !isDirectoryPath(b.filename);
+            if (validPath) {
+                const GitBufferState* st = gitStateFor(b.id);
+                if (st) {
+                    // Debounce deadline del buffer activo.
+                    if (st->debounceActive) {
+                        int dbMs = msUntil(now, st->debounceDeadline);
+                        if (waitMs < 0) waitMs = dbMs;
+                        else waitMs = std::min(waitMs, dbMs);
+                    }
+                    // Próximo poll (si ya venció, tick debe correr ya).
+                    int plMs =
+                        st->nextPoll > now ? msUntil(now, st->nextPoll) : 0;
+                    if (waitMs < 0) waitMs = plMs;
+                    else waitMs = std::min(waitMs, plMs);
+                } else {
+                    // Sin estado todavía (p. ej. abierto desde el explorador):
+                    // dejar que tick() cree el estado y solicite la inspección.
+                    waitMs = 0;
+                }
+            }
+        }
+    }
+
     return waitMs;
 }
 
@@ -1005,7 +1458,7 @@ void Editor::renderFrame() {
             renderer_->setExternalSyntaxCache(&b.syntaxCache);
         }
 
-        bool wrap = isWrapEnabledFor(b);
+        bool wrap = isWrapEnabledFor(*this, b);
         // Layout completo desde las dimensiones logicas del Editor (fuente
         // unica): computeLayout(currentRows_, currentCols_). Se calcula una
         // sola vez por frame y se reusa tanto para el ancho efectivo del
@@ -1222,18 +1675,35 @@ void Editor::renderFrame() {
         // `layout` ya se calculó al inicio del frame (misma fuente unica
         // computeLayout(currentRows_, currentCols_)): se reusa para que la
         // reserva del scrollbar y el pintado no puedan divergir.
+        const GitBufferState* gst = &gitStateFor(b.id);
+        // Tras SaveAs/Rename puede llegar una inspección nueva más tarde. El
+        // estado de otra ruta no debe prestarse al renderer ni un solo frame.
+        const bool gitPathMatches = gst && gst->inspectedPath == b.filename;
+        const GitMarks* gitMarks =
+            (gitPathMatches && gst->marks.markersVisible()) ? &gst->marks : nullptr;
+        const std::string gitBranch =
+            (gitPathMatches && !gst->ignored) ? gst->branch : std::string{};
+
+        // Modales: sin marcas ni rama.
+        const bool isModal =
+            (state_ == State::BufferSelector || state_ == State::FileBrowser ||
+             state_ == State::SaveAsFileBrowser);
+        const GitMarks* modalMarks = isModal ? nullptr : gitMarks;
+        const std::string& modalBranch = isModal ? std::string{} : gitBranch;
+
         renderer_->renderScreenDiff(
             b.document,
             b.cursor,
             b.viewport,
             b.filename,
             b.modified,
-            makeChromeRequest(statusMessage_, state_),
+            makeChromeRequest(statusMessage_, state_, modalBranch),
             sink(),
             b.selection,
             searchHighlight_,
             toRender,
-            layout
+            layout,
+            modalMarks
         );
 
         renderer_->setExternalSyntaxCache(nullptr);
@@ -1253,21 +1723,25 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
 
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
-    const int gutterW = gutterWidth(b.document.lineCount(), totalW);
+    // markerCols: reserva la columna del marcador Git cuando el buffer
+    // activo tiene marcas visibles (trackeado con cambios, o nuevo no ignorado)
+    // y el estado corresponde a la ruta actual.
+    const int markerCols = gitMarkerColsFor(b.id, b.filename);
+    const int gutterW = gutterWidth(b.document.lineCount(), totalW, markerCols);
 
-    bool wrap = isWrapEnabledFor(b);
+    bool wrap = isWrapEnabledFor(b, markerCols);
     const softwrap::Index* idx = nullptr;
     int totalVisualRows = b.document.lineCount();
     int textW = 0;
     if (wrap) {
-        idx = &wrapFor(this, b);
+        idx = &wrapFor(this, b, markerCols);
         // En wrap `totalVisualRows` es la cantidad de filas visuales de la
         // ventana del índice; al EOF la ventana cubre el documento completo.
         totalVisualRows = idx->rowCount();
     } else {
         // Mismo ancho de contenido efectivo que el renderer pinta: gutter y
         // texto se derivan de totalW (una sola referencia geometrica).
-        textW = textWidthForContentWidth(totalW, b.document.lineCount());
+        textW = textWidthForContentWidth(totalW, b.document.lineCount(), markerCols);
     }
     int maxTop = wrap ? idx->maxTop(b.viewport.top, h)
                       : std::max(0, totalVisualRows - h);
@@ -1323,7 +1797,7 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
             if (wrap) {
                 return dragEofPosition(b.document);
             } else {
-                return dragEdgePosition(relRow, relCol, b.viewport, b.document, h, totalW);
+                return dragEdgePosition(relRow, relCol, b.viewport, b.document, h, totalW, markerCols);
             }
         }
     }
@@ -1351,7 +1825,7 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
             }
         } else {
             return dragEdgePosition(relRow, relCol, b.viewport, b.document,
-                                    h, totalW);
+                                    h, totalW, markerCols);
         }
     } else if (relRow >= h && b.viewport.top >= maxTop) {
         // Borde inferior: fuera del contenido por abajo (chrome).
@@ -1367,7 +1841,7 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
             }
         } else {
             return dragEdgePosition(relRow, relCol, b.viewport, b.document,
-                                    h, totalW);
+                                    h, totalW, markerCols);
         }
     } else {
         // Autoscroll por bordes internos (1 línea / 1 celda por evento).
@@ -1416,7 +1890,7 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
     // Tras scrollear, la posicion es el borde visible (mismo helper que
     // el camino tilde: una sola copia de la logica de columnas).
     if (wrap && idx) {
-        const softwrap::Index& idx2 = wrapFor(this, b);
+        const softwrap::Index& idx2 = wrapFor(this, b, markerCols);
         int visualRow = idx2.firstRowOfViewport(b.viewport.top, b.viewport.topOffset);
         if (visualRow < 0) visualRow = 0;
         visualRow += relRow;
@@ -1425,7 +1899,7 @@ std::optional<Position> Editor::resolveMouseDragPosition(CellPos cell) {
         return idx2.positionAt(b.document, visualRow, visualCol);
     }
     return dragEdgePosition(relRow, relCol, b.viewport, b.document, h,
-                            totalW);
+                            totalW, markerCols);
 }
 
 void Editor::applyMouseDragPosition(const Position& pos) {
@@ -1541,7 +2015,7 @@ void Editor::updateSelectionPosition() {
 
 void Editor::applyPage(int dir) {
     Buffer& b = active();
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         const softwrap::Index& idx = wrapFor(this, b);
         const int count = b.document.lineCount();
         const int h = b.viewport.height;
@@ -1663,7 +2137,7 @@ void Editor::applyPage(int dir) {
 
 void Editor::applyScroll(int delta) {
     Buffer& b = active();
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         scrollWrapVisual(delta);
         return;
     }
@@ -1779,6 +2253,9 @@ void Editor::save() {
         b.savedIdentity = captureIdentity(b.filename);
         watchFile(b.filename);
         setActionMessage("Guardado.", MessageKind::Success);
+        // Re-inspeccionar tras guardar: el estado de seguimiento puede haber
+        // cambiado (p.ej. el archivo pasó a estar en el índice).
+        requestInspection(b.id, b.filename, true);
     } else {
         setActionMessage("Error al guardar.", MessageKind::Error);
     }
@@ -1973,7 +2450,7 @@ void Editor::updateBracketHighlight() {
     Position cur{b.cursor.line, b.cursor.col};
 
     int top, bottom;
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         // En wrap `viewport.top` es una línea lógica: el viewport cubre como
         // máximo viewport.height líneas (cada una aporta >= 1 fila visual), así
         // que el rango visible cabe en el mismo esquema líneas.
@@ -2039,7 +2516,7 @@ void Editor::refreshBracketAfterJump() {
     Position cur{b.cursor.line, b.cursor.col};
 
     int top, bottom;
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         // En wrap `viewport.top` es una línea lógica: el rango visible en
         // líneas cabe en top..top + height (cada línea aporta >= 1 fila).
         top = std::max(0, b.viewport.top);
@@ -2095,7 +2572,7 @@ int Editor::effectiveContentWidth(const Buffer& b, const Layout& layout) const {
     // backend: el renderer no consulta su propio indice (puede ser el del
     // buffer anterior, p. ej. Markdown con wrap -> TXT sin wrap). Con wrap no
     // hay scroll horizontal: ni el indice ni el rail reservan columnas.
-    const bool wrapEnabled = isWrapEnabledFor(b);
+    const bool wrapEnabled = isWrapEnabledFor(b, gitMarkerColsFor(b.id, b.filename));
     const int reserve =
         renderer_ ? renderer_->contentReserveCols(layout, wrapEnabled) : 0;
     // Misma referencia geometrica que el renderer: ancho de CONTENIDO del
@@ -2109,9 +2586,11 @@ int Editor::effectiveTextWidth(const Buffer& b, const Layout& layout) const {
     // Gutter y ancho de texto sobre el MISMO ancho de contenido efectivo que
     // FrameBuilder usa al pintar (layoutEff.content.width): una sola formula,
     // sin restar una reserva expresada en columnas del layout a un ancho
-    // calculado desde otra geometria.
+    // calculado desde otra geometria. La columna del marcador Git se descuenta
+    // con la misma politica que el render (gutterMetrics).
     return textWidthForContentWidth(effectiveContentWidth(b, layout),
-                                    b.document.lineCount());
+                                    b.document.lineCount(),
+                                    gitMarkerColsFor(b.id, b.filename));
 }
 
 Editor::ScrollInfo Editor::scrollInfo() {
@@ -2119,7 +2598,7 @@ Editor::ScrollInfo Editor::scrollInfo() {
 
     int total = b.document.lineCount();
 
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         const softwrap::Index& idx = wrapFor(this, b);
         // En wrap la unidad de scroll es la línea lógica; `visible` es la
         // cantidad de líneas que caben en el viewport (filas visuales).
@@ -2186,7 +2665,7 @@ void Editor::setViewportTop(int top) {
     }
 
     int maxTop;
-    if (isWrapEnabledFor(b)) {
+    if (isWrapEnabledFor(*this, b)) {
         const softwrap::Index& idx = wrapFor(this, b);
         maxTop = idx.maxTop(b.viewport.top, b.viewport.height);
     } else {
