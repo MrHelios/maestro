@@ -5,9 +5,11 @@
 #include <vector>
 
 #include "base/SmallVec.h"
+#include "layout/Gutter.h"
 #include "layout/Layout.h"
 #include "platform/CellPos.h"
 #include "rendering/ChromeData.h"
+#include "rendering/GitMarks.h"
 #include "rendering/Style.h"
 
 // ---------------------------------------------------------------------------
@@ -50,6 +52,13 @@ struct StyledRow {
     std::string arena; // único dueño de los bytes; 1 alloc por fila
     SmallVec<FrameSegment, 8> segs;
     bool isCurrentLine = false;
+
+    // Marcas Git resueltas para esta fila visual. `gitMark` solo se emite en
+    // la primera fila visual de la línea lógica; los triángulos de borrado
+    // viven en los límites (arriba de la primera fila / abajo de la última).
+    GitLineMark gitMark = GitLineMark::None;
+    bool gitDeletedAbove = false;
+    bool gitDeletedBelow = false;
 };
 
 // Forma visual del cursor para el contrato común TTY/GUI.
@@ -102,6 +111,7 @@ struct Frame {
     StyleRole statusAccent = StyleRole::StatusAccentDefault;
     FrameCursor cursor;
     Layout layout;
+    GutterMetrics gutter;
     int gutterW = 0;
 
     // Validador de la regla arquitectónica (para tests/debug): ningún string
@@ -119,6 +129,7 @@ struct Frame {
                 if (hasEscView(s.text)) return true;
         }
         if (hasEsc(chrome.statusBar.name) || hasEsc(chrome.statusBar.path) ||
+            hasEsc(chrome.statusBar.branch) ||
             hasEsc(chrome.statusBar.estado) ||
             hasEsc(chrome.statusBar.right) || hasEsc(chrome.message.text))
             return true;

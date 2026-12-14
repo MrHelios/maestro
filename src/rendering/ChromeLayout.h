@@ -32,6 +32,7 @@ namespace chrome {
 // ---- Topes fijos del StatusBar (bloque izquierdo) ----
 inline constexpr int kStatusNameMax = 30;      // columnas máximas del nombre
 inline constexpr int kStatusPathMax = 40;      // columnas máximas de la ruta
+inline constexpr int kStatusBranchMax = 40;    // columnas máximas de la rama
 inline constexpr int kStatusNamePathMax = 60;  // tope combinado nombre + ruta
 inline constexpr std::string_view kStatusSeparator = " - ";
 inline constexpr std::string_view kStatusModifiedMarker = " [*]";
@@ -39,33 +40,38 @@ inline constexpr std::string_view kStatusModifiedMarker = " [*]";
 // Fragmentos ya presupuestados del bloque izquierdo. `name`/`status`
 // separados para que cada backend aplique su estilo (ANSI en TTY, RGB en
 // GUI); el orden de emisión es siempre:
-//   name [+marker si showMarker] [+sep+path] +sep+status
+//   name [+marker si showMarker] [+sep+path] [+sep+branch] +sep+status
 // o solo `status` si statusOnly.
 struct StatusLeft {
     std::string name;
     std::string path;
+    std::string branch;
     std::string status;
     bool modified = false;
     bool showMarker = false;
     bool statusOnly = false;
 };
 
-// Construye el bloque izquierdo respetando los límites de nombre/ruta y el
-// presupuesto disponible. La ruta se sacrifica antes que el nombre; si
-// tampoco cabe el nombre, solo conserva el estado.
+// Construye el bloque izquierdo respetando los límites de nombre/ruta/rama y
+// el presupuesto disponible. Prioridad de sacrificio:
+//   estado > nombre > rama > ruta
+// (la ruta se pierde primero, después la rama).
 //
 // CONTRATO DE ANCHO: garantiza que el bloque que el backend construya a
 // partir de StatusLeft no supera `budget` columnas visibles.
 inline StatusLeft layoutStatusLeft(const std::string& rawName,
                                    const std::string& rawPath,
+                                   const std::string& rawBranch,
                                    const std::string& status, bool modified,
                                    int budget) {
-    if (budget <= 0) return {"", "", utf8::truncate(status, 0), false, false, true};
+    if (budget <= 0)
+        return {"", "", "", utf8::truncate(status, 0), false, false, true};
 
     std::string name = rawName;
     if (name.empty()) name = "[sin nombre]";
 
     std::string path = rawPath;
+    std::string branch = utf8::truncate(rawBranch, kStatusBranchMax);
 
     int markerW = modified ? colCount(kStatusModifiedMarker) : 0;
     int nameBudget = kStatusNameMax - markerW;
@@ -80,7 +86,7 @@ inline StatusLeft layoutStatusLeft(const std::string& rawName,
     int sepW = colCount(kStatusSeparator);
     int partsBudget = budget - statusW - sepW;
     if (budget <= statusW || partsBudget <= 0)
-        return {"", "", utf8::truncate(status, budget), false, false, true};
+        return {"", "", "", utf8::truncate(status, budget), false, false, true};
 
     int nameW = colCount(name);
     int effectiveNameW = nameW + markerW;
@@ -89,20 +95,36 @@ inline StatusLeft layoutStatusLeft(const std::string& rawName,
             if (partsBudget < markerW) {
                 // Borde extremadamente angosto: no cabe [*] completo.
                 name = utf8::truncate(name, partsBudget);
-                return {name, "", status, true, false, false};
+                return {name, "", "", status, true, false, false};
             }
             name = utf8::truncate(name, partsBudget - markerW);
-            return {name, "", status, true, true, false};
+            return {name, "", "", status, true, true, false};
         }
         name = utf8::truncate(name, partsBudget);
-        return {name, "", status, false, false, false};
+        return {name, "", "", status, false, false, false};
     }
 
-    int pathBudget = partsBudget - effectiveNameW - sepW;
-    if (path.empty() || pathBudget <= 0)
-        return {name, "", status, modified, modified, false};
-    return {name, utf8TruncateFront(path, pathBudget), status, modified,
-            modified, false};
+    // Rama primero (mayor prioridad que la ruta).
+    int rem = partsBudget - effectiveNameW;
+    std::string keptBranch;
+    if (!branch.empty() && rem > sepW) {
+        int branchBudget = std::min(colCount(branch), rem - sepW);
+        if (branchBudget > 0) {
+            keptBranch = utf8::truncate(branch, branchBudget);
+            rem -= sepW + colCount(keptBranch);
+        }
+    }
+
+    // Ruta con lo que quede.
+    std::string keptPath;
+    if (!path.empty() && rem > sepW) {
+        int pathBudget = std::min(colCount(path), rem - sepW);
+        int combinedCap = std::max(0, kStatusNamePathMax - effectiveNameW);
+        pathBudget = std::min(pathBudget, combinedCap);
+        if (pathBudget > 0) keptPath = utf8TruncateFront(path, pathBudget);
+    }
+
+    return {name, keptPath, keptBranch, status, modified, modified, false};
 }
 
 // Bloque derecho del StatusBar: si hay un `right` explícito (pantallas sin
@@ -129,6 +151,10 @@ inline std::string statusLeftPlainText(const StatusLeft& left) {
     if (!left.path.empty()) {
         out.append(kStatusSeparator.data(), kStatusSeparator.size());
         out += left.path;
+    }
+    if (!left.branch.empty()) {
+        out.append(kStatusSeparator.data(), kStatusSeparator.size());
+        out += left.branch;
     }
     out.append(kStatusSeparator.data(), kStatusSeparator.size());
     out += left.status;

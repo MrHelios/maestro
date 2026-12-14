@@ -19,6 +19,7 @@ namespace {
 //   data.message -> MessageBar (fila inferior, MessageBarData: texto+tipo)
 ChromeData editorChromeData(const std::string& filename, bool modified,
                             const std::string& estado,
+                            const std::string& branch,
                             const MessageBarData& message,
                             const Cursor& cursor, int totalLines) {
     ChromeData data;
@@ -26,6 +27,7 @@ ChromeData editorChromeData(const std::string& filename, bool modified,
     if (data.statusBar.name.empty()) data.statusBar.name = "[sin nombre]";
     data.statusBar.path = chrome::collapseHome(chrome::dirName(filename));
     if (data.statusBar.path == ".") data.statusBar.path = "";
+    data.statusBar.branch = branch;
     data.statusBar.estado = estado;
     data.statusBar.modified = modified;
     data.message = message;
@@ -154,10 +156,11 @@ Layout FrameBuilder::calculateLayout(int contentRows, int width) const {
 
 FrameBuilder::EditorGeometry FrameBuilder::editorGeometry(
     const Document& doc, const Viewport& viewport,
-    const softwrap::Index* wrapIndex) const {
+    const softwrap::Index* wrapIndex, int markerCols) const {
     EditorGeometry g;
     g.layout = calculateLayout(viewport.height, viewport.width);
-    g.gutterW = gutterWidth(doc.lineCount(), viewport.width);
+    g.gutter = gutterMetrics(doc.lineCount(), viewport.width, markerCols);
+    g.gutterW = g.gutter.total;
     g.wrapIndex = wrapIndex;
     g.wrapEnabled = wrapIndex && wrapIndex->enabled();
     return g;
@@ -165,13 +168,14 @@ FrameBuilder::EditorGeometry FrameBuilder::editorGeometry(
 
 FrameBuilder::EditorGeometry FrameBuilder::editorGeometry(
     const Document& doc, const Layout& layout,
-    const softwrap::Index* wrapIndex) const {
+    const softwrap::Index* wrapIndex, int markerCols) const {
     // Usa el layout completo pasado directamente (no lo recalcula desde
     // viewport.height + kChromeRows). Para fast paths de GuiRenderer que
     // ya recibieron el layout completo del Editor.
     EditorGeometry g;
     g.layout = layout;
-    g.gutterW = gutterWidth(doc.lineCount(), layout.content.width);
+    g.gutter = gutterMetrics(doc.lineCount(), layout.content.width, markerCols);
+    g.gutterW = g.gutter.total;
     g.wrapIndex = wrapIndex;
     g.wrapEnabled = wrapIndex && wrapIndex->enabled();
     return g;
@@ -261,7 +265,6 @@ StyledRow FrameBuilder::buildContentRow(
                            bracketClose, vr, gutterW, textWidth);
 }
 
-// Nueva sobrecarga que usa fila visual (para soft-wrap)
 StyledRow FrameBuilder::buildContentRow(
     const Document& doc,
     const Cursor& cursor,
@@ -273,12 +276,52 @@ StyledRow FrameBuilder::buildContentRow(
     const softwrap::VisualRow& vrow,
     int gutterW,
     int textWidth) const {
+    return buildContentRow(doc, cursor, viewport, sel, searchSel, bracketOpen,
+                           bracketClose, vrow,
+                           gutterMetrics(doc.lineCount(), gutterW), textWidth,
+                           nullptr);
+}
+
+// Wrapper con geometría explícita para una línea lógica (sin wrap).
+StyledRow FrameBuilder::buildContentRow(
+    const Document& doc,
+    const Cursor& cursor,
+    const Viewport& viewport,
+    const std::optional<Normalized>& sel,
+    const std::optional<Normalized>& searchSel,
+    const std::optional<Normalized>& bracketOpen,
+    const std::optional<Normalized>& bracketClose,
+    int docLine,
+    const GutterMetrics& gutter,
+    int textWidth,
+    const GitMarks* gitMarks) const {
+    int absStart = viewport.left;
+    int absEnd = absStart + textWidth;
+    softwrap::VisualRow vr{docLine, 0, 0, absStart, absEnd, true, true};
+    return buildContentRow(doc, cursor, viewport, sel, searchSel, bracketOpen,
+                           bracketClose, vr, gutter, textWidth, gitMarks);
+}
+
+// Implementación con geometría explícita (marker/number/gap) y marcas Git.
+StyledRow FrameBuilder::buildContentRow(
+    const Document& doc,
+    const Cursor& cursor,
+    const Viewport& viewport,
+    const std::optional<Normalized>& sel,
+    const std::optional<Normalized>& searchSel,
+    const std::optional<Normalized>& bracketOpen,
+    const std::optional<Normalized>& bracketClose,
+    const softwrap::VisualRow& vrow,
+    const GutterMetrics& gutter,
+    int textWidth,
+    const GitMarks* gitMarks) const {
     (void)viewport;
     instrument::ScopedTimer _t(instrument::renderEditorRowTimer());
     if (instrument::isEnabled()) instrument::onRenderEditorRow();
     StyledRow row;
     const bool isCurrentLine = (vrow.docLine == cursor.line);
     row.isCurrentLine = isCurrentLine && vrow.docLine < doc.lineCount();
+    const int gutterW = gutter.total;
     // Una sola reserva por fila (1 alloc): gutter + bytes visibles (UTF-8 y
     // tabs expanden más allá de las columnas) + pad. Los segmentos se
     // registran como offsets y RowEmit los vuelve vistas al final.
@@ -286,7 +329,29 @@ StyledRow FrameBuilder::buildContentRow(
         std::max(0, gutterW) + (std::max(0, textWidth) + 16) * 4 + 32));
     RowEmit emit(row);
 
-    if (vrow.docLine >= doc.lineCount()) {
+    const bool marksVisible = gitMarks && gitMarks->markersVisible();
+    const int lineCount = doc.lineCount();
+    GitLineMark lineMark = GitLineMark::None;
+    bool deletedAbove = false;
+    bool deletedBelow = false;
+    if (marksVisible && vrow.docLine >= 0 && vrow.docLine < lineCount) {
+        if (static_cast<size_t>(vrow.docLine) < gitMarks->lines.size())
+            lineMark = gitMarks->lines[static_cast<size_t>(vrow.docLine)];
+        if (vrow.firstOfLine &&
+            static_cast<size_t>(vrow.docLine) < gitMarks->deletionBefore.size())
+            deletedAbove =
+                gitMarks->deletionBefore[static_cast<size_t>(vrow.docLine)] != 0;
+        if (vrow.lastOfLine && vrow.docLine == lineCount - 1 &&
+            static_cast<size_t>(lineCount) < gitMarks->deletionBefore.size())
+            deletedBelow =
+                gitMarks->deletionBefore[static_cast<size_t>(lineCount)] != 0;
+    }
+    if (vrow.firstOfLine && lineMark != GitLineMark::None)
+        row.gitMark = lineMark;
+    row.gitDeletedAbove = deletedAbove;
+    row.gitDeletedBelow = deletedBelow;
+
+    if (vrow.docLine >= lineCount) {
         size_t s = row.arena.size();
         row.arena.append(static_cast<size_t>(std::max(0, gutterW)), ' ');
         emit.emitAt(s, StyleRole::GutterBlank);
@@ -348,9 +413,26 @@ StyledRow FrameBuilder::buildContentRow(
 
     const StyleRole gutterRole =
         isCurrentLine ? StyleRole::GutterCurrent : StyleRole::Gutter;
-    const GutterMetrics gutter = gutterMetrics(doc.lineCount(), gutterW);
+
+    auto emitMarker = [&]() {
+        if (gutter.markerField <= 0) return;
+        size_t s = row.arena.size();
+        row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
+        StyleRole role = StyleRole::GutterBlank;
+        if (deletedAbove || deletedBelow) {
+            // TTY prioriza el triángulo de borrado sobre la marca de línea.
+            // La GUI conserva ambos vía los flags del StyledRow.
+            role = StyleRole::GitDeleted;
+        } else if (vrow.firstOfLine && lineMark == GitLineMark::Added) {
+            role = StyleRole::GitAdded;
+        } else if (vrow.firstOfLine && lineMark == GitLineMark::Modified) {
+            role = StyleRole::GitModified;
+        }
+        emit.emitAt(s, role);
+    };
 
     if (line.empty() && lineBreakSelected) {
+        emitMarker();
         size_t s = row.arena.size();
         appendGutterCell(row.arena, vrow.docLine + 1, gutter);
         emit.emitAt(s, gutterRole);
@@ -376,11 +458,15 @@ StyledRow FrameBuilder::buildContentRow(
 
     // Gutter: número de línea solo en primera fila visual de la línea
     {
+        emitMarker();
         size_t s = row.arena.size();
         if (vrow.firstOfLine) {
             appendGutterCell(row.arena, vrow.docLine + 1, gutter);
         } else {
-            row.arena.append(static_cast<size_t>(std::max(0, gutterW)), ' ');
+            row.arena.append(
+                static_cast<size_t>(std::max(0, gutter.numberField) +
+                                    std::max(0, gutter.gap)),
+                ' ');
         }
         emit.emitAt(s, gutterRole);
     }
@@ -638,8 +724,8 @@ FrameBuilder::ChromePayload FrameBuilder::buildChrome(
     const std::string& filename, bool modified, const Cursor& cursor,
     int totalLines, const ChromeRequest& chrome) const {
     ChromePayload p;
-    p.data = editorChromeData(filename, modified, chrome.estado, chrome.message,
-                              cursor, totalLines);
+    p.data = editorChromeData(filename, modified, chrome.estado, chrome.branch,
+                              chrome.message, cursor, totalLines);
     p.statusAccent = chrome.accent;
     return p;
 }
@@ -653,13 +739,14 @@ Frame FrameBuilder::buildFrame(const Document& doc,
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const softwrap::Index* wrapIndex) const {
+    const softwrap::Index* wrapIndex,
+    const GitMarks* gitMarks) const {
     // Adaptador: deriva el layout desde viewport.height/width (comportamiento
     // historico: content + kChromeRows) y delega al cuerpo unico con layout.
     const Layout layout = calculateLayout(viewport.height, viewport.width);
     return buildFrame(doc, cursor, viewport, filename, modified, chrome,
                       selection, searchHighlight, bracketPair, wrapIndex,
-                      layout);
+                      layout, gitMarks);
 }
 
 Frame FrameBuilder::buildFrame(const Document& doc,
@@ -672,9 +759,13 @@ Frame FrameBuilder::buildFrame(const Document& doc,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
     const softwrap::Index* wrapIndex,
-    const Layout& layout) const {
+    const Layout& layout,
+    const GitMarks* gitMarks) const {
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
     // Layout desde dimensiones logicas completas (fuente unica: Editor).
-    const EditorGeometry g = editorGeometry(doc, layout, wrapIndex);
+    const EditorGeometry g =
+        editorGeometry(doc, layout, wrapIndex, markerCols);
 
     if (instrument::isEnabled()) {
         instrument::resetFrame();
@@ -699,6 +790,7 @@ Frame FrameBuilder::buildFrame(const Document& doc,
 
     Frame f;
     f.layout = g.layout;
+    f.gutter = g.gutter;
     f.gutterW = gutterW;
 
     const softwrap::Index* idx = g.wrapIndex;
@@ -733,8 +825,8 @@ Frame FrameBuilder::buildFrame(const Document& doc,
             softwrap::VisualRow vr = idx->rowAt(windowRow);
             f.contentRows.push_back(buildContentRow(doc, cursor, viewport, sel,
                                                     searchSel, bracketOpen,
-                                                    bracketClose, vr, gutterW,
-                                                    textWidth));
+                                                    bracketClose, vr, g.gutter,
+                                                    textWidth, gitMarks));
         }
     } else {
         // Sin wrap: una fila por línea de documento
@@ -743,8 +835,9 @@ Frame FrameBuilder::buildFrame(const Document& doc,
             int docLine = viewport.top + r;
             f.contentRows.push_back(buildContentRow(doc, cursor, viewport, sel,
                                                     searchSel, bracketOpen,
-                                                    bracketClose, docLine, gutterW,
-                                                    textWidth));
+                                                    bracketClose, docLine,
+                                                    g.gutter, textWidth,
+                                                    gitMarks));
         }
     }
 

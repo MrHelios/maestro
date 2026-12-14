@@ -13,6 +13,7 @@
 #include "layout/Viewport.h"
 #include "platform/CellPos.h"
 #include "rendering/ChromeRequest.h"
+#include "rendering/GitMarks.h"
 #include "rendering/frame/Frame.h"
 #include "rendering/frame/VisibleRowLayout.h"
 #include "syntax/SyntaxCache.h"
@@ -38,6 +39,7 @@ class FrameBuilder {
 public:
     struct EditorGeometry {
         Layout layout;
+        GutterMetrics gutter;
         int gutterW = 0;
         bool wrapEnabled = false;
         const softwrap::Index* wrapIndex = nullptr;
@@ -52,7 +54,8 @@ public:
                      const std::optional<Selection>& selection = std::nullopt,
                      const std::optional<Selection>& searchHighlight = std::nullopt,
                      const std::optional<BracketPair>& bracketPair = std::nullopt,
-                     const softwrap::Index* wrapIndex = nullptr) const;
+                     const softwrap::Index* wrapIndex = nullptr,
+                     const GitMarks* gitMarks = nullptr) const;
 
     // Variante con layout ya resuelto (fuente unica: Editor -> computeLayout).
     Frame buildFrame(const Document& doc,
@@ -65,10 +68,12 @@ public:
                      const std::optional<Selection>& searchHighlight,
                      const std::optional<BracketPair>& bracketPair,
                      const softwrap::Index* wrapIndex,
-                     const Layout& layout) const;
+                     const Layout& layout,
+                     const GitMarks* gitMarks = nullptr) const;
 
     // Una sola fila de contenido (para patches incrementales del backend).
     // Las selecciones ya vienen normalizadas (ver normalizeBracketPair).
+    // Sobrecarga histórica: markerCols = 0 y sin marcas Git.
     StyledRow buildContentRow(const Document& doc,
                               const Cursor& cursor,
                               const Viewport& viewport,
@@ -80,7 +85,7 @@ public:
                               int gutterW,
                               int textWidth) const;
 
-    // Nueva sobrecarga que usa fila visual (para soft-wrap)
+    // Variante con fila visual (para soft-wrap), histórica.
     StyledRow buildContentRow(const Document& doc,
                               const Cursor& cursor,
                               const Viewport& viewport,
@@ -92,19 +97,45 @@ public:
                               int gutterW,
                               int textWidth) const;
 
+    StyledRow buildContentRow(const Document& doc,
+                              const Cursor& cursor,
+                              const Viewport& viewport,
+                              const std::optional<Normalized>& sel,
+                              const std::optional<Normalized>& searchSel,
+                              const std::optional<Normalized>& bracketOpen,
+                              const std::optional<Normalized>& bracketClose,
+                              int docLine,
+                              const GutterMetrics& gutter,
+                              int textWidth,
+                              const GitMarks* gitMarks) const;
+
+    StyledRow buildContentRow(const Document& doc,
+                              const Cursor& cursor,
+                              const Viewport& viewport,
+                              const std::optional<Normalized>& sel,
+                              const std::optional<Normalized>& searchSel,
+                              const std::optional<Normalized>& bracketOpen,
+                              const std::optional<Normalized>& bracketClose,
+                              const softwrap::VisualRow& vrow,
+                              const GutterMetrics& gutter,
+                              int textWidth,
+                              const GitMarks* gitMarks) const;
+
     // La geometría incorpora el índice de wrap desde el inicio, de modo que
     // todos los consumidores (contenido, cursor, cache de sintaxis) usen la
     // misma proyección visual sin depender de que el caller complete campos.
     EditorGeometry editorGeometry(const Document& doc,
                                    const Viewport& viewport,
-                                   const softwrap::Index* wrapIndex = nullptr) const;
+                                   const softwrap::Index* wrapIndex = nullptr,
+                                   int markerCols = 0) const;
 
     // Variante con layout ya resuelto: usa el layout pasado directamente
     // (no lo recalcula desde viewport). Para fast paths de GuiRenderer que
     // ya recibieron el layout completo del Editor.
     EditorGeometry editorGeometry(const Document& doc,
                                    const Layout& layout,
-                                   const softwrap::Index* wrapIndex = nullptr) const;
+                                   const softwrap::Index* wrapIndex = nullptr,
+                                   int markerCols = 0) const;
     // Resuelve el cursor lógico a CellPos 0-based (col=X, row=Y).
     // Contrato explícito (sin clamp silencioso):
     //   return true  -> `out` es la posición visual real (válida).
