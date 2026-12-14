@@ -45,6 +45,20 @@ void TtyEncoder::appendRow(std::string& out, const StyledRow& row) const {
                 out += seg.text;
                 out += T.reset;
                 break;
+            case StyleRole::GitAdded:
+            case StyleRole::GitModified:
+            case StyleRole::GitDeleted: {
+                // Barra fina ▏ (U+258F) y triángulo ▼ (U+25BC). El texto del
+                // segmento es la celda placeholder; el glifo lo decide el rol.
+                if (row.isCurrentLine) out += T.currentLine;
+                if (!st.empty()) out += st;
+                if (seg.role == StyleRole::GitDeleted)
+                    out += "\xE2\x96\xBC";
+                else
+                    out += "\xE2\x96\x8F";
+                out += T.reset;
+                break;
+            }
             default:
                 if (isSyntaxRole(seg.role)) {
                     if (row.isCurrentLine) {

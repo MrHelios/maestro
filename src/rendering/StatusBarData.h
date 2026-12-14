@@ -12,6 +12,7 @@
 struct StatusBarData {
     std::string name;         // nombre del archivo (izquierda, StatusBar)
     std::string path;         // ruta (izquierda); vacia si no aplica
+    std::string branch;       // rama Git (izquierda); vacia si no aplica
     std::string estado;       // etiqueta de estado (izquierda)
     std::string right;        // override del bloque derecho; vacio = calcular
     bool modified = false;    // indicador [*] junto al nombre
@@ -21,7 +22,8 @@ struct StatusBarData {
 };
 
 inline bool operator==(const StatusBarData& a, const StatusBarData& b) {
-    return a.name == b.name && a.path == b.path && a.estado == b.estado &&
+    return a.name == b.name && a.path == b.path && a.branch == b.branch &&
+           a.estado == b.estado &&
            a.right == b.right && a.modified == b.modified &&
            a.cursorLine == b.cursorLine && a.cursorCol == b.cursorCol && a.totalLines == b.totalLines;
 }

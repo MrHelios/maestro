@@ -89,15 +89,16 @@ bool TtyDiff::patchContentRow(
     const Viewport& viewport, const std::optional<Normalized>& sel,
     const std::optional<Normalized>& searchSel,
     const std::optional<Normalized>& bracketOpen,
-    const std::optional<Normalized>& bracketClose, int docLine, int gutterW,
-    int textWidth, int contentH) {
+    const std::optional<Normalized>& bracketClose, int docLine,
+    const GutterMetrics& gutter, int textWidth, int contentH,
+    const GitMarks* gitMarks) {
     const int row = docLine - viewport.top;
     if (row < 0 || row >= contentH ||
         row >= static_cast<int>(rowCache_.size()))
         return false;
     std::string full = encoder_.encodeRow(builder_.buildContentRow(
         doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-        docLine, gutterW, textWidth));
+        docLine, gutter, textWidth, gitMarks));
     // rowCache_ guarda la secuencia exacta usada para pintar cada fila,
     // incluido el CSI K inicial: la igualdad con `full` basta para saber
     // si la fila necesita repintado.
@@ -153,10 +154,13 @@ void TtyDiff::rebuildCache(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const softwrap::Index* wrapIndex, const Layout& layout) {
+    const softwrap::Index* wrapIndex, const Layout& layout,
+    const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
     const FrameBuilder::EditorGeometry g =
-        builder_.editorGeometry(doc, layout, wrapIndex);
+        builder_.editorGeometry(doc, layout, wrapIndex, markerCols);
     const int contentH = g.layout.content.height;
     const int gutterW = g.gutterW;
     const int textWidth = std::max(0, g.layout.content.width - gutterW);
@@ -200,7 +204,7 @@ void TtyDiff::rebuildCache(
             softwrap::VisualRow vr = idx->rowAt(windowRow);
             rowCache_.push_back(encoder_.encodeRow(builder_.buildContentRow(
                 doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-                vr, gutterW, textWidth)));
+                vr, g.gutter, textWidth, gitMarks)));
         }
     } else {
         {
@@ -216,7 +220,7 @@ void TtyDiff::rebuildCache(
             int dl = viewport.top + r;
             rowCache_.push_back(encoder_.encodeRow(builder_.buildContentRow(
                 doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-                dl, gutterW, textWidth)));
+                dl, g.gutter, textWidth, gitMarks)));
         }
     }
 
@@ -233,6 +237,8 @@ void TtyDiff::rebuildCache(
     lastVersion_ = doc.version();
     lastLineCount_ = doc.lineCount();
     lastGutterW_ = gutterW;
+    lastGitEpoch_ = gitMarks ? gitMarks->epoch : 0;
+    lastMarkerCols_ = markerCols;
     lastBracketPair_ = bracketPair;
     hasLastBracketPair_ = true;
 }
@@ -240,12 +246,18 @@ void TtyDiff::rebuildCache(
 std::string TtyDiff::buildCursorMoveFrame(
     const Document& doc, const Cursor& cursor, const Viewport& viewport,
     const std::string& filename, bool modified, const ChromeRequest& chrome,
-    const Layout& layout) {
+    const Layout& layout, const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t epoch = gitMarks ? gitMarks->epoch : 0;
+    // Sin el mismo epoch/geometría no se reutilizan filas: el rebuild total
+    // es el único camino seguro.
+    if (markerCols != lastMarkerCols_ || epoch != lastGitEpoch_) return "";
     // Usa el layout completo recibido directamente, no reconstruye desde
     // viewport.height + kChromeRows, preservando la geometria de chrome.
     const FrameBuilder::EditorGeometry g =
-        builder_.editorGeometry(doc, layout);
+        builder_.editorGeometry(doc, layout, nullptr, markerCols);
     const int contentH = layout.content.height;
     if (contentH <= 0 || static_cast<int>(rowCache_.size()) != contentH)
         return "";
@@ -261,13 +273,15 @@ std::string TtyDiff::buildCursorMoveFrame(
     encoder_.hideCursor(out);
     if (lastCursorLine_ == cursor.line) {
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, cursor.line, gutterW, textWidth, contentH);
+                        bracketClose, cursor.line, g.gutter, textWidth, contentH,
+                        gitMarks);
     } else {
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, lastCursorLine_, gutterW, textWidth,
-                        contentH);
+                        bracketClose, lastCursorLine_, g.gutter, textWidth,
+                        contentH, gitMarks);
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, cursor.line, gutterW, textWidth, contentH);
+                        bracketClose, cursor.line, g.gutter, textWidth, contentH,
+                        gitMarks);
     }
     // La edición pudo propagar estado multilínea (/*, raw string) más allá
     // de la fila del cursor: el patch de una sola fila deja el viewport con
@@ -285,8 +299,8 @@ std::string TtyDiff::buildCursorMoveFrame(
             for (int r = 0; r < contentH; ++r) {
                 int dl = viewport.top + r;
                 patchContentRow(out, doc, cursor, viewport, sel, searchSel,
-                                bracketOpen, bracketClose, dl, gutterW,
-                                textWidth, contentH);
+                                bracketOpen, bracketClose, dl, g.gutter,
+                                textWidth, contentH, gitMarks);
             }
         }
     }
@@ -311,12 +325,16 @@ std::string TtyDiff::buildScrollFrame(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair, int deltaTop,
-    const Layout& layout) {
+    const Layout& layout, const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t epoch = gitMarks ? gitMarks->epoch : 0;
+    if (markerCols != lastMarkerCols_ || epoch != lastGitEpoch_) return "";
     // Usa el layout completo recibido directamente, no reconstruye desde
     // viewport.height + kChromeRows, preservando la geometria de chrome.
     const FrameBuilder::EditorGeometry g =
-        builder_.editorGeometry(doc, layout);
+        builder_.editorGeometry(doc, layout, nullptr, markerCols);
     const int contentH = layout.content.height;
     const TtyScrollOp scrollOp = scrollOpFor(contentH, deltaTop);
     const int absDelta = scrollOp.absDelta;
@@ -341,7 +359,7 @@ std::string TtyDiff::buildScrollFrame(
     auto encodeEnteringRow = [&](int docLine) {
         return encoder_.encodeRow(builder_.buildContentRow(
             doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-            docLine, gutterW, textWidth));
+            docLine, g.gutter, textWidth, gitMarks));
     };
 
     std::string out;
@@ -375,13 +393,15 @@ std::string TtyDiff::buildScrollFrame(
 
     if (lastCursorLine_ == cursor.line) {
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, cursor.line, gutterW, textWidth, contentH);
+                        bracketClose, cursor.line, g.gutter, textWidth, contentH,
+                        gitMarks);
     } else {
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, lastCursorLine_, gutterW, textWidth,
-                        contentH);
+                        bracketClose, lastCursorLine_, g.gutter, textWidth,
+                        contentH, gitMarks);
         patchContentRow(out, doc, cursor, viewport, sel, searchSel, bracketOpen,
-                        bracketClose, cursor.line, gutterW, textWidth, contentH);
+                        bracketClose, cursor.line, g.gutter, textWidth, contentH,
+                        gitMarks);
     }
     patchChrome(out, doc, cursor, filename, modified, chrome,
                    g.layout, contentH);
@@ -399,7 +419,7 @@ std::string TtyDiff::buildDiffFrame(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const softwrap::Index* wrapIndex) {
+    const softwrap::Index* wrapIndex, const GitMarks* gitMarks) {
     // Adaptador: deriva el layout historico y delega a la implementacion
     // unica con Layout. Usa content.height + kChromeRows para
     // reconstruir la geometria que el codigo anterior esperaba.
@@ -407,7 +427,7 @@ std::string TtyDiff::buildDiffFrame(
         computeLayout(viewport.height + kChromeRows, viewport.width);
     return buildDiffFrame(doc, cursor, viewport, filename, modified, chrome,
                           selection, searchHighlight, bracketPair, wrapIndex,
-                          layout);
+                          layout, gitMarks);
 }
 
 std::string TtyDiff::buildDiffFrame(
@@ -416,10 +436,14 @@ std::string TtyDiff::buildDiffFrame(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const softwrap::Index* wrapIndex, const Layout& layout) {
+    const softwrap::Index* wrapIndex, const Layout& layout,
+    const GitMarks* gitMarks) {
     const bool langChanged = builder_.updateSyntaxLanguage(filename);
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     const FrameBuilder::EditorGeometry geom =
-        builder_.editorGeometry(doc, layout, wrapIndex);
+        builder_.editorGeometry(doc, layout, wrapIndex, markerCols);
     const int contentH = layout.content.height;
 
     const bool wrapEnabled = wrapIndex && wrapIndex->enabled();
@@ -436,9 +460,11 @@ std::string TtyDiff::buildDiffFrame(
         !sameLayout(cachedLayout_, layout) ||
         geom.gutterW != lastGutterW_ || bracketChanged ||
         wrapEnabled != lastWrapEnabled_ ||
+        markerCols != lastMarkerCols_ || gitEpoch != lastGitEpoch_ ||
         effTopOffset != lastViewportTopOffset_) {   // ← nuevo
         rebuildCache(doc, cursor, viewport, filename, modified, chrome,
-                     selection, searchHighlight, bracketPair, wrapIndex, layout);
+                     selection, searchHighlight, bracketPair, wrapIndex, layout,
+                     gitMarks);
         lastViewportW_ = viewport.width;
         lastViewportH_ = viewport.height;
         lastGutterW_ = geom.gutterW;
@@ -454,8 +480,11 @@ std::string TtyDiff::buildDiffFrame(
         out += chromeCache_;
         if (!chrome.cursorVisibleByMode) return out;
         {
+            // Misma geometría (incluida la columna del marcador) que el
+            // contenido recién reconstruido: si `markerCols` difiere, el
+            // cursor quedaría una celda corrido.
             const FrameBuilder::EditorGeometry g =
-                builder_.editorGeometry(doc, layout, wrapIndex);
+                builder_.editorGeometry(doc, layout, wrapIndex, markerCols);
             emitCurrentCursor(out, doc, cursor, viewport, g, chrome,
                               /*endFrame=*/true);
         }
@@ -471,7 +500,8 @@ std::string TtyDiff::buildDiffFrame(
     if (!wrapEnabled && (deltaTop == 1 || deltaTop == -1) && deltaLeft == 0 && noHighlight) {
         const std::string scrollFrame = buildScrollFrame(
             doc, cursor, viewport, filename, modified, chrome,
-            selection, searchHighlight, bracketPair, deltaTop, layout);
+            selection, searchHighlight, bracketPair, deltaTop, layout,
+            gitMarks);
         if (!scrollFrame.empty()) return scrollFrame;
     }
 
@@ -484,7 +514,8 @@ std::string TtyDiff::buildDiffFrame(
             (cursor.line != lastCursorLine_ || cursor.col != lastCursorCol_);
         if (sameLineEdit || pureCursorMove) {
             const std::string moveFrame = buildCursorMoveFrame(
-                doc, cursor, viewport, filename, modified, chrome, layout);
+                doc, cursor, viewport, filename, modified, chrome, layout,
+                gitMarks);
             if (!moveFrame.empty()) return moveFrame;
         }
     }
@@ -494,7 +525,7 @@ std::string TtyDiff::buildDiffFrame(
     Frame fresh = builder_.buildFrame(doc, cursor, viewport, filename, modified,
                                       chrome, selection,
                                       searchHighlight, bracketPair, wrapIndex,
-                                      layout);
+                                      layout, gitMarks);
     std::vector<std::string> newRows;
     newRows.reserve(fresh.contentRows.size() + 2);
     for (const auto& r : fresh.contentRows)
@@ -537,14 +568,17 @@ std::string TtyDiff::buildDiffFrame(
     lastBracketPair_ = bracketPair;
     hasLastBracketPair_ = true;
     lastGutterW_ = fresh.gutterW;
+    lastGitEpoch_ = gitEpoch;
+    lastMarkerCols_ = markerCols;
 
     if (!chrome.cursorVisibleByMode) {
         updateCacheState(viewport, cursor, doc, effTopOffset);
         return out;
     }
     {
+        // Cursor sobre la misma geometría que el frame (markerCols incluido).
         const FrameBuilder::EditorGeometry g =
-            builder_.editorGeometry(doc, layout, wrapIndex);
+            builder_.editorGeometry(doc, layout, wrapIndex, markerCols);
         emitCurrentCursor(out, doc, cursor, viewport, g, chrome,
                           /*endFrame=*/false);
     }

@@ -12,12 +12,16 @@ struct TtyTheme {
     std::string lineNumber;
     std::string gutterCurrent;
     std::string marker;
+    std::string gitAdded;
+    std::string gitModified;
+    std::string gitDeleted;
     std::string currentLine;
     std::string selection;
     std::string listSelected;
     std::string statusBar;
     std::string statusBarName;
     std::string statusBarPath;
+    std::string statusBarBranch;
     std::string statusBarAccent;
     std::string statusBarModified;
     std::string message;
@@ -87,6 +91,9 @@ inline TtyTheme ttyThemeFrom(const ThemePalette& p) {
     t.gutterCurrent = (p.gutterCurrentBold ? "\x1b[1m" : "") +
                       styleFor(themeStyleFor(p, StyleRole::GutterCurrent, true));
     t.marker = fgFor(themeFgFor(p, StyleRole::Marker));
+    t.gitAdded = fgFor(themeFgFor(p, StyleRole::GitAdded));
+    t.gitModified = fgFor(themeFgFor(p, StyleRole::GitModified));
+    t.gitDeleted = fgFor(themeFgFor(p, StyleRole::GitDeleted));
     t.currentLine = styleFor(themeStyleFor(p, StyleRole::CurrentLine, true));
     t.selection = styleFor(themeStyleFor(p, StyleRole::Selection, false));
     t.listSelected = styleFor(themeStyleFor(p, StyleRole::ListSelected, false));
@@ -95,6 +102,7 @@ inline TtyTheme ttyThemeFrom(const ThemePalette& p) {
     t.statusBarName = (p.statusNameBold ? "\x1b[1m" : "") +
                       fgFor(themeFgFor(p, StyleRole::StatusName));
     t.statusBarPath = fgFor(themeFgFor(p, StyleRole::StatusPath));
+    t.statusBarBranch = fgFor(themeFgFor(p, StyleRole::StatusBranch));
     t.statusBarAccent = (p.statusAccentBold ? "\x1b[1m" : "") +
                         fgFor(themeFgFor(p, StyleRole::StatusAccentDefault));
     t.statusBarModified = (p.statusModifiedBold ? "\x1b[1m" : "") +
@@ -161,6 +169,9 @@ inline const std::string& themeAnsiFor(const TtyTheme& t, StyleRole role) {
         case StyleRole::GutterCurrent: return t.gutterCurrent;
         case StyleRole::GutterBlank: return kEmpty;
         case StyleRole::Marker:      return t.marker;
+        case StyleRole::GitAdded:    return t.gitAdded;
+        case StyleRole::GitModified: return t.gitModified;
+        case StyleRole::GitDeleted:  return t.gitDeleted;
         case StyleRole::CurrentLine: return t.currentLine;
         case StyleRole::Selection:   return t.selection;
         case StyleRole::BracketMatch: return t.bracketMatch;
@@ -168,6 +179,7 @@ inline const std::string& themeAnsiFor(const TtyTheme& t, StyleRole role) {
         case StyleRole::StatusBase:  return t.statusBar;
         case StyleRole::StatusName:  return t.statusBarName;
         case StyleRole::StatusPath:  return t.statusBarPath;
+        case StyleRole::StatusBranch: return t.statusBarBranch;
         case StyleRole::StatusModified: return t.statusBarModified;
         case StyleRole::StatusAccentDefault: return t.statusBarAccent;
         case StyleRole::AccentNavegacion:  return t.accentNavegacion;

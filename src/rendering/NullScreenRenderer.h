@@ -46,8 +46,10 @@ public:
                           Sink&, const std::optional<Selection>&,
                           const std::optional<Selection>&,
                           const std::optional<BracketPair>&,
-                          const Layout& layout = Layout{}) override {
+                          const Layout& layout = Layout{},
+                          const GitMarks* gitMarks = nullptr) override {
         (void)layout;
+        (void)gitMarks;
     }
 
     void renderBufferList(const std::vector<std::string>&, int, int, int, int,

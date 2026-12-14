@@ -57,7 +57,8 @@ public:
                             const ChromeRequest& chrome,
                             const std::optional<Selection>& selection = std::nullopt,
                             const std::optional<Selection>& searchHighlight = std::nullopt,
-                            const std::optional<BracketPair>& bracketPair = std::nullopt);
+                            const std::optional<BracketPair>& bracketPair = std::nullopt,
+                            const GitMarks* gitMarks = nullptr);
 
     void renderScreen(const Document& doc,
                       const Cursor& cursor,
@@ -84,7 +85,7 @@ public:
                           const std::optional<Selection>& searchHighlight,
                           const std::optional<BracketPair>& bracketPair);
 
-    // Layout ya resuelto (fuente unica: Editor -> computeLayout).
+    // Layout ya resuelto (fuente unica: Editor -> computeLayout) y marcas Git.
     void renderScreenDiff(const Document& doc,
                           const Cursor& cursor,
                           const Viewport& viewport,
@@ -95,7 +96,21 @@ public:
                           const std::optional<Selection>& selection,
                           const std::optional<Selection>& searchHighlight,
                           const std::optional<BracketPair>& bracketPair,
-                          const Layout& layout) override;
+                          const Layout& layout,
+                          const GitMarks* gitMarks) override;
+
+    // Compatibilidad: sin marcas Git.
+    void renderScreenDiff(const Document& doc,
+                          const Cursor& cursor,
+                          const Viewport& viewport,
+                          const std::string& filename,
+                          bool modified,
+                          const ChromeRequest& chrome,
+                          Sink& sink,
+                          const std::optional<Selection>& selection,
+                          const std::optional<Selection>& searchHighlight,
+                          const std::optional<BracketPair>& bracketPair,
+                          const Layout& layout);
 
     std::string buildDiffFrame(const Document& doc,
                                const Cursor& cursor,
@@ -105,7 +120,8 @@ public:
                                const ChromeRequest& chrome,
                                const std::optional<Selection>& selection = std::nullopt,
                                const std::optional<Selection>& searchHighlight = std::nullopt,
-                               const std::optional<BracketPair>& bracketPair = std::nullopt);
+                               const std::optional<BracketPair>& bracketPair = std::nullopt,
+                               const GitMarks* gitMarks = nullptr);
 
     // Variante con layout ya resuelto (fuente unica: Editor -> computeLayout).
     std::string buildDiffFrame(const Document& doc,
@@ -117,7 +133,8 @@ public:
                                const std::optional<Selection>& selection,
                                const std::optional<Selection>& searchHighlight,
                                const std::optional<BracketPair>& bracketPair,
-                               const Layout& layout);
+                               const Layout& layout,
+                               const GitMarks* gitMarks = nullptr);
 
     std::string buildBufferListScreen(const std::vector<std::string>& names,
                                       int selected,

@@ -366,6 +366,8 @@ void GuiRenderer::resetIncrementalState() const {
     contentSearch_.reset();
     contentBracket_.reset();
     contentCursorInMsg_ = false;
+    contentGitEpoch_ = 0;
+    contentMarkerCols_ = 0;
 }
 
 bool GuiRenderer::sameLayout(const Layout& a, const Layout& b) {
@@ -533,12 +535,12 @@ Frame GuiRenderer::buildFrame(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const softwrap::Index* wrapIndex) {
+    const softwrap::Index* wrapIndex, const GitMarks* gitMarks) {
     // Layout derivado (caller con content dims, p.ej. tests): comportamiento
     // historico (content + kChromeRows).
     return frameBuilder_.buildFrame(doc, cursor, viewport, filename, modified,
                                    chrome, selection, searchHighlight,
-                                   bracketPair, wrapIndex);
+                                   bracketPair, wrapIndex, gitMarks);
 }
 
 Frame GuiRenderer::buildFrame(
@@ -548,12 +550,12 @@ Frame GuiRenderer::buildFrame(
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
     const softwrap::Index* wrapIndex,
-    const Layout& layout) {
+    const Layout& layout, const GitMarks* gitMarks) {
     // Layout ya resuelto por el Editor (computeLayout(currentRows_,
     // currentCols_)): fuente unica, sin reconstruccion desde viewport.height.
     return frameBuilder_.buildFrame(doc, cursor, viewport, filename, modified,
                                     chrome, selection, searchHighlight,
-                                    bracketPair, wrapIndex, layout);
+                                    bracketPair, wrapIndex, layout, gitMarks);
 }
 
 ChromeData GuiRenderer::bufferListChrome(
@@ -625,6 +627,9 @@ void snapshotFrameContent(const Frame& f,
     for (const auto& row : f.contentRows) {
         GuiContentRow gr;
         gr.isCurrentLine = row.isCurrentLine;
+        gr.gitMark = row.gitMark;
+        gr.gitDeletedAbove = row.gitDeletedAbove;
+        gr.gitDeletedBelow = row.gitDeletedBelow;
         gr.segs.reserve(row.segs.size());
         for (const auto& s : row.segs) {
             GuiContentSeg gs;
@@ -915,6 +920,14 @@ void paintSegmentRow(SDL_Renderer* r, GuiFont& font, bool dark,
     const std::string_view view(text, len);
     const int cols = chrome::colCount(view);
     if (cols <= 0) return;
+    // Las celdas Git no llevan texto: la geometría la pinta paintGitMarker.
+    // Se conserva el avance de columna para que el resto de segmentos quede
+    // alineado (el cursor nunca cae en esta celda).
+    if (role == StyleRole::GitAdded || role == StyleRole::GitModified ||
+        role == StyleRole::GitDeleted) {
+        colCells += cols;
+        return;
+    }
     const guichrome::GuiStyle st = guichrome::styleFor(role, isCurrentLine, dark);
     SDL_Rect bg{basePx + colCells * cw, basePy, cols * cw, ch};
     SDL_SetRenderDrawColor(r, st.bg.r, st.bg.g, st.bg.b, st.bg.a);
@@ -930,6 +943,44 @@ static GuiColor rowFillBg(bool isCurrentLine, bool dark) {
     return guichrome::styleFor(
                isCurrentLine ? StyleRole::CurrentLine : StyleRole::Default,
                isCurrentLine, dark).bg;
+}
+
+// Marcas Git del gutter (GUI): barra fina de píxeles para Added/Modified y
+// triángulo para borrados en los límites. La fila ya tiene su fondo pintado
+// (paintFrameContent/paintSnapshotRow); acá solo se dibuja la geometría.
+// El marcador vive en la columna 0 del gutter (antes del número).
+void paintGitMarker(SDL_Renderer* r, bool dark, const Layout& layout,
+                    int relRow, const GuiContentRow& row,
+                    const GutterMetrics& gutter, int cw, int ch) {
+    if (gutter.markerField <= 0 || cw <= 0 || ch <= 0) return;
+    const int py = (layout.content.row + relRow) * ch;
+    const int markerPx = layout.content.col * cw;
+    const int barW = gitMarkerBarWidthPx(cw);
+    // Barra vertical: alineada al borde superior de la fila.
+    if (row.gitMark == GitLineMark::Added ||
+        row.gitMark == GitLineMark::Modified) {
+        const StyleRole role = row.gitMark == GitLineMark::Added
+                                   ? StyleRole::GitAdded
+                                   : StyleRole::GitModified;
+        const GuiColor c = guichrome::colorFor(role, dark);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        SDL_Rect bar{markerPx, py, barW, ch};
+        SDL_RenderFillRect(r, &bar);
+    }
+    // Triángulo (borrado): centrado en la celda del marcador.
+    if (row.gitDeletedAbove || row.gitDeletedBelow) {
+        const GuiColor c = guichrome::colorFor(StyleRole::GitDeleted, dark);
+        SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
+        const int size = std::max(3, std::min(cw / 2, ch / 2));
+        const int cx = markerPx + std::max(0, (cw - size) / 2);
+        for (int i = 0; i < size; ++i) {
+            const int lineW = std::max(1, size - i);
+            const int x = cx + (size - lineW) / 2;
+            const int y = row.gitDeletedAbove ? (py + i) : (py + ch - 1 - i);
+            SDL_Rect line{x, y, lineW, 1};
+            SDL_RenderFillRect(r, &line);
+        }
+    }
 }
 
 // Contenido del editor: filas del Frame con gutter + sintaxis + Selection
@@ -962,6 +1013,12 @@ void paintFrameContent(SDL_Renderer* r, GuiFont& font, bool dark,
                             seg.text.data(), seg.text.size(), seg.role,
                             fr.isCurrentLine, colCells);
         }
+        GuiContentRow markerRow;
+        markerRow.gitMark = fr.gitMark;
+        markerRow.gitDeletedAbove = fr.gitDeletedAbove;
+        markerRow.gitDeletedBelow = fr.gitDeletedBelow;
+        paintGitMarker(r, dark, layout, static_cast<int>(row), markerRow,
+                       f.gutter, cw, ch);
     }
 }
 
@@ -1010,7 +1067,8 @@ void paintListContent(SDL_Renderer* r, GuiFont& font, bool dark,
 // las filas limpias del backbuffer se conservan intactas entre Presents.
 void paintSnapshotRow(SDL_Renderer* r, GuiFont& font, bool dark,
                       const Layout& layout, int relRow,
-                      const GuiContentRow& row, int activeRightPx) {
+                      const GuiContentRow& row, const GutterMetrics& gutter,
+                      int activeRightPx) {
     const int cw = font.cellW();
     const int ch = font.cellH();
     if (cw <= 0 || ch <= 0) return;
@@ -1032,6 +1090,7 @@ void paintSnapshotRow(SDL_Renderer* r, GuiFont& font, bool dark,
                         seg.text.size(), seg.role, row.isCurrentLine,
                         colCells);
     }
+    paintGitMarker(r, dark, layout, relRow, row, gutter, cw, ch);
 }
 
 // Una fila de modal (fondo de fila completa + texto o "~" tenue).
@@ -1474,7 +1533,12 @@ bool GuiRenderer::tryFastCursorMove(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const Layout& layout) {
+    const Layout& layout, const GitMarks* gitMarks) {
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
+    if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
+        return false;
     // Precondiciones probadas (etapa ↑/↓ sin scroll). Si alguna no se cumple,
     // false SIN mutar nada: el caller cae al camino completo existente.
     // No basta con pintar menos filas después de buildFrame(): este camino
@@ -1519,7 +1583,7 @@ bool GuiRenderer::tryFastCursorMove(
         return false;
     }
     const FrameBuilder::EditorGeometry g =
-        frameBuilder_.editorGeometry(doc, layout);
+        frameBuilder_.editorGeometry(doc, layout, nullptr, markerCols);
     const int cw = font_.cellW();
     const int ch = font_.cellH();
     if (cw != contentCellW_ || ch != contentCellH_ ||
@@ -1586,9 +1650,12 @@ bool GuiRenderer::tryFastCursorMove(
         rb[k].rel = rel;
         rb[k].styled = frameBuilder_.buildContentRow(
             doc, cursor, viewport, noSel, noSearch, noBrOpen, noBrClose,
-            docLine, gutterW, textWidth);
+            docLine, g.gutter, textWidth, gitMarks);
         GuiContentRow gr;
         gr.isCurrentLine = rb[k].styled.isCurrentLine;
+        gr.gitMark = rb[k].styled.gitMark;
+        gr.gitDeletedAbove = rb[k].styled.gitDeletedAbove;
+        gr.gitDeletedBelow = rb[k].styled.gitDeletedBelow;
         gr.segs.reserve(rb[k].styled.segs.size());
         for (const auto& s : rb[k].styled.segs) {
             GuiContentSeg gs;
@@ -1649,6 +1716,8 @@ bool GuiRenderer::tryFastCursorMove(
     lastIsList_ = false;
     contentModified_ = modified;
     contentCursorLine_ = cursor.line;
+    contentGitEpoch_ = gitEpoch;
+    contentMarkerCols_ = markerCols;
 #ifdef HAVE_SDL2
     if (sdlRenderer_) {
         SDL_Renderer* r = static_cast<SDL_Renderer*>(sdlRenderer_);
@@ -1693,7 +1762,7 @@ bool GuiRenderer::tryFastCursorMove(
             if (!dirty[static_cast<size_t>(rb[k].rel)]) continue;
             paintSnapshotRow(r, font_, dark_, g.layout, rb[k].rel,
                              contentRows_[static_cast<size_t>(rb[k].rel)],
-                             activeRightPx);
+                             g.gutter, activeRightPx);
         }
         // Filas dirty SOLO por cursor (sin rebuild): se repintan desde el
         // snapshot cacheado (idéntico al que pintaría el camino completo).
@@ -1709,7 +1778,7 @@ bool GuiRenderer::tryFastCursorMove(
             if (!rebuilt) {
                 paintSnapshotRow(r, font_, dark_, g.layout, i,
                                  contentRows_[static_cast<size_t>(i)],
-                                 activeRightPx);
+                                 g.gutter, activeRightPx);
             }
         }
         // Cursor desde el snapshot (sin Frame en el camino rápido).
@@ -1729,7 +1798,12 @@ bool GuiRenderer::tryFastScrollLine(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const Layout& layout) {
+    const Layout& layout, const GitMarks* gitMarks) {
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
+    if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
+        return false;
     // Precondiciones (etapa scroll ±1). Si alguna falla, false SIN mutar:
     // el caller cae al camino completo. Deltas != ±1 (saltos, páginas),
     // edición, cambios visuales o geometría incompatible van por full.
@@ -1771,7 +1845,7 @@ bool GuiRenderer::tryFastScrollLine(
         return false;
     }
     const FrameBuilder::EditorGeometry g =
-        frameBuilder_.editorGeometry(doc, layout);
+        frameBuilder_.editorGeometry(doc, layout, nullptr, markerCols);
     const int cw = font_.cellW();
     const int ch = font_.cellH();
     if (cw != contentCellW_ || ch != contentCellH_ ||
@@ -1837,9 +1911,12 @@ bool GuiRenderer::tryFastScrollLine(
     auto buildSnap = [&](int docLine) {
         StyledRow sr = frameBuilder_.buildContentRow(
             doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-            docLine, gutterW, textWidth);
+            docLine, g.gutter, textWidth, gitMarks);
         GuiContentRow gr;
         gr.isCurrentLine = sr.isCurrentLine;
+        gr.gitMark = sr.gitMark;
+        gr.gitDeletedAbove = sr.gitDeletedAbove;
+        gr.gitDeletedBelow = sr.gitDeletedBelow;
         gr.segs.reserve(sr.segs.size());
         for (const auto& s : sr.segs) {
             GuiContentSeg gs;
@@ -1920,6 +1997,8 @@ bool GuiRenderer::tryFastScrollLine(
     contentSelection_ = selection;
     contentSearch_ = searchHighlight;
     contentBracket_ = bracketPair;
+    contentGitEpoch_ = gitEpoch;
+    contentMarkerCols_ = markerCols;
 #ifdef HAVE_SDL2
     if (sdlRenderer_) {
         SDL_Renderer* r = static_cast<SDL_Renderer*>(sdlRenderer_);
@@ -1978,7 +2057,7 @@ bool GuiRenderer::tryFastScrollLine(
             for (int i = 0; i < H; ++i) {
                 paintSnapshotRow(r, font_, dark_, g.layout, i,
                                  contentRows_[static_cast<size_t>(i)],
-                                 activeRightPx);
+                                 g.gutter, activeRightPx);
             }
             paintContentCursorFromSnapshot(r, font_, dark_, g.layout,
                                            contentRows_, next, shown);
@@ -2022,7 +2101,7 @@ bool GuiRenderer::tryFastScrollLine(
                 continue;
             paintSnapshotRow(r, font_, dark_, g.layout, i,
                              contentRows_[static_cast<size_t>(i)],
-                             activeRightPx);
+                             g.gutter, activeRightPx);
         }
         paintContentCursorFromSnapshot(r, font_, dark_, g.layout,
                                        contentRows_, next, shown);
@@ -2058,7 +2137,22 @@ void GuiRenderer::renderScreenDiff(
     Sink& sink, const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair, const Layout& layout) {
+    renderScreenDiff(doc, cursor, viewport, filename, modified, chrome, sink,
+                     selection, searchHighlight, bracketPair, layout, nullptr);
+}
+
+void GuiRenderer::renderScreenDiff(
+    const Document& doc, const Cursor& cursor, const Viewport& viewport,
+    const std::string& filename, bool modified, const ChromeRequest& chrome,
+    Sink& sink, const std::optional<Selection>& selection,
+    const std::optional<Selection>& searchHighlight,
+    const std::optional<BracketPair>& bracketPair, const Layout& layout,
+    const GitMarks* gitMarks) {
     (void)sink;  // la GUI pinta en el SDL_Renderer, no en el Sink de bytes.
+
+    const int markerCols =
+        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
 
     // Reserva horizontal del scrollbar: el track es un overlay en el borde
     // derecho del drawable, así que el área de contenido (texto y cursor)
@@ -2111,19 +2205,21 @@ void GuiRenderer::renderScreenDiff(
     // camino completo de abajo sin haber mutado nada. Los fast paths se
     // autodescartan con Soft Wrap activo (ver sus precondiciones).
     if (tryFastCursorMove(doc, cursor, viewport, filename, modified, chrome,
-                          selection, searchHighlight, bracketPair, layoutEff)) {
+                          selection, searchHighlight, bracketPair, layoutEff,
+                          gitMarks)) {
         return;
     }
     // Camino rápido (etapa scroll ±1): rota snapshots y construye O(1) filas.
     // Mismas garantías de equivalencia; el repintado sigue saliendo del caché
     // hasta la etapa scroll-blit.
     if (tryFastScrollLine(doc, cursor, viewport, filename, modified, chrome,
-                          selection, searchHighlight, bracketPair, layoutEff)) {
+                          selection, searchHighlight, bracketPair, layoutEff,
+                          gitMarks)) {
         return;
     }
     Frame f = buildFrame(doc, cursor, viewport, filename, modified, chrome,
                          selection, searchHighlight, bracketPair, wrapIndex_,
-                         layoutEff);
+                         layoutEff, gitMarks);
     const bool havePrevContent = contentHasCache_;
     const FrameCursor prevContent = contentCursor_;
     lastChrome_ = f.chrome;
@@ -2155,7 +2251,9 @@ void GuiRenderer::renderScreenDiff(
     const bool metricsSame = contentHasCache_ && contentCellW_ == cw &&
                              contentCellH_ == ch;
     const bool full = !contentHasCache_ || !layoutSame ||
-                      contentDark_ != dark_ || !metricsSame;
+                      contentDark_ != dark_ || !metricsSame ||
+                      contentMarkerCols_ != markerCols ||
+                      contentGitEpoch_ != gitEpoch;
     bool chromeDirty = full || !chromeSame;
     std::vector<char> dirty(static_cast<size_t>(std::max(0, contentH)), 0);
     int repainted = 0, skipped = 0;
@@ -2215,6 +2313,8 @@ void GuiRenderer::renderScreenDiff(
     contentSearch_ = searchHighlight;
     contentBracket_ = bracketPair;
     contentCursorInMsg_ = chrome.cursorInMessageBar;
+    contentGitEpoch_ = gitEpoch;
+    contentMarkerCols_ = markerCols;
 #ifdef HAVE_SDL2
     if (sdlRenderer_) {
         lastCaptureValid_ = false;
@@ -2276,7 +2376,7 @@ void GuiRenderer::renderScreenDiff(
                         if (dirty[static_cast<size_t>(i)])
                             paintSnapshotRow(r, font_, dark_, f.layout, i,
                                              fresh[static_cast<size_t>(i)],
-                                             activeRightPx);
+                                             f.gutter, activeRightPx);
                     paintContentCursor(r, font_, dark_, f.layout, f.cursor,
                                        shown, &f, nullptr, -1);
                 }

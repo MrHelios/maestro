@@ -26,6 +26,7 @@
 struct ChromeRequest {
     MessageBarData message;
     std::string estado;
+    std::string branch;
     StyleRole accent = StyleRole::StatusAccentDefault;
     FrameCursorShape cursorShape = FrameCursorShape::Block;
     bool cursorVisibleByMode = true;

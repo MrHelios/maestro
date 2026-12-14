@@ -12,6 +12,7 @@
 #include "layout/SoftWrap.h"
 #include "layout/Viewport.h"
 #include "rendering/ChromeRequest.h"
+#include "rendering/GitMarks.h"
 #include "rendering/Sink.h"
 #include "syntax/SyntaxCache.h"
 
@@ -104,7 +105,8 @@ public:
                                   const std::optional<Selection>& selection,
                                   const std::optional<Selection>& searchHighlight,
                                   const std::optional<BracketPair>& bracketPair,
-                                  const Layout& layout) = 0;
+                                  const Layout& layout,
+                                  const GitMarks* gitMarks) = 0;
 
     virtual void renderBufferList(const std::vector<std::string>& names,
                                   int selected,

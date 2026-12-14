@@ -71,18 +71,21 @@ void TtyChrome::appendStatusBar(std::string& out, int width,
     }
 
     int leftBudget = std::max(0, width - padL - padR - rightW);
-    StatusLeft left = layoutStatusLeft(status.name, status.path, status.estado,
-                                       status.modified, leftBudget);
+    StatusLeft left = layoutStatusLeft(status.name, status.path, status.branch,
+                                       status.estado, status.modified,
+                                       leftBudget);
 
     int plainW;
     if (left.statusOnly) {
         plainW = colCount(left.status);
     } else {
-        int sepCount = left.path.empty() ? 1 : 2;
+        int sepCount = 1 + (left.path.empty() ? 0 : 1) +
+                       (left.branch.empty() ? 0 : 1);
         int markerW = left.showMarker ? colCount(kStatusModifiedMarker) : 0;
         int sepW = colCount(kStatusSeparator);
         plainW = colCount(left.name) + markerW + colCount(left.path) +
-                 colCount(left.status) + sepCount * sepW;
+                 colCount(left.branch) + colCount(left.status) +
+                 sepCount * sepW;
     }
 
     for (int i = 0; i < padL; ++i) out += ' ';
@@ -117,6 +120,13 @@ void TtyChrome::appendStatusBar(std::string& out, int width,
             out += T.statusBarPath;
             out.append(kStatusSeparator.data(), kStatusSeparator.size());
             out += left.path;
+            out += T.reset;
+            out += T.statusBar;
+        }
+        if (!left.branch.empty()) {
+            out += T.statusBarBranch;
+            out.append(kStatusSeparator.data(), kStatusSeparator.size());
+            out += left.branch;
             out += T.reset;
             out += T.statusBar;
         }

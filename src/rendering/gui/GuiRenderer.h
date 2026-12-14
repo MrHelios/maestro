@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -56,8 +57,13 @@ struct GuiContentSeg {
 struct GuiContentRow {
     std::vector<GuiContentSeg> segs;
     bool isCurrentLine = false;
+    GitLineMark gitMark = GitLineMark::None;
+    bool gitDeletedAbove = false;
+    bool gitDeletedBelow = false;
     bool operator==(const GuiContentRow& o) const {
-        return isCurrentLine == o.isCurrentLine && segs == o.segs;
+        return isCurrentLine == o.isCurrentLine && segs == o.segs &&
+               gitMark == o.gitMark && gitDeletedAbove == o.gitDeletedAbove &&
+               gitDeletedBelow == o.gitDeletedBelow;
     }
     bool operator!=(const GuiContentRow& o) const { return !(*this == o); }
     std::string plain() const {
@@ -97,6 +103,14 @@ struct GuiScrollbarPress {
     int top = 0;
     int grabOffsetPx = 0;
 };
+
+// Ancho en píxeles de la barra del marcador Git (Added/Modified).
+// Es ~3x el grosor histórico de 1..2 px y nunca supera la celda del gutter,
+// para no invadir el campo numérico. Compartido por el pintor y los tests.
+inline int gitMarkerBarWidthPx(int cellW) {
+    if (cellW <= 0) return 0;
+    return std::min(cellW, std::max(3, std::min(6, cellW / 2)));
+}
 
 #ifdef HAVE_SDL2
 struct SDL_Renderer;
@@ -247,7 +261,8 @@ public:
                      const std::optional<Selection>& selection = std::nullopt,
                      const std::optional<Selection>& searchHighlight = std::nullopt,
                      const std::optional<BracketPair>& bracketPair = std::nullopt,
-                     const softwrap::Index* wrapIndex = nullptr);
+                     const softwrap::Index* wrapIndex = nullptr,
+                     const GitMarks* gitMarks = nullptr);
 
     // Variante con layout ya resuelto (fuente unica: Editor -> computeLayout).
     Frame buildFrame(const Document& doc, const Cursor& cursor,
@@ -257,7 +272,8 @@ public:
                      const std::optional<Selection>& searchHighlight,
                      const std::optional<BracketPair>& bracketPair,
                      const softwrap::Index* wrapIndex,
-                     const Layout& layout);
+                     const Layout& layout,
+                     const GitMarks* gitMarks = nullptr);
 
     // ChromeData de las pantallas de listas (misma composicion que
     // TtyRenderer: nombre/estado/right + MessageBar). Publico para tests.
@@ -416,7 +432,21 @@ public:
                           const std::optional<Selection>& selection,
                           const std::optional<Selection>& searchHighlight,
                           const std::optional<BracketPair>& bracketPair,
-                          const Layout& layout) override;
+                          const Layout& layout,
+                          const GitMarks* gitMarks) override;
+
+    // Compatibilidad: mismo frame sin marcas Git (columna no reservada).
+    void renderScreenDiff(const Document& doc,
+                          const Cursor& cursor,
+                          const Viewport& viewport,
+                          const std::string& filename,
+                          bool modified,
+                          const ChromeRequest& chrome,
+                          Sink& sink,
+                          const std::optional<Selection>& selection,
+                          const std::optional<Selection>& searchHighlight,
+                          const std::optional<BracketPair>& bracketPair,
+                          const Layout& layout);
 
     void renderScreenDiff(const Document& doc,
                           const Cursor& cursor,
@@ -617,6 +647,10 @@ private:
     mutable std::optional<Selection> contentSearch_;
     mutable std::optional<BracketPair> contentBracket_;
     mutable bool contentCursorInMsg_ = false;
+    // Epoch/markerCols de las marcas Git usadas al construir contentRows_.
+    // Los fast paths declinan si no coinciden (commit externo, cambio de rama).
+    mutable uint64_t contentGitEpoch_ = 0;
+    mutable int contentMarkerCols_ = 0;
     // Stats del diferencial (ver getters públicos).
     mutable bool lastWasFull_ = true;
     mutable int lastRepainted_ = 0;
@@ -660,7 +694,8 @@ private:
                            const std::optional<Selection>& selection,
                            const std::optional<Selection>& searchHighlight,
                            const std::optional<BracketPair>& bracketPair,
-                           const Layout& layout);
+                           const Layout& layout,
+                           const GitMarks* gitMarks);
     // Camino rápido: scroll vertical de una línea (etapa scroll ±1).
     // `layout` es la geometría completa resuelta por el Editor; el camino
     // rápido solo es válido si coincide con el cacheado (incluye chrome).
@@ -671,7 +706,8 @@ private:
                            const std::optional<Selection>& selection,
                            const std::optional<Selection>& searchHighlight,
                            const std::optional<BracketPair>& bracketPair,
-                           const Layout& layout);
+                           const Layout& layout,
+                           const GitMarks* gitMarks);
     // Camino común de los 3 modales: snapshots + diff por línea + pintado
     // full/parcial. `lines` ya viene compuesto (ListLines.h), `next` es el
     // cursor resuelto por el caller, `selectedRow` la fila destacada

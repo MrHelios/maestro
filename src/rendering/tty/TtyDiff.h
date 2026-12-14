@@ -60,6 +60,8 @@ public:
         lastGutterW_ = -1;
         lastWrapEnabled_ = false;
         lastViewportTopOffset_ = 0;   // ← nuevo
+        lastGitEpoch_ = 0;
+        lastMarkerCols_ = 0;
     }
 
     // Observabilidad para tests (solo lectura): estado del cache diferencial.
@@ -77,7 +79,8 @@ public:
                                const std::optional<Selection>& selection = std::nullopt,
                                const std::optional<Selection>& searchHighlight = std::nullopt,
                                const std::optional<BracketPair>& bracketPair = std::nullopt,
-                               const softwrap::Index* wrapIndex = nullptr);
+                               const softwrap::Index* wrapIndex = nullptr,
+                               const GitMarks* gitMarks = nullptr);
 
     // Variante con layout ya resuelto (fuente unica: Editor -> computeLayout).
     // Propaga el layout completo a FrameBuilder sin reconstruirlo desde
@@ -92,7 +95,8 @@ public:
                                const std::optional<Selection>& searchHighlight,
                                const std::optional<BracketPair>& bracketPair,
                                const softwrap::Index* wrapIndex,
-                               const Layout& layout);
+                               const Layout& layout,
+                               const GitMarks* gitMarks = nullptr);
 
     // Requiere rowCache_[i] <=> línea viewport.top+i y size==contentH.
     std::string buildScrollFrame(const Document& doc,
@@ -105,7 +109,8 @@ public:
                                  const std::optional<Selection>& searchHighlight,
                                  const std::optional<BracketPair>& bracketPair,
                                  int deltaTop,
-                                 const Layout& layout);
+                                 const Layout& layout,
+                                 const GitMarks* gitMarks);
 
     static void splitRows(const std::string& body,
                           std::vector<std::string_view>* rows);
@@ -134,6 +139,11 @@ private:
     // que el cambio de ancho fuerza rebuild total (ver buildDiffFrame).
     int lastGutterW_ = -1;
     bool lastWrapEnabled_ = false;
+    // Epoch de las marcas Git y columnas de marcador usadas al construir el
+    // caché. Un commit externo/cambio de rama puede cambiar las marcas sin
+    // tocar Document::version(); sin este gate quedarían marcas viejas.
+    uint64_t lastGitEpoch_ = 0;
+    int lastMarkerCols_ = 0;
     ChromeData lastChromeData_;
     bool hasLastChromeData_ = false;
     std::optional<BracketPair> lastBracketPair_;
@@ -145,7 +155,8 @@ private:
                                      const std::string& filename,
                                      bool modified,
                                      const ChromeRequest& chrome,
-                                     const Layout& layout);
+                                     const Layout& layout,
+                                     const GitMarks* gitMarks);
 
     // Variante con layout ya resuelto: usa totalRows = content.height +
     // chrome.height para editorGeometry, preservando la geometria de chrome.
@@ -156,7 +167,7 @@ private:
                       const std::optional<Selection>& searchHighlight,
                       const std::optional<BracketPair>& bracketPair,
                       const softwrap::Index* wrapIndex,
-                      const Layout& layout);
+                      const Layout& layout, const GitMarks* gitMarks);
 
     bool patchContentRow(std::string& out, const Document& doc,
                          const Cursor& cursor, const Viewport& viewport,
@@ -164,7 +175,9 @@ private:
                          const std::optional<Normalized>& searchSel,
                          const std::optional<Normalized>& bracketOpen,
                          const std::optional<Normalized>& bracketClose,
-                         int docLine, int gutterW, int textWidth, int contentH);
+                         int docLine, const GutterMetrics& gutter,
+                         int textWidth, int contentH,
+                         const GitMarks* gitMarks);
 
     void patchChrome(std::string& out, const Document& doc,
                        const Cursor& cursor, const std::string& filename,

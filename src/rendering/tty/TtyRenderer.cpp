@@ -69,10 +69,11 @@ std::string TtyRenderer::buildScreen(
     const std::string& filename, bool modified, const ChromeRequest& chrome,
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
-    const std::optional<BracketPair>& bracketPair) {
+    const std::optional<BracketPair>& bracketPair,
+    const GitMarks* gitMarks) {
     Frame f = renderer_.frameBuilder().buildFrame(
         doc, cursor, viewport, filename, modified, chrome, selection,
-        searchHighlight, bracketPair, wrapIndex_);
+        searchHighlight, bracketPair, wrapIndex_, gitMarks);
     std::string out;
     encoder_.appendFrame(out, f);
     return out;
@@ -109,7 +110,8 @@ void TtyRenderer::renderScreenDiff(
     const std::string& filename, bool modified, const ChromeRequest& chrome,
     Sink& sink, const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
-    const std::optional<BracketPair>& bracketPair, const Layout& layout) {
+    const std::optional<BracketPair>& bracketPair, const Layout& layout,
+    const GitMarks* gitMarks) {
     // Layout ya resuelto (fuente unica: Editor -> computeLayout): se propaga
     // hasta FrameBuilder sin reconstruirlo desde viewport.height +
     // kChromeRows, preservando la geometria de chrome.
@@ -118,18 +120,19 @@ void TtyRenderer::renderScreenDiff(
     v.width = layout.content.width;
     const std::string out =
         buildDiffFrame(doc, cursor, v, filename, modified, chrome,
-                        selection, searchHighlight, bracketPair, layout);
+                        selection, searchHighlight, bracketPair, layout,
+                        gitMarks);
     if (!sink.writeStdout(out)) diff_.invalidateCache();
 }
 
-std::string TtyRenderer::buildDiffFrame(
+void TtyRenderer::renderScreenDiff(
     const Document& doc, const Cursor& cursor, const Viewport& viewport,
     const std::string& filename, bool modified, const ChromeRequest& chrome,
-    const std::optional<Selection>& selection,
+    Sink& sink, const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
-    const std::optional<BracketPair>& bracketPair) {
-    return diff_.buildDiffFrame(doc, cursor, viewport, filename, modified, chrome,
-                                 selection, searchHighlight, bracketPair, wrapIndex_);
+    const std::optional<BracketPair>& bracketPair, const Layout& layout) {
+    renderScreenDiff(doc, cursor, viewport, filename, modified, chrome, sink,
+                     selection, searchHighlight, bracketPair, layout, nullptr);
 }
 
 std::string TtyRenderer::buildDiffFrame(
@@ -138,10 +141,22 @@ std::string TtyRenderer::buildDiffFrame(
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
-    const Layout& layout) {
+    const GitMarks* gitMarks) {
     return diff_.buildDiffFrame(doc, cursor, viewport, filename, modified, chrome,
                                  selection, searchHighlight, bracketPair, wrapIndex_,
-                                 layout);
+                                 gitMarks);
+}
+
+std::string TtyRenderer::buildDiffFrame(
+    const Document& doc, const Cursor& cursor, const Viewport& viewport,
+    const std::string& filename, bool modified, const ChromeRequest& chrome,
+    const std::optional<Selection>& selection,
+    const std::optional<Selection>& searchHighlight,
+    const std::optional<BracketPair>& bracketPair,
+    const Layout& layout, const GitMarks* gitMarks) {
+    return diff_.buildDiffFrame(doc, cursor, viewport, filename, modified, chrome,
+                                 selection, searchHighlight, bracketPair, wrapIndex_,
+                                 layout, gitMarks);
 }
 
 void TtyRenderer::renderEditorContent(

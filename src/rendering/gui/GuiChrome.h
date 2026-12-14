@@ -291,7 +291,8 @@ inline std::vector<GuiChromeSeg> statusSegments(
     const int leftBudget = std::max(0, width - padL - padR - rightVisW);
 
     const StatusLeft left =
-        layoutStatusLeft(st.name, st.path, st.estado, st.modified, leftBudget);
+        layoutStatusLeft(st.name, st.path, st.branch, st.estado, st.modified,
+                         leftBudget);
     const std::string leftText = statusLeftPlainText(left);
     const int plainW = colCount(leftText);
 
@@ -316,6 +317,11 @@ inline std::vector<GuiChromeSeg> statusSegments(
             std::string pp(kStatusSeparator.data(), kStatusSeparator.size());
             pp += left.path;
             segs.push_back({std::move(pp), StyleRole::StatusPath});
+        }
+        if (!left.branch.empty()) {
+            std::string bb(kStatusSeparator.data(), kStatusSeparator.size());
+            bb += left.branch;
+            segs.push_back({std::move(bb), StyleRole::StatusBranch});
         }
         {
             std::string s(kStatusSeparator.data(), kStatusSeparator.size());
@@ -399,7 +405,8 @@ inline std::string statusLine(const StatusBarData& st, int width) {
     const int leftBudget = std::max(0, width - padL - padR - rightVisW);
 
     const StatusLeft left =
-        layoutStatusLeft(st.name, st.path, st.estado, st.modified, leftBudget);
+        layoutStatusLeft(st.name, st.path, st.branch, st.estado, st.modified,
+                         leftBudget);
     const std::string leftText = statusLeftPlainText(left);
     const int plainW = colCount(leftText);
 
