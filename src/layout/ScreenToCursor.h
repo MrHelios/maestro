@@ -34,7 +34,8 @@
 inline std::optional<Position> screenToCursor(CellPos cell,
                                               const Layout& layout,
                                               const Viewport& viewport,
-                                              const Document& doc) {
+                                              const Document& doc,
+                                              int markerCols = 0) {
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
 
@@ -50,7 +51,7 @@ inline std::optional<Position> screenToCursor(CellPos cell,
     const int docLine = viewport.top + relRow;
     if (docLine < 0 || docLine >= count) return std::nullopt;
 
-    const int gutterW = gutterWidth(count, viewport.width);
+    const int gutterW = gutterWidth(count, viewport.width, markerCols);
     if (relCol < gutterW) return Position{docLine, 0};
 
     const int visTarget = viewport.left + (relCol - gutterW);

@@ -22,24 +22,27 @@ inline constexpr int kGutterMinNumberCols = 5;
 inline constexpr int kGutterGap = 2;
 
 struct GutterMetrics {
+    int markerField = 0; // columnas reservadas a las marcas Git (0 o 1)
     int numberField = 0; // columnas del campo donde se centra el numero
     int gap = 0;         // espacios entre el campo y el contenido
-    int total = 0;       // numberField + gap (siempre <= viewportWidth)
+    int total = 0;       // markerField + numberField + gap (<= viewportWidth)
 };
 
-inline GutterMetrics gutterMetrics(int totalLines, int viewportWidth) {
+inline GutterMetrics gutterMetrics(int totalLines, int viewportWidth,
+                                   int markerCols = 0) {
     int digits = 1;
     for (int n = totalLines; n >= 10; n /= 10) ++digits;
     const int desiredField = std::max(kGutterMinNumberCols, digits);
     const int avail = std::max(0, viewportWidth);
     GutterMetrics m;
-    m.total = std::min(desiredField + kGutterGap, avail);
-    m.numberField = std::min(desiredField, m.total);
-    m.gap = std::min(kGutterGap, m.total - m.numberField);
+    m.numberField = std::min(desiredField, avail);
+    m.markerField = std::min(std::max(0, markerCols), avail - m.numberField);
+    m.gap = std::min(kGutterGap, avail - m.numberField - m.markerField);
+    m.total = m.markerField + m.numberField + m.gap;
     return m;
 }
 
-// Ancho visible total del gutter (campo numerico + separador).
-inline int gutterWidth(int totalLines, int viewportWidth) {
-    return gutterMetrics(totalLines, viewportWidth).total;
+// Ancho visible total del gutter (marcador + campo numerico + separador).
+inline int gutterWidth(int totalLines, int viewportWidth, int markerCols = 0) {
+    return gutterMetrics(totalLines, viewportWidth, markerCols).total;
 }
