@@ -30,6 +30,10 @@ struct ThemePalette {
     ThemeColor gutterBlank;
     ThemeColor marker;
 
+    ThemeColor gitAdded;
+    ThemeColor gitModified;
+    ThemeColor gitDeleted;
+
     ThemeColor currentLineFg;
     ThemeColor currentLineBg;
     ThemeColor selectionFg;
@@ -42,6 +46,7 @@ struct ThemePalette {
     ThemeColor statusBase;
     ThemeColor statusName;
     ThemeColor statusPath;
+    ThemeColor statusBranch;
     ThemeColor statusModified;
     ThemeColor statusAccentDefault;
 
@@ -95,6 +100,12 @@ inline std::optional<ThemeColor> themeFgFor(const ThemePalette& p,
             return p.gutterBlank;
         case StyleRole::Marker:
             return p.marker;
+        case StyleRole::GitAdded:
+            return p.gitAdded;
+        case StyleRole::GitModified:
+            return p.gitModified;
+        case StyleRole::GitDeleted:
+            return p.gitDeleted;
         case StyleRole::CurrentLine:
             return p.currentLineFg;
         case StyleRole::Selection:
@@ -109,6 +120,8 @@ inline std::optional<ThemeColor> themeFgFor(const ThemePalette& p,
             return p.statusName;
         case StyleRole::StatusPath:
             return p.statusPath;
+        case StyleRole::StatusBranch:
+            return p.statusBranch;
         case StyleRole::StatusModified:
             return p.statusModified;
         case StyleRole::StatusAccentDefault:
@@ -214,6 +227,10 @@ inline ThemePalette darkPalette() {
     p.gutterBlank = p.background;
     p.marker = ThemeColor{0x5F, 0x87, 0x5F};
 
+    p.gitAdded = ThemeColor{0x4E, 0xC9, 0x4E};
+    p.gitModified = ThemeColor{0xDD, 0xDD, 0x00};
+    p.gitDeleted = ThemeColor{0xFF, 0x55, 0x55};
+
     p.currentLineFg = p.defaultFg;
     p.currentLineBg = ThemeColor{0x3A, 0x3A, 0x3A};
     p.selectionFg = ThemeColor{0xFF, 0xFF, 0xFF};
@@ -226,6 +243,7 @@ inline ThemePalette darkPalette() {
     p.statusBase = ThemeColor{0x8C, 0x8C, 0x8C};
     p.statusName = ThemeColor{0x8C, 0x8C, 0x8C};
     p.statusPath = ThemeColor{0x8C, 0x8C, 0x8C};
+    p.statusBranch = ThemeColor{0x87, 0xAF, 0xD7};
     p.statusModified = ThemeColor{0xDD, 0xDD, 0x00};
     p.statusAccentDefault = ThemeColor{0x51, 0xAF, 0xEF};
 
@@ -270,6 +288,10 @@ inline ThemePalette lightPalette() {
     p.gutterBlank = p.background;
     p.marker = ThemeColor{0x6E, 0x6E, 0x6E};
 
+    p.gitAdded = ThemeColor{0x00, 0x87, 0x00};
+    p.gitModified = ThemeColor{0x8A, 0x6B, 0x00};
+    p.gitDeleted = ThemeColor{0xD7, 0x00, 0x00};
+
     p.currentLineFg = p.defaultFg;
     p.currentLineBg = ThemeColor{0xE4, 0xE4, 0xE4};
     p.selectionFg = ThemeColor{0x1E, 0x1E, 0x1E};
@@ -282,6 +304,7 @@ inline ThemePalette lightPalette() {
     p.statusBase = ThemeColor{0x26, 0x26, 0x26};
     p.statusName = ThemeColor{0x1E, 0x1E, 0x1E};
     p.statusPath = ThemeColor{0x6E, 0x6E, 0x6E};
+    p.statusBranch = ThemeColor{0x00, 0x5F, 0x87};
     p.statusModified = ThemeColor{0xD7, 0x00, 0x00};
     p.statusAccentDefault = ThemeColor{0x00, 0x5F, 0xA0};
 

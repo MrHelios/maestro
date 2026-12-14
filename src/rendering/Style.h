@@ -21,6 +21,10 @@ enum class StyleRole {
     GutterBlank,        // gutter de filas fuera del documento (espacios)
     Marker,             // "~" de relleno fuera del documento
 
+    GitAdded,           // marca Git: línea agregada
+    GitModified,        // marca Git: línea modificada
+    GitDeleted,         // marca Git: borrado en el límite (triángulo)
+
     CurrentLine,        // resaltado de la fila del cursor
     Selection,          // texto seleccionado (gana sobre syntax/bracket)
     BracketMatch,       // paréntesis/corchete apareado
@@ -29,6 +33,7 @@ enum class StyleRole {
     StatusBase,         // fondo/base de la barra de estado
     StatusName,         // nombre de archivo en la barra
     StatusPath,         // ruta en la barra
+    StatusBranch,       // rama Git en la barra
     StatusModified,     // indicador [*]
     StatusAccentDefault,// etiqueta de estado (fallback)
     AccentNavegacion,
@@ -127,6 +132,10 @@ inline RowBgKind rowBgKindFor(StyleRole role, bool isCurrentLine) {
         case StyleRole::CurrentLine:
         case StyleRole::GutterCurrent:
             return RowBgKind::CurrentLine;
+        case StyleRole::GitAdded:
+        case StyleRole::GitModified:
+        case StyleRole::GitDeleted:
+            return isCurrentLine ? RowBgKind::CurrentLine : RowBgKind::Content;
         default:
             if (isCurrentLine && isSyntaxRole(role))
                 return RowBgKind::CurrentLine;
