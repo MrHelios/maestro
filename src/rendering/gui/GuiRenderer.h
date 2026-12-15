@@ -626,12 +626,12 @@ private:
     mutable FrameCursor contentCursor_;
     mutable FrameCursor listCursor_;
     mutable bool lastIsList_ = false;
-    // --- Estado para caminos incrementales (cursor-move sin scroll, scroll ±1) ---
+    // --- Estado para caminos incrementales (cursor-move sin scroll, scroll vertical) ---
     // Permite validar precondiciones sin construir el Frame: el caché de filas
     // solo es reutilizable si el documento, el viewport, el lenguaje y los
     // efectos visuales (selección/búsqueda/bracket) son compatibles.
     // Invariante (etapa scroll): contentRows_[i] representa el docLine
-    // contentTop_ + i. Se publica en el camino completo y se rota en scroll ±1.
+    // contentTop_ + i. Se publica en el camino completo y se rota en scroll vertical.
     mutable int contentTop_ = -1;
     mutable int contentTopOffset_ = 0;
     mutable int contentLeft_ = -1;
@@ -696,18 +696,40 @@ private:
                            const std::optional<BracketPair>& bracketPair,
                            const Layout& layout,
                            const GitMarks* gitMarks);
-    // Camino rápido: scroll vertical de una línea (etapa scroll ±1).
+    // Contexto ya validado por prepareFastVerticalScroll: evita repetir
+    // precondiciones y deja el camino rápido concentrado en filas/pintado.
+    struct FastVerticalScrollContext {
+        FrameBuilder::EditorGeometry g;
+        FrameBuilder::ChromePayload payload;
+        FrameCursor next;
+        int markerCols = 0;
+        uint64_t gitEpoch = 0;
+        int delta = 0;
+        int contentHeight = 0;
+        bool chromeDirty = false;
+    };
+    // Precondiciones comunes del scroll vertical sin soft-wrap (cualquier
+    // delta). Devuelve false sin mutar estado si alguna falla. En éxito
+    // también resuelve geometría, chrome y cursor como buildFrame().
+    bool prepareFastVerticalScroll(
+        const Document& doc, const Cursor& cursor, const Viewport& viewport,
+        const std::string& filename, bool modified, const ChromeRequest& chrome,
+        const std::optional<Selection>& selection,
+        const std::optional<Selection>& searchHighlight,
+        const std::optional<BracketPair>& bracketPair, const Layout& layout,
+        const GitMarks* gitMarks, FastVerticalScrollContext& out) const;
+    // Camino rápido: scroll vertical sin soft-wrap de cualquier magnitud.
     // `layout` es la geometría completa resuelta por el Editor; el camino
-    // rápido solo es válido si coincide con el cacheado (incluye chrome).
-    bool tryFastScrollLine(const Document& doc, const Cursor& cursor,
-                           const Viewport& viewport,
-                           const std::string& filename, bool modified,
-                           const ChromeRequest& chrome,
-                           const std::optional<Selection>& selection,
-                           const std::optional<Selection>& searchHighlight,
-                           const std::optional<BracketPair>& bracketPair,
-                           const Layout& layout,
-                           const GitMarks* gitMarks);
+    // rápido solo es válido si coincide con la cacheada (incluye chrome).
+    bool tryFastVerticalScroll(const Document& doc, const Cursor& cursor,
+                               const Viewport& viewport,
+                               const std::string& filename, bool modified,
+                               const ChromeRequest& chrome,
+                               const std::optional<Selection>& selection,
+                               const std::optional<Selection>& searchHighlight,
+                               const std::optional<BracketPair>& bracketPair,
+                               const Layout& layout,
+                               const GitMarks* gitMarks);
     // Camino común de los 3 modales: snapshots + diff por línea + pintado
     // full/parcial. `lines` ya viene compuesto (ListLines.h), `next` es el
     // cursor resuelto por el caller, `selectedRow` la fila destacada

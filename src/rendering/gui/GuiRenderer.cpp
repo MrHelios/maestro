@@ -1792,25 +1792,23 @@ bool GuiRenderer::tryFastCursorMove(
     return true;
 }
 
-bool GuiRenderer::tryFastScrollLine(
+bool GuiRenderer::prepareFastVerticalScroll(
     const Document& doc, const Cursor& cursor, const Viewport& viewport,
     const std::string& filename, bool modified, const ChromeRequest& chrome,
     const std::optional<Selection>& selection,
     const std::optional<Selection>& searchHighlight,
-    const std::optional<BracketPair>& bracketPair,
-    const Layout& layout, const GitMarks* gitMarks) {
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const std::optional<BracketPair>& bracketPair, const Layout& layout,
+    const GitMarks* gitMarks, FastVerticalScrollContext& out) const {
+    const int markerCols = (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
         return false;
-    // Precondiciones (etapa scroll ±1). Si alguna falla, false SIN mutar:
-    // el caller cae al camino completo. Deltas != ±1 (saltos, páginas),
-    // edición, cambios visuales o geometría incompatible van por full.
-    // Con Soft Wrap `viewport.top` es una línea lógica y `topOffset` la fila
-    // visual dentro de ella: rotar `contentRows_` como docLine+1 y construir
-    // "la línea entrante" no es válido si topOffset cambió dentro de una línea
-    // larga. Se desactiva hasta implementar rangos por índice visual.
+    // Precondiciones del scroll vertical sin soft-wrap. Si alguna falla,
+    // false SIN mutar: el caller cae al camino completo. Con Soft Wrap
+    // `viewport.top` es una línea lógica y `topOffset` la fila visual dentro
+    // de ella: rotar `contentRows_` como docLine+delta y construir "la línea
+    // entrante" no es válido si topOffset cambió dentro de una línea larga.
+    // Se desactiva hasta implementar rangos por índice visual.
     if (frameBuilder_.isWrapEnabled(wrapIndex_)) return false;
     if (!contentHasCache_) return false;
     // El layout completo (incluye chrome) debe coincidir con el cacheado.
@@ -1820,8 +1818,7 @@ bool GuiRenderer::tryFastScrollLine(
     if (!sameLayout(layout, contentLayout_)) return false;
     const int delta = viewport.top - contentTop_;
     const int deltaOff = viewport.topOffset - contentTopOffset_;
-    if (delta != 1 && delta != -1) return false;
-    if (deltaOff != 0) return false;
+    if (delta == 0 || deltaOff != 0) return false;
     // Selección/búsqueda/bracket: se admiten si son IGUALES a las cacheadas
     // (el overlay es función de docLine y la rotación lo preserva); cualquier
     // cambio invalida el camino rápido.
@@ -1870,7 +1867,6 @@ bool GuiRenderer::tryFastScrollLine(
                                   doc.lineCount(), chrome);
     const bool chromeSame = (payload.data == contentChrome_) &&
                             (payload.statusAccent == contentAccent_);
-    const bool chromeDirty = !chromeSame;
     FrameCursor next;
     next.shape = chrome.cursorShape;
     CellPos pos;
@@ -1879,25 +1875,68 @@ bool GuiRenderer::tryFastScrollLine(
     const bool visible = chrome.cursorVisibleByMode && inViewport;
     next.visible = visible;
     next.cell = visible ? pos : CellPos{};
-    // Rotación de snapshots: la entrada i pasa a representar
-    // docLine = viewport.top + i (el contenido es función de docLine:
-    // texto, gutter, sintaxis y overlays se preservan al rotar).
-    // Solo movimientos O(H) sin allocs (los strings ya son dueños).
-    if (delta == 1) {
-        for (int i = 0; i + 1 < H; ++i) {
-            contentRows_[static_cast<size_t>(i)] =
-                std::move(contentRows_[static_cast<size_t>(i + 1)]);
-            lastContentRows_[static_cast<size_t>(i)] =
-                std::move(lastContentRows_[static_cast<size_t>(i + 1)]);
-        }
-    } else {
-        for (int i = H - 1; i > 0; --i) {
-            contentRows_[static_cast<size_t>(i)] =
-                std::move(contentRows_[static_cast<size_t>(i - 1)]);
-            lastContentRows_[static_cast<size_t>(i)] =
-                std::move(lastContentRows_[static_cast<size_t>(i - 1)]);
-        }
+    out.g = g;
+    out.payload = payload;
+    out.next = next;
+    out.markerCols = markerCols;
+    out.gitEpoch = gitEpoch;
+    out.delta = delta;
+    out.contentHeight = H;
+    out.chromeDirty = !chromeSame;
+    return true;
+}
+
+bool GuiRenderer::tryFastVerticalScroll(
+    const Document& doc, const Cursor& cursor, const Viewport& viewport,
+    const std::string& filename, bool modified, const ChromeRequest& chrome,
+    const std::optional<Selection>& selection,
+    const std::optional<Selection>& searchHighlight,
+    const std::optional<BracketPair>& bracketPair,
+    const Layout& layout, const GitMarks* gitMarks) {
+    FastVerticalScrollContext ctx;
+    if (!prepareFastVerticalScroll(doc, cursor, viewport, filename, modified,
+                                   chrome, selection, searchHighlight,
+                                   bracketPair, layout, gitMarks, ctx)) {
+        return false;
     }
+    const FrameBuilder::EditorGeometry& g = ctx.g;
+    const FrameBuilder::ChromePayload& payload = ctx.payload;
+    const FrameCursor& next = ctx.next;
+    const int delta = ctx.delta;
+    const int H = ctx.contentHeight;
+    const int absDelta = delta < 0 ? -delta : delta;
+    // Se usan en el preflight SDL y también para publicar contentCellW_/H_
+    // más abajo, incluso en el camino sin SDL (caché/snapshot headless).
+    const int cw = font_.cellW();
+    const int ch = font_.cellH();
+    const bool fullPageReplace = (absDelta >= H);
+#ifdef HAVE_SDL2
+    // La página completa no tiene solape: se pinta todo sobre la superficie
+    // activa. Comprobar/adquirir y preparar esa superficie ANTES de mutar los
+    // snapshots o el estado lógico. Si no está disponible, declinar sin mutar
+    // para que el camino completo resuelva ESTE MISMO frame; si no, el frame
+    // actual quedaría mostrando la página anterior hasta el próximo render.
+    SDL_Renderer* fastSdl =
+        sdlRenderer_ ? static_cast<SDL_Renderer*>(sdlRenderer_) : nullptr;
+    SDL_Texture* fullPageFb = nullptr;
+    bool fullPageFbFresh = false;
+    const int fullPageSrcIdx = contentFbActive_;
+    if (fastSdl && fullPageReplace) {
+        int wPx = 0, hPx = 0, capW = 0, capH = 0;
+        if (!resolveFramePixels(g.layout, wPx, hPx, capW, capH) ||
+            cw <= 0 || ch <= 0) {
+            return false;
+        }
+        fullPageFb = static_cast<SDL_Texture*>(
+            acquireFb(contentFb_[fullPageSrcIdx], sdlRenderer_, wPx, hPx,
+                      capW, capH, fullPageFbFresh));
+        if (!fullPageFb) return false;
+        if (!prepareFramebufferTarget(fastSdl, fullPageFb)) return false;
+    }
+#endif
+    const int gutterW = g.gutterW;
+    const int textWidth =
+        std::max(0, g.layout.content.width - gutterW);
     const std::optional<Normalized> sel =
         selection.has_value() ? normalize(*selection) : std::nullopt;
     const std::optional<Normalized> searchSel =
@@ -1905,9 +1944,6 @@ bool GuiRenderer::tryFastScrollLine(
                                     : std::nullopt;
     std::optional<Normalized> bracketOpen, bracketClose;
     FrameBuilder::normalizeBracketPair(bracketPair, bracketOpen, bracketClose);
-    const int gutterW = g.gutterW;
-    const int textWidth =
-        std::max(0, g.layout.content.width - gutterW);
     auto buildSnap = [&](int docLine) {
         StyledRow sr = frameBuilder_.buildContentRow(
             doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
@@ -1926,34 +1962,85 @@ bool GuiRenderer::tryFastScrollLine(
         }
         return gr;
     };
-    // Fila entrante (la única garantizada nueva) + extras por CurrentLine
-    // vieja/nueva si siguen visibles y no coinciden con la entrante.
-    // Todo lo demás se reutiliza sin construir ni copiar segmentos.
-    // SyntaxCache: buildContentRow asegura lo que necesite (típicamente 1
-    // línea nueva; el resto ya estaba válido).
-    const int enteringRel = (delta == 1) ? H - 1 : 0;
-    const int enteringDocLine =
-        (delta == 1) ? viewport.top + H - 1 : viewport.top;
-    contentRows_[static_cast<size_t>(enteringRel)] =
-        buildSnap(enteringDocLine);
-    lastContentRows_[static_cast<size_t>(enteringRel)] =
-        contentRows_[static_cast<size_t>(enteringRel)];
-    const int lines[2] = {contentCursorLine_, cursor.line};
-    // dirty físico (para el pintado con blit): entrante + extras que
-    // cambiaron + filas del cursor (el blit arrastra píxeles viejos del
-    // cursor: hay que repintar su borrado y su dibujado desde el snapshot).
-    std::vector<char> dirty(static_cast<size_t>(std::max(0, H)), 0);
-    dirty[static_cast<size_t>(enteringRel)] = 1;
-    for (int li = 0; li < 2; ++li) {
-        const int rel = lines[li] - viewport.top;
-        if (rel < 0 || rel >= H || rel == enteringRel) continue;
-        GuiContentRow gr = buildSnap(viewport.top + rel);
-        if (gr != contentRows_[static_cast<size_t>(rel)]) {
-            contentRows_[static_cast<size_t>(rel)] = gr;
-            lastContentRows_[static_cast<size_t>(rel)] = gr;
-            dirty[static_cast<size_t>(rel)] = 1;
+    // SyntaxCache: asegurar de antemano hasta la última línea visible, igual
+    // que buildFrame() con wrap (evita ensureValid repetidos por fila).
+    {
+        const int lineCount = doc.lineCount();
+        if (lineCount > 0) {
+            const int lastVisible = viewport.top + H - 1;
+            const int lastValid = std::min(lastVisible, lineCount - 1);
+            if (lastValid >= 0) {
+                const int need = lastValid + 1;
+                auto& cache = frameBuilder_.activeCache();
+                if (!cache.isValidThrough(need)) {
+                    const_cast<SyntaxCache&>(cache).ensureValid(doc, need);
+                }
+            }
         }
     }
+    std::vector<char> dirty(static_cast<size_t>(H), 0);
+    if (fullPageReplace) {
+        // Sin solape: construir directamente las H filas nuevas.
+        for (int i = 0; i < H; ++i) {
+            contentRows_[static_cast<size_t>(i)] =
+                buildSnap(viewport.top + i);
+            lastContentRows_[static_cast<size_t>(i)] =
+                contentRows_[static_cast<size_t>(i)];
+            dirty[static_cast<size_t>(i)] = 1;
+        }
+    } else {
+        // Rotación de snapshots: la entrada i pasa a representar
+        // docLine = viewport.top + i (el contenido es función de docLine:
+        // texto, gutter, sintaxis y overlays se preservan al rotar).
+        // Solo movimientos O(H) sin allocs (los strings ya son dueños).
+        if (delta > 0) {
+            for (int i = 0; i + delta < H; ++i) {
+                contentRows_[static_cast<size_t>(i)] =
+                    std::move(contentRows_[static_cast<size_t>(i + delta)]);
+                lastContentRows_[static_cast<size_t>(i)] =
+                    std::move(lastContentRows_[static_cast<size_t>(i + delta)]);
+            }
+        } else {
+            const int d = -delta;
+            for (int i = H - 1; i >= d; --i) {
+                contentRows_[static_cast<size_t>(i)] =
+                    std::move(contentRows_[static_cast<size_t>(i - d)]);
+                lastContentRows_[static_cast<size_t>(i)] =
+                    std::move(lastContentRows_[static_cast<size_t>(i - d)]);
+            }
+        }
+        auto isEntering = [&](int rel) {
+            if (delta > 0) return rel >= H - delta;
+            return rel < -delta;
+        };
+        auto buildEntering = [&](int rel) {
+            contentRows_[static_cast<size_t>(rel)] =
+                buildSnap(viewport.top + rel);
+            lastContentRows_[static_cast<size_t>(rel)] =
+                contentRows_[static_cast<size_t>(rel)];
+            dirty[static_cast<size_t>(rel)] = 1;
+        };
+        if (delta > 0) {
+            for (int i = H - delta; i < H; ++i) buildEntering(i);
+        } else {
+            for (int i = 0; i < -delta; ++i) buildEntering(i);
+        }
+        // Filas por CurrentLine vieja/nueva si siguen visibles y no son
+        // entrantes. Reconstruir y comparar como en el scroll de una línea.
+        const int lines[2] = {contentCursorLine_, cursor.line};
+        for (int li = 0; li < 2; ++li) {
+            const int rel = lines[li] - viewport.top;
+            if (rel < 0 || rel >= H || isEntering(rel)) continue;
+            GuiContentRow gr = buildSnap(viewport.top + rel);
+            if (gr != contentRows_[static_cast<size_t>(rel)]) {
+                contentRows_[static_cast<size_t>(rel)] = gr;
+                lastContentRows_[static_cast<size_t>(rel)] = gr;
+                dirty[static_cast<size_t>(rel)] = 1;
+            }
+        }
+    }
+    // Cursor: borrar la vieja + dibujar la nueva (misma regla que el camino
+    // completo). Bar visible: su fila siempre (parpadeo, 1 fila/frame).
     const FrameCursor prevContent = contentCursor_;
     const bool cursorChanged =
         prevContent.visible != next.visible ||
@@ -1969,7 +2056,7 @@ bool GuiRenderer::tryFastScrollLine(
     }
     int repainted = 0, skipped = 0;
     for (char d : dirty) (d ? repainted : skipped) += 1;
-    noteStats(false, repainted, skipped, chromeDirty);
+    noteStats(false, repainted, skipped, ctx.chromeDirty);
     lastChrome_ = payload.data;
     lastAccent_ = payload.statusAccent;
     noteCursorForBlink(next);
@@ -1992,13 +2079,21 @@ bool GuiRenderer::tryFastScrollLine(
     lastIsList_ = false;
     contentTop_ = viewport.top;
     contentTopOffset_ = viewport.topOffset;
+    contentLeft_ = viewport.left;
+    contentVpWidth_ = viewport.width;
+    contentVpHeight_ = viewport.height;
+    contentLineCount_ = doc.lineCount();
+    contentFilename_ = filename;
     contentModified_ = modified;
+    contentDocVersion_ = doc.version();
+    contentDocInstance_ = doc.instanceId();
     contentCursorLine_ = cursor.line;
     contentSelection_ = selection;
     contentSearch_ = searchHighlight;
     contentBracket_ = bracketPair;
-    contentGitEpoch_ = gitEpoch;
-    contentMarkerCols_ = markerCols;
+    contentCursorInMsg_ = chrome.cursorInMessageBar;
+    contentGitEpoch_ = ctx.gitEpoch;
+    contentMarkerCols_ = ctx.markerCols;
 #ifdef HAVE_SDL2
     if (sdlRenderer_) {
         SDL_Renderer* r = static_cast<SDL_Renderer*>(sdlRenderer_);
@@ -2011,15 +2106,52 @@ bool GuiRenderer::tryFastScrollLine(
             invalidateCache();
             return true;
         }
-        // Activa (imagen vigente) y destino del ping-pong. Nunca se copia
-        // una textura sobre sí misma (SDL lo deja indefinido): el blit va de
-        // la activa a la inactiva y se conmuta al presentar.
+        const auto fg = guichrome::framePixelGeometry(
+            g.layout, drawablePixelW_, drawablePixelH_ - contentTopInset_,
+            font_.cellW(), font_.cellH());
+        const int activeRightPx = fg.logicalWidth + fg.rightSpacerPx;
+        // Una sola adquisición del origen por camino: en página completa se
+        // reutiliza la del preflight; con solape se adquiere recién abajo.
         const int srcIdx = contentFbActive_;
-        const int dstIdx = 1 - contentFbActive_;
-        bool srcFresh = false, dstFresh = false;
-        SDL_Texture* srcFb = static_cast<SDL_Texture*>(
+        SDL_Texture* srcFb = nullptr;
+        bool srcFresh = false;
+        if (fullPageReplace) {
+            // Sin región solapada: la superficie activa ya fue adquirida y
+            // preparada en el preflight previo a mutar snapshots/estado.
+            srcFb = fullPageFb;
+            srcFresh = fullPageFbFresh;
+            assert(srcFb != nullptr);  // garantizado por el preflight
+            // Si la textura activa es nueva o venía de otra geometría, hay
+            // píxeles indefinidos/obsoletos fuera de las filas de contenido:
+            // limpiar una vez y luego repintar todo el contenido.
+            if (srcFresh ||
+                contentFb_[srcIdx].validActiveRightPx_ != activeRightPx) {
+                SDL_SetRenderDrawColor(r, bg.r, bg.g, bg.b, bg.a);
+                SDL_RenderClear(r);
+            }
+            for (int i = 0; i < H; ++i) {
+                paintSnapshotRow(r, font_, dark_, g.layout, i,
+                                 contentRows_[static_cast<size_t>(i)],
+                                 g.gutter, activeRightPx);
+            }
+            paintContentCursorFromSnapshot(r, font_, dark_, g.layout,
+                                           contentRows_, next, shown);
+            // Todas las filas repintadas hasta activeRightPx: la activa queda
+            // válida para este extremo activo.
+            contentFb_[srcIdx].validActiveRightPx_ = activeRightPx;
+            presentFramebuf(r, srcFb, bg, g.layout, cch, payload.data, next,
+                            shown);
+            return true;
+        }
+        // Camino con solape (la página completa ya retornó): activa (imagen
+        // vigente) y destino del ping-pong. Nunca se copia una textura sobre
+        // sí misma (SDL lo deja indefinido): el blit va de la activa a la
+        // inactiva y se conmuta al presentar.
+        srcFb = static_cast<SDL_Texture*>(
             acquireFb(contentFb_[srcIdx], sdlRenderer_, wPx, hPx, capW, capH,
                       srcFresh));
+        const int dstIdx = 1 - contentFbActive_;
+        bool dstFresh = false;
         SDL_Texture* dstFb = static_cast<SDL_Texture*>(
             acquireFb(contentFb_[dstIdx], sdlRenderer_, wPx, hPx, capW, capH,
                       dstFresh));
@@ -2038,10 +2170,6 @@ bool GuiRenderer::tryFastScrollLine(
             invalidateCache();
             return true;
         }
-        const auto fg = guichrome::framePixelGeometry(
-            g.layout, drawablePixelW_, drawablePixelH_ - contentTopInset_,
-            font_.cellW(), font_.cellH());
-        const int activeRightPx = fg.logicalWidth + fg.rightSpacerPx;
         // Paso A.2/E: el origen del scroll-blit debe estar válido para el
         // activeRightPx actual; de lo contrario sus píxeles son de una
         // geometría anterior y no se pueden copiar de forma segura.
@@ -2067,7 +2195,7 @@ bool GuiRenderer::tryFastScrollLine(
             presentFramebuf(r, srcFb, bg, g.layout, cch, payload.data, next, shown);
             return true;
         }
-        // Scroll-blit: desplaza la región de contenido ±1 fila hacia el
+        // Scroll-blit: desplaza la región de contenido |delta| filas hacia el
         // destino. El chrome NO se desplaza (posición fija): se repinta
         // siempre sobre el destino (2 filas baratas; su región en el destino
         // puede estar obsoleta y el blit no la cubre).
@@ -2078,27 +2206,27 @@ bool GuiRenderer::tryFastScrollLine(
         }
         const int x0 = g.layout.content.col * ccw;
         const int y0 = g.layout.content.row * cch;
-        if (H > 1) {
+        const int overlapRows = H - absDelta;
+        if (overlapRows > 0) {
             const int wRow = activeRightPx - x0;
+            const int overlapH = overlapRows * cch;
             SDL_Rect src{0, 0, 0, 0}, dst{0, 0, 0, 0};
-            if (delta == 1) {
-                // El contenido sube: destino[i] <- origen[i+1].
-                src = SDL_Rect{x0, y0 + cch, wRow, (H - 1) * cch};
-                dst = SDL_Rect{x0, y0, wRow, (H - 1) * cch};
+            if (delta > 0) {
+                // El contenido sube: destino[i] <- origen[i+delta].
+                src = SDL_Rect{x0, y0 + delta * cch, wRow, overlapH};
+                dst = SDL_Rect{x0, y0, wRow, overlapH};
             } else {
-                // El contenido baja: destino[i] <- origen[i-1].
-                src = SDL_Rect{x0, y0, wRow, (H - 1) * cch};
-                dst = SDL_Rect{x0, y0 + cch, wRow, (H - 1) * cch};
+                // El contenido baja: destino[i] <- origen[i-|delta|].
+                src = SDL_Rect{x0, y0, wRow, overlapH};
+                dst = SDL_Rect{x0, y0 + absDelta * cch, wRow, overlapH};
             }
             SDL_RenderCopy(r, srcFb, &src, &dst);
         }
-        // La fila expuesta por el scroll (la que no proviene del blit)
-        // debe repintarse siempre, aunque no esté sucia, para actualizar
-        // su fondo (incluyendo el gap horizontal) y su contenido.
-        const int exposedRow = (delta == 1) ? H - 1 : 0;
+        // Las filas expuestas por el scroll (todas las entrantes están dirty)
+        // se repintan desde el snapshot para actualizar su fondo (incluyendo
+        // el gap horizontal) y su contenido.
         for (int i = 0; i < H; ++i) {
-            if (!dirty[static_cast<size_t>(i)] && i != exposedRow)
-                continue;
+            if (!dirty[static_cast<size_t>(i)]) continue;
             paintSnapshotRow(r, font_, dark_, g.layout, i,
                              contentRows_[static_cast<size_t>(i)],
                              g.gutter, activeRightPx);
@@ -2106,8 +2234,8 @@ bool GuiRenderer::tryFastScrollLine(
         paintContentCursorFromSnapshot(r, font_, dark_, g.layout,
                                        contentRows_, next, shown);
         presentFramebuf(r, dstFb, bg, g.layout, cch, payload.data, next, shown);
-        // Blit de H-1 filas + repintado de fila expuesta y dirty cubren todas
-        // las filas hasta activeRightPx: dstFb queda válida para este extremo.
+        // Blit de H-|delta| filas + repintado de entrantes y dirty cubren
+        // todas las filas hasta activeRightPx: dstFb queda válida.
         contentFb_[dstIdx].validActiveRightPx_ = activeRightPx;
         contentFbActive_ = dstIdx;
     }
@@ -2209,12 +2337,12 @@ void GuiRenderer::renderScreenDiff(
                           gitMarks)) {
         return;
     }
-    // Camino rápido (etapa scroll ±1): rota snapshots y construye O(1) filas.
-    // Mismas garantías de equivalencia; el repintado sigue saliendo del caché
-    // hasta la etapa scroll-blit.
-    if (tryFastScrollLine(doc, cursor, viewport, filename, modified, chrome,
-                          selection, searchHighlight, bracketPair, layoutEff,
-                          gitMarks)) {
+    // Camino rápido de scroll vertical (cualquier delta, sin soft-wrap):
+    // rota snapshots si hay solape o reconstruye las H filas si no lo hay.
+    // Mismas garantías de equivalencia; el pintado sale del caché persistente.
+    if (tryFastVerticalScroll(doc, cursor, viewport, filename, modified,
+                              chrome, selection, searchHighlight, bracketPair,
+                              layoutEff, gitMarks)) {
         return;
     }
     Frame f = buildFrame(doc, cursor, viewport, filename, modified, chrome,

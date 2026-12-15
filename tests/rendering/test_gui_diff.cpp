@@ -36,12 +36,19 @@
 //   gui_diff_scroll_paridad_dto_con_full
 //   gui_diff_scroll_con_seleccion_igual_reutiliza
 //   gui_diff_scroll_con_seleccion_cambiada_fallback_completo
-//   gui_diff_scroll_delta_grande_fallback_completo
+//   gui_diff_scroll_delta_medio_camino_rapido
+//   gui_diff_scroll_delta_menor_que_H_paridad_dto
+//   gui_diff_scroll_pagina_sin_solape_h6_paridad_dto
+//   gui_diff_scroll_pagina_sin_solape_h48_paridad_dto
+//   gui_diff_scroll_pagina_bordes_clamp_paridad_dto
+//   gui_diff_scroll_media_declina_ante_cambios
 //   gui_sdl_scroll_paridad_pixeles_con_full
+//   gui_sdl_scroll_paginas_paridad_pixeles_con_full
 //   gui_sdl_scroll_bordes_cursor_block_paridad_pixeles
 //   gui_sdl_scroll_dst_fb_falla_repinta_frame_actual
 //   gui_sdl_fb_falla_reconstruye_siguiente_frame
 //   gui_sdl_scroll_src_fb_falla_invalida_y_reconstruye
+//   gui_sdl_scroll_pagina_fb_falla_declina_y_presenta_frame_actual
 //   gui_sdl_framebuffer_recreado_repinta_imagen_completa
 //   gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto
 //   gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto
@@ -59,10 +66,11 @@
 //     wrap y la recreación del framebuffer;
 //   - editor y cada modal tienen caché propia: 
 //     alternar entre ellos no invalida la del otro ni provoca repintados innecesarios;
-//   - los caminos rápidos (cursor-move con el mismo top, scroll ±1) construyen
-//     O(1) filas y dejan el mismo snapshot, chrome y cursor que el camino
-//     completo; con selección activa, soft wrap o saltos grandes declinan al
-//     camino completo y el resultado sigue siendo correcto;
+//   - los caminos rápidos (cursor-move con el mismo top, scroll vertical de
+//     cualquier delta sin soft-wrap) dejan el mismo snapshot, chrome y cursor
+//     que el camino completo; con selección cambiada, soft wrap, cambios de
+//     documento/layout/lenguaje declinan al camino completo y el resultado
+//     sigue siendo correcto;
 //   - si falla la adquisición de una superficie (origen o destino), la caché
 //     se invalida y el siguiente frame se reconstruye completo e idéntico a un
 //     render limpio; el frame actual nunca queda con la imagen vieja;
@@ -145,6 +153,28 @@ void captureContent(GuiRenderer& gui, std::vector<std::string>& plain,
         plain.push_back(row.plain());
         current.push_back(row.isCurrentLine);
     }
+}
+
+// Comprueba que el último render (camino rápido) dejó exactamente el mismo
+// DTO que el camino completo del mismo estado (invalidateCache + render).
+// Deja el renderer con el frame completo de referencia.
+void checkFastScrollParity(GuiRenderer& gui, NullTestSink& sink, Document& doc,
+                           Cursor& cur, Viewport& vp,
+                           const ChromeRequest& cr) {
+    CHECK(!gui.lastWasFull());
+    const std::vector<GuiContentRow> fastRows = gui.lastContentRows();
+    const ChromeData fastChrome = gui.lastChrome();
+    const StyleRole fastAccent = gui.lastAccent();
+    const FrameCursor fastCursor = gui.lastCursor();
+    gui.invalidateCache();
+    renderDoc(gui, sink, doc, cur, vp, cr);
+    CHECK(gui.lastWasFull());
+    CHECK(gui.lastContentRows() == fastRows);
+    CHECK(gui.lastChrome() == fastChrome);
+    CHECK(gui.lastAccent() == fastAccent);
+    CHECK(gui.lastCursor().visible == fastCursor.visible);
+    CHECK(gui.lastCursor().shape == fastCursor.shape);
+    CHECK(gui.lastCursor().cell == fastCursor.cell);
 }
 
 #ifdef HAVE_SDL2
@@ -1060,8 +1090,9 @@ TEST(gui_diff_scroll_con_seleccion_cambiada_fallback_completo) {
     CHECK(gui.lastContentRows()[2].hasRole(StyleRole::Selection));
 }
 
-// Fallback: salto grande (delta != ±1) reconstruye todo.
-TEST(gui_diff_scroll_delta_grande_fallback_completo) {
+// Camino rápido: salto mediano (0 < |delta| < H) rota snapshots y construye
+// solo las filas entrantes + CurrentLine, con paridad DTO contra el full.
+TEST(gui_diff_scroll_delta_medio_camino_rapido) {
     GuiRenderer gui;
     NullTestSink sink;
     Document doc;
@@ -1073,19 +1104,288 @@ TEST(gui_diff_scroll_delta_grande_fallback_completo) {
     vp.top = 10;
     Cursor cur;
     cur.line = 12;
-    
+
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     CHECK(gui.lastWasFull());
-    
+
     instrument::enable(true);
     instrument::resetFrame();
-    vp.top = 15;               // AvPág/salto: delta +5
+    vp.top = 15;               // salto intermedio: delta +5 (< H=10)
     cur.line = 17;
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto m = instrument::snapshotAndReset();
     instrument::enable(false);
-    CHECK_EQ(m.renderEditorRow, 10u);
+    CHECK(!gui.lastWasFull());
+    // Entrantes (5 filas) + CurrentLine nueva (1): lejos de las H del full.
+    CHECK(m.renderEditorRow <= 7);
+    CHECK(m.renderEditorRow >= 5);
+    CHECK_EQ(gui.lastRepainted() + gui.lastSkipped(), 10);
     CHECK(contains(gui.lastContentRows()[0].plain(), "linea numero 15"));
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
+}
+
+// Delta menor que H (±3): rotación + entrantes + CurrentLine vieja/nueva.
+TEST(gui_diff_scroll_delta_menor_que_H_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 50; ++i)
+        lines.push_back("linea numero " + std::to_string(i) + " con algo de texto");
+    doc.restore(lines);
+    Viewport vp = makeVp(10, 40);
+    Cursor cur;
+    const ChromeRequest chrome = navChrome();
+
+    auto transition = [&](int fromTop, int fromLine, int toTop, int toLine) {
+        gui.invalidateCache();
+        vp.top = fromTop;
+        cur.line = fromLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        CHECK(gui.lastWasFull());
+        instrument::enable(true);
+        instrument::resetFrame();
+        vp.top = toTop;
+        cur.line = toLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        auto m = instrument::snapshotAndReset();
+        instrument::enable(false);
+        CHECK(!gui.lastWasFull());
+        CHECK(m.renderEditorRow <= 5);
+        CHECK(contains(gui.lastContentRows()[0].plain(),
+                       "linea numero " + std::to_string(toTop)));
+        checkFastScrollParity(gui, sink, doc, cur, vp, chrome);
+    };
+    transition(10, 12, 13, 15);  // delta +3
+    transition(13, 15, 10, 12);  // delta -3
+}
+
+// Página completa sin solape |delta| == H (h=6): reconstruye las H filas
+// directo sin rotar, y también cubre |delta| > H.
+TEST(gui_diff_scroll_pagina_sin_solape_h6_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 50; ++i)
+        lines.push_back("linea numero " + std::to_string(i));
+    doc.restore(lines);
+    Viewport vp = makeVp(6, 40);
+    vp.top = 10;
+    Cursor cur;
+    cur.line = 12;
+    const ChromeRequest chrome = navChrome();
+
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    CHECK(gui.lastWasFull());
+
+    auto page = [&](int toTop, int toLine) {
+        instrument::enable(true);
+        instrument::resetFrame();
+        vp.top = toTop;
+        cur.line = toLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        auto m = instrument::snapshotAndReset();
+        instrument::enable(false);
+        CHECK(!gui.lastWasFull());
+        CHECK_EQ(m.renderEditorRow, 6u);
+        CHECK_EQ(gui.lastRepainted(), 6);
+        CHECK_EQ(gui.lastSkipped(), 0);
+        CHECK(contains(gui.lastContentRows()[0].plain(),
+                       "linea numero " + std::to_string(toTop)));
+        checkFastScrollParity(gui, sink, doc, cur, vp, chrome);
+    };
+    page(16, 18);  // PageDown: delta +6 == H
+    page(10, 12);  // PageUp: delta -6 == H
+    page(22, 24);  // salto mayor que una página: delta +12 > H
+}
+
+// Página completa sin solape con h=48 (viewport del informe).
+TEST(gui_diff_scroll_pagina_sin_solape_h48_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 120; ++i)
+        lines.push_back("linea numero " + std::to_string(i));
+    doc.restore(lines);
+    Viewport vp = makeVp(48, 40);
+    vp.top = 10;
+    Cursor cur;
+    cur.line = 20;
+    const ChromeRequest chrome = navChrome();
+
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    CHECK(gui.lastWasFull());
+
+    instrument::enable(true);
+    instrument::resetFrame();
+    vp.top = 58;
+    cur.line = 68;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    auto down = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK(!gui.lastWasFull());
+    CHECK_EQ(down.renderEditorRow, static_cast<unsigned>(48));
+    CHECK_EQ(gui.lastRepainted(), 48);
+    CHECK_EQ(gui.lastSkipped(), 0);
+    CHECK(contains(gui.lastContentRows()[0].plain(), "linea numero 58"));
+    checkFastScrollParity(gui, sink, doc, cur, vp, chrome);
+
+    instrument::enable(true);
+    instrument::resetFrame();
+    vp.top = 10;
+    cur.line = 20;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    auto up = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK(!gui.lastWasFull());
+    CHECK_EQ(up.renderEditorRow, static_cast<unsigned>(48));
+    CHECK(contains(gui.lastContentRows()[0].plain(), "linea numero 10"));
+    checkFastScrollParity(gui, sink, doc, cur, vp, chrome);
+}
+
+// Página en los bordes con clamp: |delta| < H por actualización parcial
+// (arriba y abajo) sigue usando rotación + entrantes con paridad exacta.
+TEST(gui_diff_scroll_pagina_bordes_clamp_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 20; ++i)
+        lines.push_back("linea numero " + std::to_string(i));
+    doc.restore(lines);
+    Viewport vp = makeVp(10, 40);
+    Cursor cur;
+    const ChromeRequest chrome = navChrome();
+
+    auto transition = [&](int fromTop, int fromLine, int toTop, int toLine) {
+        gui.invalidateCache();
+        vp.top = fromTop;
+        cur.line = fromLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        CHECK(gui.lastWasFull());
+        instrument::enable(true);
+        instrument::resetFrame();
+        vp.top = toTop;
+        cur.line = toLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        auto m = instrument::snapshotAndReset();
+        instrument::enable(false);
+        CHECK(!gui.lastWasFull());
+        CHECK(m.renderEditorRow <= 8);
+        CHECK(contains(gui.lastContentRows()[0].plain(),
+                       "linea numero " + std::to_string(toTop)));
+        checkFastScrollParity(gui, sink, doc, cur, vp, chrome);
+    };
+    // PageDown desde top=4: clamp en el final -> top=10, delta real +6 < H.
+    transition(4, 5, 10, 11);
+    // PageUp desde top=6: clamp en el inicio -> top=0, delta real -6 < H.
+    transition(6, 7, 0, 1);
+}
+
+// Si cambia selección, lenguaje, versión/documento o layout, el camino rápido
+// declina aunque el delta sea mediano y el resultado sigue siendo correcto.
+TEST(gui_diff_scroll_media_declina_ante_cambios) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 30; ++i)
+        lines.push_back("linea numero " + std::to_string(i));
+    doc.restore(lines);
+    Viewport vp = makeVp(6, 40);
+    vp.top = 10;
+    Cursor cur;
+    cur.line = 12;
+    const ChromeRequest chrome = navChrome();
+
+    // `expectFullPaint` es el valor de lastWasFull() (pintado completo por
+    // falta de caché o cambio de geometría/tema), NO indica si se usó el
+    // camino completo: éste también hace diff parcial si la caché y el layout
+    // siguen siendo válidos. La declinación del camino rápido se verifica
+    // directamente contando buildContentRow (renderEditorRow == H = 6; el
+    // camino rápido para delta +2 construiría solo 2 entrantes + CurrentLine).
+    auto expectFullBuild = [&](const std::string& filename,
+                               bool expectFullPaint) {
+        instrument::enable(true);
+        instrument::resetFrame();
+        gui.renderScreenDiff(doc, cur, vp, filename, false, chrome, sink,
+                             std::nullopt, std::nullopt, std::nullopt);
+        auto m = instrument::snapshotAndReset();
+        instrument::enable(false);
+        CHECK_EQ(m.renderEditorRow, 6u);
+        CHECK_EQ(gui.lastWasFull(), expectFullPaint);
+    };
+
+    // Selección cambiada (delta +2): full build; el highlight queda aplicado.
+    gui.invalidateCache();
+    vp.top = 10;
+    cur.line = 12;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    const std::optional<Selection> sel =
+        Selection{Position{12, 0}, Position{13, 4}};
+    vp.top = 12;
+    cur.line = 14;
+    instrument::enable(true);
+    instrument::resetFrame();
+    gui.renderScreenDiff(doc, cur, vp, "t.txt", false, chrome, sink, sel,
+                         std::nullopt, std::nullopt);
+    auto mSel = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK_EQ(mSel.renderEditorRow, 6u);
+    CHECK(!gui.lastWasFull());  // full build, pintado diferencial
+    CHECK(gui.lastContentRows()[0].hasRole(StyleRole::Selection));
+
+    // Cambio de lenguaje (t.txt -> t.cpp): declina y construye todo. La
+    // caché/layout siguen válidos, así que el pintado es diferencial.
+    gui.invalidateCache();
+    vp.top = 10;
+    cur.line = 12;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    vp.top = 12;
+    cur.line = 14;
+    expectFullBuild("t.cpp", false);
+
+    // Cambio de versión del documento (misma cantidad de líneas): declina y
+    // construye todo; el diff sigue siendo parcial.
+    gui.invalidateCache();
+    vp.top = 10;
+    cur.line = 12;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    doc.insertText(20, 0, "X");
+    vp.top = 12;
+    cur.line = 14;
+    expectFullBuild("t.txt", false);
+
+    // Cambio de instancia de documento (buffer distinto, mismas dimensiones).
+    gui.invalidateCache();
+    vp.top = 10;
+    cur.line = 12;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    Document other;
+    other.restore(lines);
+    vp.top = 12;
+    cur.line = 14;
+    instrument::enable(true);
+    instrument::resetFrame();
+    gui.renderScreenDiff(other, cur, vp, "t.txt", false, chrome, sink,
+                         std::nullopt, std::nullopt, std::nullopt);
+    auto mDoc = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK_EQ(mDoc.renderEditorRow, 6u);
+    CHECK(!gui.lastWasFull());  // full build, pintado diferencial
+
+    // Cambio de layout (ancho): declina, cambia la geometría y el frame es
+    // completo también en el pintado.
+    gui.invalidateCache();
+    vp.top = 10;
+    cur.line = 12;
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    vp.top = 12;
+    vp.width = 50;
+    cur.line = 14;
+    expectFullBuild("t.txt", true);
 }
 
 // Paridad de píxeles del scroll (SDL dummy): 
@@ -1130,6 +1430,65 @@ TEST(gui_sdl_scroll_paridad_pixeles_con_full) {
     std::vector<GuiColor> full;
     CHECK(readSurfaceLocal(gui, full));
     CHECK(full == parcial);
+#endif
+}
+
+// Paridad de píxeles del scroll vertical de página / saltos medianos (SDL
+// dummy): cubre scroll-blit con |delta| > 1 (sin soft-wrap) y el caso sin
+// solape |delta| >= H, alternando PageDown/PageUp repetidos.
+TEST(gui_sdl_scroll_paginas_paridad_pixeles_con_full) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummyLocal sdl;
+    if (!sdl.ok) SKIP("sin video dummy");
+
+    GuiRenderer gui;
+    gui.initForRenderer(sdl.ren);
+    gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
+
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i)
+        lines.push_back("linea " + std::to_string(i) + " de prueba con texto");
+    doc.restore(lines);
+    Viewport vp = makeVp(10, 40);
+    vp.top = 4;
+    Cursor cur;
+    cur.line = 12;
+    const ChromeRequest chrome = navChrome();
+
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    CHECK(gui.lastWasFull());
+
+    auto parity = [&](int toTop, int toLine) -> bool {
+        vp.top = toTop;
+        cur.line = toLine;
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        CHECK(!gui.lastWasFull());
+        std::vector<GuiColor> parcial;
+        if (!readSurfaceLocal(gui, parcial)) return false;
+
+        gui.invalidateCache();
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        CHECK(gui.lastWasFull());
+        std::vector<GuiColor> full;
+        CHECK(readSurfaceLocal(gui, full));
+        CHECK(full == parcial);
+        return true;
+    };
+
+    // Scroll-blit con |delta| > 1 en ambos sentidos.
+    if (!parity(7, 15)) SKIP("ReadPixels no disponible");   // +3
+    if (!parity(3, 11)) SKIP("ReadPixels no disponible");   // -4
+    // Páginas completas sin solape repetidas (PageDown/PageUp).
+    if (!parity(13, 21)) SKIP("ReadPixels no disponible");  // +10 == H
+    if (!parity(23, 31)) SKIP("ReadPixels no disponible");  // +10 == H
+    if (!parity(13, 21)) SKIP("ReadPixels no disponible");  // -10 == H
+    if (!parity(3, 11)) SKIP("ReadPixels no disponible");   // -10 == H
+    // Un delta menor intercalado tras las páginas.
+    if (!parity(7, 15)) SKIP("ReadPixels no disponible");   // +4
 #endif
 }
 
@@ -1242,6 +1601,69 @@ TEST(gui_sdl_scroll_dst_fb_falla_repinta_frame_actual) {
     CHECK(readSurfaceLocal(gui, full));
     CHECK(reparado == full);
 
+    gui.setFramebufAcquireFailAfterForTests(-1);
+#endif
+}
+
+// Framebuffer: en una página completa (|delta| >= H) el camino rápido pinta
+// sobre la superficie activa. Si la adquisición falla, debe declinar ANTES de
+// mutar snapshots/estado para que el camino completo resuelva el frame actual;
+// nunca debe quedar visible la página anterior hasta el próximo render.
+TEST(gui_sdl_scroll_pagina_fb_falla_declina_y_presenta_frame_actual) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummyLocal sdl;
+    if (!sdl.ok) SKIP("sin video dummy");
+
+    GuiRenderer gui;
+    gui.initForRenderer(sdl.ren);
+    gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
+    gui.setFramebufAcquireFailAfterForTests(-1);
+
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 60; ++i)
+        lines.push_back("linea numero " + std::to_string(i) + " de prueba");
+    doc.restore(lines);
+    Viewport vp = makeVp(6, 40);
+    vp.top = 0;
+    Cursor cur;
+    cur.line = 2;
+    const ChromeRequest chrome = navChrome();
+
+    renderDoc(gui, sink, doc, cur, vp, chrome);
+    CHECK(gui.lastWasFull());
+
+    auto falloPagina = [&](int toTop, int toLine) -> bool {
+        vp.top = toTop;
+        cur.line = toLine;
+        // Falla la siguiente adquisición de la superficie activa.
+        gui.setFramebufAcquireFailAfterForTests(0);
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        // El camino rápido declinó sin mutar: la caché sigue válida y el
+        // frame actual ya muestra la página nueva (resuelta por el full).
+        CHECK(gui.hasContentCache());
+        CHECK(contains(gui.lastContentRows()[0].plain(),
+                       "linea numero " + std::to_string(toTop)));
+        std::vector<GuiColor> actual;
+        if (!readSurfaceLocal(gui, actual)) return false;
+
+        gui.invalidateCache();
+        renderDoc(gui, sink, doc, cur, vp, chrome);
+        CHECK(gui.lastWasFull());
+        std::vector<GuiColor> full;
+        CHECK(readSurfaceLocal(gui, full));
+        CHECK(actual == full);
+        return true;
+    };
+
+    if (!falloPagina(6, 8)) SKIP("ReadPixels no disponible");    // +6 == H
+    if (!falloPagina(12, 14)) SKIP("ReadPixels no disponible");  // +6 == H
+    if (!falloPagina(18, 20)) SKIP("ReadPixels no disponible");  // +6 == H
+    if (!falloPagina(6, 8)) SKIP("ReadPixels no disponible");    // -12 > H
+    if (!falloPagina(0, 2)) SKIP("ReadPixels no disponible");    // -6 == H
     gui.setFramebufAcquireFailAfterForTests(-1);
 #endif
 }
