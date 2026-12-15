@@ -13,6 +13,7 @@ struct ThemeColor {
     bool operator==(const ThemeColor& o) const {
         return r == o.r && g == o.g && b == o.b;
     }
+
     bool operator!=(const ThemeColor& o) const { return !(*this == o); }
 };
 
@@ -87,8 +88,7 @@ struct ThemeStyle {
     std::optional<ThemeColor> bg;
 };
 
-inline std::optional<ThemeColor> themeFgFor(const ThemePalette& p,
-                                            StyleRole role) {
+inline std::optional<ThemeColor> themeFgFor(const ThemePalette& p, StyleRole role) {
     switch (role) {
         case StyleRole::Default:
             return std::nullopt;
@@ -206,68 +206,74 @@ inline ThemeColor themeBgFor(const ThemePalette& p, RowBgKind kind) {
     }
 }
 
-inline ThemeStyle themeStyleFor(const ThemePalette& p, StyleRole role,
-                                bool isCurrentLine) {
-    return ThemeStyle{themeFgFor(p, role),
-                      themeBgFor(p, rowBgKindFor(role, isCurrentLine))};
+inline ThemeStyle themeStyleFor(const ThemePalette& p, StyleRole role, bool isCurrentLine) {
+    return ThemeStyle{themeFgFor(p, role), themeBgFor(p, rowBgKindFor(role, isCurrentLine))};
 }
 
 inline ThemePalette darkPalette() {
     ThemePalette p;
     p.id = 0;
-
-    p.defaultFg = ThemeColor{0xD4, 0xD4, 0xD4};
-    p.background = ThemeColor{0x12, 0x13, 0x14};
-    p.statusBackground = ThemeColor{0x19, 0x1A, 0x1B};
+    
+    // background y foreground
+    p.defaultFg         = ThemeColor{0xD4, 0xD4, 0xD4};
+    p.background        = ThemeColor{0x12, 0x13, 0x14};
+    p.statusBackground  = ThemeColor{0x19, 0x1A, 0x1B};
     p.messageBackground = ThemeColor{0x12, 0x13, 0x14};
-    p.cursor = ThemeColor{0xD4, 0xD4, 0xD4};
+    p.cursor            = ThemeColor{0xD4, 0xD4, 0xD4};
 
-    p.gutter = ThemeColor{0x6C, 0x6C, 0x6C};
+    // gutter
+    p.gutter        = ThemeColor{0x6C, 0x6C, 0x6C};
     p.gutterCurrent = ThemeColor{0x51, 0xAF, 0xEF};
-    p.gutterBlank = p.background;
-    p.marker = ThemeColor{0x5F, 0x87, 0x5F};
+    p.gutterBlank   = p.background;
+    p.marker        = ThemeColor{0x5F, 0x87, 0x5F};
 
-    p.gitAdded = ThemeColor{0x4E, 0xC9, 0x4E};
+    // git
+    p.gitAdded    = ThemeColor{0x4E, 0xC9, 0x4E};
     p.gitModified = ThemeColor{0xDD, 0xDD, 0x00};
-    p.gitDeleted = ThemeColor{0xFF, 0x55, 0x55};
+    p.gitDeleted  = ThemeColor{0xFF, 0x55, 0x55};
 
-    p.currentLineFg = p.defaultFg;
-    p.currentLineBg = ThemeColor{0x3A, 0x3A, 0x3A};
-    p.selectionFg = ThemeColor{0xFF, 0xFF, 0xFF};
-    p.selectionBg = ThemeColor{0x5F, 0x5F, 0x87};
+    // bracket y selection
+    p.currentLineFg  = p.defaultFg;
+    p.currentLineBg  = ThemeColor{0x3A, 0x3A, 0x3A};
+    p.selectionFg    = ThemeColor{0xFF, 0xFF, 0xFF};
+    p.selectionBg    = ThemeColor{0x5F, 0x5F, 0x87};
     p.bracketMatchFg = ThemeColor{0x1E, 0x1E, 0x1E};
     p.bracketMatchBg = ThemeColor{0xFF, 0xD7, 0x5F};
     p.listSelectedFg = ThemeColor{0xFF, 0xFF, 0xFF};
     p.listSelectedBg = p.currentLineBg;
 
-    p.statusBase = ThemeColor{0x8C, 0x8C, 0x8C};
-    p.statusName = ThemeColor{0x8C, 0x8C, 0x8C};
-    p.statusPath = ThemeColor{0x8C, 0x8C, 0x8C};
-    p.statusBranch = ThemeColor{0x87, 0xAF, 0xD7};
-    p.statusModified = ThemeColor{0xDD, 0xDD, 0x00};
+    // info sobre el archivo
+    p.statusBase          = ThemeColor{0x8C, 0x8C, 0x8C};
+    p.statusName          = ThemeColor{0x8C, 0x8C, 0x8C};
+    p.statusPath          = ThemeColor{0x8C, 0x8C, 0x8C};
+    p.statusBranch        = ThemeColor{0x87, 0xAF, 0xD7};
+    p.statusModified      = ThemeColor{0xDD, 0xDD, 0x00};
     p.statusAccentDefault = ThemeColor{0x51, 0xAF, 0xEF};
 
-    p.accentNavegacion = ThemeColor{0x51, 0xAF, 0xEF};
+    // modos
+    p.accentNavegacion  = ThemeColor{0x51, 0xAF, 0xEF};
     p.accentInteraccion = p.accentNavegacion;
-    p.accentSeleccion = p.accentNavegacion;
-    p.accentComando = p.accentNavegacion;
-    p.accentBuffers = p.accentNavegacion;
-    p.accentGuardar = p.accentNavegacion;
-    p.accentAbrir = p.accentNavegacion;
+    p.accentSeleccion   = p.accentNavegacion;
+    p.accentComando     = p.accentNavegacion;
+    p.accentBuffers     = p.accentNavegacion;
+    p.accentGuardar     = p.accentNavegacion;
+    p.accentAbrir       = p.accentNavegacion;
 
-    p.msgInfo = p.defaultFg;
+    // alertas
+    p.msgInfo    = p.defaultFg;
     p.msgSuccess = p.defaultFg;
     p.msgWarning = p.defaultFg;
-    p.msgError = p.defaultFg;
-    p.msgPrompt = ThemeColor{0xFF, 0xFF, 0xFF};
+    p.msgError   = p.defaultFg;
+    p.msgPrompt  = ThemeColor{0xFF, 0xFF, 0xFF};
 
-    p.syntaxKeyword = ThemeColor{0x51, 0xAF, 0xEF};
-    p.syntaxType = ThemeColor{0xAF, 0x87, 0xFF};
+    // sintaxis
+    p.syntaxKeyword      = ThemeColor{0x51, 0xAF, 0xEF};
+    p.syntaxType         = ThemeColor{0xAF, 0x87, 0xFF};
     p.syntaxPreprocessor = ThemeColor{0xFF, 0x87, 0x00};
-    p.syntaxString = ThemeColor{0x87, 0xD7, 0x87};
-    p.syntaxCharacter = p.syntaxString;
-    p.syntaxNumber = ThemeColor{0xFF, 0xAF, 0x00};
-    p.syntaxComment = ThemeColor{0x6C, 0x6C, 0x6C};
+    p.syntaxString       = ThemeColor{0x87, 0xD7, 0x87};
+    p.syntaxCharacter    = p.syntaxString;
+    p.syntaxNumber       = ThemeColor{0xFF, 0xAF, 0x00};
+    p.syntaxComment      = ThemeColor{0x6C, 0x6C, 0x6C};
 
     p.statusNameBold = false;
     return p;
@@ -277,58 +283,66 @@ inline ThemePalette lightPalette() {
     ThemePalette p;
     p.id = 1;
 
-    p.defaultFg = ThemeColor{0x1E, 0x1E, 0x1E};
-    p.background = ThemeColor{0xFF, 0xFF, 0xFF};
-    p.statusBackground = ThemeColor{0xEC, 0xEC, 0xEC};
+    // cursor, background y foreground
+    p.defaultFg         = ThemeColor{0x1E, 0x1E, 0x1E};
+    p.background        = ThemeColor{0xFF, 0xFF, 0xFF};
+    p.statusBackground  = ThemeColor{0xEC, 0xEC, 0xEC};
     p.messageBackground = ThemeColor{0xFF, 0xFF, 0xFF};
-    p.cursor = ThemeColor{0x1E, 0x1E, 0x1E};
+    p.cursor            = ThemeColor{0x1E, 0x1E, 0x1E};
 
-    p.gutter = ThemeColor{0x94, 0x94, 0x94};
+    // gutter
+    p.gutter        = ThemeColor{0x94, 0x94, 0x94};
     p.gutterCurrent = ThemeColor{0x00, 0x5F, 0xA0};
-    p.gutterBlank = p.background;
-    p.marker = ThemeColor{0x6E, 0x6E, 0x6E};
+    p.gutterBlank   = p.background;
+    p.marker        = ThemeColor{0x6E, 0x6E, 0x6E};
 
-    p.gitAdded = ThemeColor{0x00, 0x87, 0x00};
-    p.gitModified = ThemeColor{0x8A, 0x6B, 0x00};
-    p.gitDeleted = ThemeColor{0xD7, 0x00, 0x00};
+    // git
+    p.gitAdded    = ThemeColor{0x4E, 0xC9, 0x4E};
+    p.gitModified = ThemeColor{0xDD, 0xDD, 0x00};
+    p.gitDeleted  = ThemeColor{0xFF, 0x55, 0x55};
 
-    p.currentLineFg = p.defaultFg;
-    p.currentLineBg = ThemeColor{0xE4, 0xE4, 0xE4};
-    p.selectionFg = ThemeColor{0x1E, 0x1E, 0x1E};
-    p.selectionBg = ThemeColor{0xBD, 0xBD, 0xFF};
+    // bracket y selection background
+    p.currentLineFg  = p.defaultFg;
+    p.currentLineBg  = ThemeColor{0xE4, 0xE4, 0xE4};
+    p.selectionFg    = ThemeColor{0x1E, 0x1E, 0x1E};
+    p.selectionBg    = ThemeColor{0xBD, 0xBD, 0xFF};
     p.bracketMatchFg = ThemeColor{0x1E, 0x1E, 0x1E};
     p.bracketMatchBg = ThemeColor{0xFF, 0xD7, 0x5F};
     p.listSelectedFg = ThemeColor{0x1E, 0x1E, 0x1E};
     p.listSelectedBg = p.currentLineBg;
 
-    p.statusBase = ThemeColor{0x26, 0x26, 0x26};
-    p.statusName = ThemeColor{0x1E, 0x1E, 0x1E};
-    p.statusPath = ThemeColor{0x6E, 0x6E, 0x6E};
-    p.statusBranch = ThemeColor{0x00, 0x5F, 0x87};
-    p.statusModified = ThemeColor{0xD7, 0x00, 0x00};
+    // info sobre el archivo
+    p.statusBase          = ThemeColor{0x26, 0x26, 0x26};
+    p.statusName          = ThemeColor{0x1E, 0x1E, 0x1E};
+    p.statusPath          = ThemeColor{0x6E, 0x6E, 0x6E};
+    p.statusBranch        = ThemeColor{0x00, 0x5F, 0x87};
+    p.statusModified      = ThemeColor{0xD7, 0x00, 0x00};
     p.statusAccentDefault = ThemeColor{0x00, 0x5F, 0xA0};
 
-    p.accentNavegacion = ThemeColor{0x00, 0x5F, 0xA0};
+    // modos
+    p.accentNavegacion  = ThemeColor{0x00, 0x5F, 0xA0};
     p.accentInteraccion = p.accentNavegacion;
-    p.accentSeleccion = p.accentNavegacion;
-    p.accentComando = p.accentNavegacion;
-    p.accentBuffers = p.accentNavegacion;
-    p.accentGuardar = p.accentNavegacion;
-    p.accentAbrir = p.accentNavegacion;
+    p.accentSeleccion   = p.accentNavegacion;
+    p.accentComando     = p.accentNavegacion;
+    p.accentBuffers     = p.accentNavegacion;
+    p.accentGuardar     = p.accentNavegacion;
+    p.accentAbrir       = p.accentNavegacion;
 
-    p.msgInfo = p.defaultFg;
+    // alertas
+    p.msgInfo    = p.defaultFg;
     p.msgSuccess = p.defaultFg;
     p.msgWarning = p.defaultFg;
-    p.msgError = p.defaultFg;
-    p.msgPrompt = ThemeColor{0x1E, 0x1E, 0x1E};
+    p.msgError   = p.defaultFg;
+    p.msgPrompt  = ThemeColor{0x1E, 0x1E, 0x1E};
 
-    p.syntaxKeyword = ThemeColor{0x00, 0x5F, 0xA0};
-    p.syntaxType = ThemeColor{0x5F, 0x00, 0x87};
+    // sintaxis
+    p.syntaxKeyword      = ThemeColor{0x00, 0x5F, 0xA0};
+    p.syntaxType         = ThemeColor{0x5F, 0x00, 0x87};
     p.syntaxPreprocessor = ThemeColor{0x8A, 0x4B, 0x00};
-    p.syntaxString = ThemeColor{0x00, 0x5F, 0x00};
-    p.syntaxCharacter = p.syntaxString;
-    p.syntaxNumber = ThemeColor{0x8A, 0x4B, 0x00};
-    p.syntaxComment = ThemeColor{0x94, 0x94, 0x94};
+    p.syntaxString       = ThemeColor{0x00, 0x5F, 0x00};
+    p.syntaxCharacter    = p.syntaxString;
+    p.syntaxNumber       = ThemeColor{0x8A, 0x4B, 0x00};
+    p.syntaxComment      = ThemeColor{0x94, 0x94, 0x94};
 
     p.statusNameBold = true;
     return p;
