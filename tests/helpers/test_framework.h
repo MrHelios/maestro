@@ -64,7 +64,8 @@ inline std::vector<std::string> split(const std::string& s, char delim) {
     std::vector<std::string> out;
     std::stringstream ss(s);
     std::string item;
-    while (std::getline(ss, item, delim)) out.push_back(item);
+    while (std::getline(ss, item, delim)) 
+        out.push_back(item);
     return out;
 }
 
@@ -77,12 +78,16 @@ inline bool matchesFilter(const std::string& name, const std::string& filter) {
         posPart = filter.substr(0, dash);
         negPart = filter.substr(dash + 1);
     }
-    if (posPart.empty()) posPart = "*";
+
+    if (posPart.empty()) 
+        posPart = "*";
+
     bool posMatch = false;
     for (auto& pat : split(posPart, ':')) {
         if (pat.empty()) continue;
         if (fnmatch(pat.c_str(), name.c_str(), 0) == 0) { posMatch = true; break; }
     }
+
     if (!posMatch) return false;
     if (!negPart.empty()) {
         for (auto& pat : split(negPart, ':')) {

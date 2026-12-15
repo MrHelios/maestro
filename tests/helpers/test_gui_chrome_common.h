@@ -10,14 +10,14 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "helpers/FakeClipboard.h"
+#include "helpers/test_render_utils.h"
 
 #include "app/ChromePresentation.h"
 #include "app/Editor.h"
 #include "app/Message.h"
 #include "base/utf8.h"
 #include "filesystem/NullFileWatcher.h"
-#include "helpers/FakeClipboard.h"
-#include "helpers/test_render_utils.h"
 #include "layout/Gutter.h"
 #include "layout/Layout.h"
 #include "platform/gui/GuiRunLoop.h"
@@ -71,8 +71,7 @@ inline Layout makeLayout(int contentH, int chromeH = 2) {
     return lo;
 }
 
-inline FrameCursor makeCursor(int row, int col,
-                              FrameCursorShape shape = FrameCursorShape::Block) {
+inline FrameCursor makeCursor(int row, int col, FrameCursorShape shape = FrameCursorShape::Block) {
     FrameCursor c;
     c.cell = CellPos{col, row};
     c.shape = shape;
@@ -80,8 +79,8 @@ inline FrameCursor makeCursor(int row, int col,
     return c;
 }
 
-// Fila visual (en píxeles) de una celda lógica. Compartida por
-// cursorPixelRect() e imeRectPx(): ambos consultan la misma geometría.
+// Fila visual (en píxeles) de una celda lógica.
+// Compartida por cursorPixelRect() e imeRectPx(): ambos consultan la misma geometría.
 // El topInset se suma UNA sola vez, aquí.
 inline int cellTopPx(const FrameCursor& cur, const Layout& lo,
                      const guichrome::BottomChromeGeometry& geom,

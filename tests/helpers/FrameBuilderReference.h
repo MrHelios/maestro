@@ -1,11 +1,11 @@
 #pragma once
+
 // ===========================================================================
 // Implementacion de referencia SOLO PARA TESTS.
 //
-// Es la version previa a VisibleRowLayout: resuelve la fila completa con los
-// recorridos heredados (utf8::range / utf8::columnOf) en un unico barrido
-// logico. Vive fuera de FrameBuilder para no exponer una segunda
-// implementacion de filas como API productiva.
+// Es la version previa a VisibleRowLayout: resuelve la fila completa con los recorridos heredados 
+// (utf8::range / utf8::columnOf) en un unico barrido logico.
+// Vive fuera de FrameBuilder para no exponer una segunda implementacion de filas como API productiva.
 // ===========================================================================
 
 #include <algorithm>
@@ -33,23 +33,24 @@
 namespace test_support {
 namespace {
 
-// Celda de numero de linea agregada a `out` (sin temporaries): numero
-// centrado en el campo numerico + separador. Si el numero no cabe en el
-// campo se conserva la cola, igual que el formato historico alineado a la
-// derecha.
-void appendGutterCell(std::string& out, int lineNumber1Based,
-                      const GutterMetrics& gm) {
-    if (gm.total <= 0) return;
+// Celda de numero de linea agregada a `out` (sin temporaries):
+// numero centrado en el campo numerico + separador. Si el numero no cabe en el
+// campo se conserva la cola, igual que el formato historico alineado a la derecha.
+void appendGutterCell(std::string& out, int lineNumber1Based, const GutterMetrics& gm) {
+    if (gm.total <= 0) 
+        return;
+
     std::string numStr = std::to_string(lineNumber1Based); // SSO, sin heap
     if (gm.numberField > 0) {
         if (static_cast<int>(numStr.size()) > gm.numberField)
-            numStr = numStr.substr(
-                numStr.size() - static_cast<size_t>(gm.numberField));
+            numStr = numStr.substr(numStr.size() - static_cast<size_t>(gm.numberField));
         const int pad = std::max(0, gm.numberField - static_cast<int>(numStr.size()));
         out.append(static_cast<size_t>(pad), ' ');
         out += numStr;
     }
-    if (gm.gap > 0) out.append(static_cast<size_t>(gm.gap), ' ');
+
+    if (gm.gap > 0)
+        out.append(static_cast<size_t>(gm.gap), ' ');
 }
 
 // Referencia a un tramo ya agregado a la arena (offsets, no punteros).
@@ -62,20 +63,22 @@ struct SegRef {
 struct RowEmit {
     StyledRow& row;
     SmallVec<SegRef, 8> refs;
+
     explicit RowEmit(StyledRow& r) : row(r) {}
+
     ~RowEmit() {
         for (const auto& ref : refs)
             row.segs.push_back(FrameSegment{
                 std::string_view(row.arena.data() + ref.start, ref.len),
                 ref.role});
     }
+
     void emitAt(size_t start, StyleRole role) {
         refs.push_back(SegRef{start, row.arena.size() - start, role});
     }
+
     void emitPiece(std::string_view piece, StyleRole role) {
-        refs.push_back(SegRef{
-            static_cast<size_t>(piece.data() - row.arena.data()),
-            piece.size(), role});
+        refs.push_back(SegRef{static_cast<size_t>(piece.data() - row.arena.data()), piece.size(), role});
     }
 };
 
@@ -92,18 +95,21 @@ inline StyledRow buildContentRowReference(
     const softwrap::VisualRow& vrow,
     int gutterW,
     int textWidth,
-    const std::vector<SyntaxSpan>& spans) {
+    const std::vector<SyntaxSpan>& spans) 
+{
     (void)viewport;
     instrument::ScopedTimer _t(instrument::renderEditorRowTimer());
-    if (instrument::isEnabled()) instrument::onRenderEditorRow();
+    if (instrument::isEnabled()) 
+        instrument::onRenderEditorRow();
+
     StyledRow row;
     const bool isCurrentLine = (vrow.docLine == cursor.line);
     row.isCurrentLine = isCurrentLine && vrow.docLine < doc.lineCount();
-    // Una sola reserva por fila (1 alloc): gutter + bytes visibles (UTF-8 y
-    // tabs expanden más allá de las columnas) + pad. Los segmentos se
-    // registran como offsets y RowEmit los vuelve vistas al final.
-    row.arena.reserve(static_cast<size_t>(
-        std::max(0, gutterW) + (std::max(0, textWidth) + 16) * 4 + 32));
+
+    // Una sola reserva por fila (1 alloc): 
+    // gutter + bytes visibles (UTF-8 y tabs expanden más allá de las columnas) + pad.
+    // Los segmentos se registran como offsets y RowEmit los vuelve vistas al final.
+    row.arena.reserve(static_cast<size_t>(std::max(0, gutterW) + (std::max(0, textWidth) + 16) * 4 + 32));
     RowEmit emit(row);
 
     if (vrow.docLine >= doc.lineCount()) {
@@ -119,11 +125,9 @@ inline StyledRow buildContentRowReference(
     }
 
     const std::string& line = doc.lineAt(vrow.docLine);
-
     std::pair<int, int> intervals[2];
     int intervalCount = 0;
     bool lineBreakSelected = false;
-
     auto addInterval = [&](const std::optional<Normalized>& nrm) {
         if (!nrm.has_value()) return;
         if (vrow.docLine < nrm->start.line || vrow.docLine > nrm->end.line) return;
@@ -155,14 +159,16 @@ inline StyledRow buildContentRowReference(
     auto isLineBreak = [&](const std::optional<Normalized>& nrm) -> bool {
         if (!nrm.has_value() || !line.empty()) return false;
         if (vrow.docLine < nrm->start.line || vrow.docLine > nrm->end.line) return false;
+
         bool singleLine = (nrm->start.line == nrm->end.line);
         bool endsAtStart = (vrow.docLine == nrm->end.line && nrm->end.col == 0);
         return !singleLine && !endsAtStart;
     };
-    if (isLineBreak(sel) || isLineBreak(searchSel)) lineBreakSelected = true;
 
-    const StyleRole gutterRole =
-        isCurrentLine ? StyleRole::GutterCurrent : StyleRole::Gutter;
+    if (isLineBreak(sel) || isLineBreak(searchSel)) 
+        lineBreakSelected = true;
+
+    const StyleRole gutterRole = isCurrentLine ? StyleRole::GutterCurrent : StyleRole::Gutter;
     const GutterMetrics gutter = gutterMetrics(doc.lineCount(), gutterW);
 
     if (line.empty() && lineBreakSelected) {
@@ -177,6 +183,7 @@ inline StyledRow buildContentRowReference(
 
     if (intervalCount == 2 && intervals[0] > intervals[1])
         std::swap(intervals[0], intervals[1]);
+
     std::pair<int, int> merged[2];
     int mergedCount = 0;
     for (int i = 0; i < intervalCount; ++i) {
@@ -185,8 +192,7 @@ inline StyledRow buildContentRowReference(
         if (mergedCount == 0 || p.first > merged[mergedCount - 1].second)
             merged[mergedCount++] = p;
         else
-            merged[mergedCount - 1].second =
-                std::max(merged[mergedCount - 1].second, p.second);
+            merged[mergedCount - 1].second = std::max(merged[mergedCount - 1].second, p.second);
     }
 
     // Gutter: número de línea solo en primera fila visual de la línea
@@ -203,7 +209,9 @@ inline StyledRow buildContentRowReference(
     // Para wrap: viewport.left = 0, rango visual es la fila visual completa
     int absoluteVisStart = vrow.columnBegin;
     int absoluteVisEnd = vrow.columnEnd;
-    if (absoluteVisEnd <= absoluteVisStart) absoluteVisEnd = absoluteVisStart + textWidth;
+    if (absoluteVisEnd <= absoluteVisStart) 
+        absoluteVisEnd = absoluteVisStart + textWidth;
+
     instrument::setTag(instrument::Utf8Tag::RangeVisibleRaw);
     std::string_view visibleRaw = utf8::range(line, absoluteVisStart, absoluteVisEnd);
     instrument::clearTag();
@@ -211,8 +219,7 @@ inline StyledRow buildContentRowReference(
     const size_t vstart = row.arena.size();
     utf8::expandTabsInto(row.arena, visibleRaw, absoluteVisStart);
     instrument::clearTag();
-    const std::string_view visible(row.arena.data() + vstart,
-                                   row.arena.size() - vstart);
+    const std::string_view visible(row.arena.data() + vstart, row.arena.size() - vstart);
 
     std::pair<int, int> visibleSel[2];
     int visibleSelCount = 0;
@@ -237,7 +244,9 @@ inline StyledRow buildContentRowReference(
         int absoluteSc = utf8::columnOf(line, p.first);
         int absoluteEc = utf8::columnOf(line, p.second);
         instrument::clearTag();
-        if (absoluteEc <= absoluteVisStart || absoluteSc >= absoluteVisEnd) continue;
+        if (absoluteEc <= absoluteVisStart || absoluteSc >= absoluteVisEnd) 
+            continue;
+
         int visibleSc = std::max(absoluteSc, absoluteVisStart) - absoluteVisStart;
         int visibleEc = std::min(absoluteEc, absoluteVisEnd) - absoluteVisStart;
         if (visibleSc < visibleEc)
@@ -249,6 +258,7 @@ inline StyledRow buildContentRowReference(
         int e;
         SyntaxToken tok;
     };
+
     std::vector<SynVis> synVis;
     synVis.reserve(spans.size());
     for (auto& sp : spans) {
@@ -256,10 +266,13 @@ inline StyledRow buildContentRowReference(
         int aSc = utf8::columnOf(line, static_cast<int>(sp.begin));
         int aEc = utf8::columnOf(line, static_cast<int>(sp.end));
         instrument::clearTag();
-        if (aEc <= absoluteVisStart || aSc >= absoluteVisEnd) continue;
+        if (aEc <= absoluteVisStart || aSc >= absoluteVisEnd) 
+            continue;
+
         int vs = std::max(aSc, absoluteVisStart) - absoluteVisStart;
         int ve = std::min(aEc, absoluteVisEnd) - absoluteVisStart;
-        if (vs < ve) synVis.push_back({vs, ve, sp.token});
+        if (vs < ve) 
+            synVis.push_back({vs, ve, sp.token});
     }
 
     if (visibleSelCount == 0 && visibleBracketCount == 0 && synVis.empty()) {
@@ -272,7 +285,8 @@ inline StyledRow buildContentRowReference(
             instrument::clearTag();
             size_t s = row.arena.size();
             row.arena.append(truncated);
-            for (int c = cc; c < textWidth; ++c) row.arena += ' ';
+            for (int c = cc; c < textWidth; ++c) 
+                row.arena += ' ';
             emit.emitAt(s, StyleRole::CurrentLine);
         } else {
             instrument::setTag(instrument::Utf8Tag::RangeFilled);
@@ -284,8 +298,7 @@ inline StyledRow buildContentRowReference(
     }
 
     std::vector<int> bounds;
-    bounds.reserve(2 + visibleSelCount * 2 + visibleBracketCount * 2 +
-                   synVis.size() * 2 + 2);
+    bounds.reserve(2 + visibleSelCount * 2 + visibleBracketCount * 2 + synVis.size() * 2 + 2);
     bounds.push_back(0);
     bounds.push_back(textWidth);
     for (int i = 0; i < visibleSelCount; ++i) {
@@ -368,8 +381,7 @@ inline StyledRow buildContentRowReference(
             if (hasSyn) {
                 emit.emitPiece(seg, FrameBuilder::syntaxRoleFor(tok));
             } else {
-                emit.emitPiece(seg, isCurrentLine ? StyleRole::CurrentLine
-                                                 : StyleRole::Default);
+                emit.emitPiece(seg, isCurrentLine ? StyleRole::CurrentLine : StyleRole::Default);
             }
             instrument::setTag(instrument::Utf8Tag::ColumnOfFilled);
             used += chrome::colCount(seg);
@@ -386,6 +398,6 @@ inline StyledRow buildContentRowReference(
         emit.emitAt(s, StyleRole::CurrentLine);
     }
     return row;
-}
+} // buildContentRowReference
 
 } // namespace test_support

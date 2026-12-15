@@ -3,20 +3,12 @@
 // ---------------------------------------------------------------------------
 // Contador TEMPORAL de allocations (instrumentacion de diagnostico).
 //
-// Reemplaza operator new/delete GLOBALES del binario de tests y contabiliza
-// allocations/frees por "scope". Los scopes se apilan (alloc_stats::Scoped)
-// y la atribucion es INCLUSIVA: una allocation dentro de Typing > DocInsert
-// suma a los dos. Fuera de todo scope suma a kOther. kGlobal lleva el total
-// real (sin doble conteo).
+// Reemplaza operator new/delete GLOBALES del binario de tests y contabiliza allocations/frees por "scope". 
+// Los scopes se apilan (alloc_stats::Scoped) y la atribucion es INCLUSIVA: 
+// una allocation dentro de Typing > DocInsert suma a los dos. 
+// Fuera de todo scope suma a kOther. kGlobal lleva el total real (sin doble conteo).
 //
-// Uso tipico en un TEST:
-//
-//   alloc_stats::resetAll();          // descarta el ruido previo
-//   { alloc_stats::Scoped s(alloc_stats::kTyping);
-//     ... operacion a medir ...; }
-//   alloc_stats::report("titulo");    // imprime la tabla
-//
-// Limitaciones conocidas (aceptables para diagnostico):
+// Limitaciones conocidas:
 //   - single-thread: sin atomics.
 //   - aligned new (> max_align_t) no pasa por el contador.
 //   - bytes via malloc_usable_size (glibc): aproxima, no exacto.
@@ -38,23 +30,24 @@
 namespace alloc_stats {
 
 enum Scope {
-    kOther = 0,      // fuera de todo scope (ruido del framework, etc.)
-    kTyping,         // ruta completa de tecleo: handleEvent(InsertChar)
-    kDocInsert,      // Document::insertText solo
-    kEditPushBack,   // edits.push_back(Edit)
-    kHistoryCommit,  // beginHistoryEntry + commitHistoryEntry
-    kCursorMove,     // moveUp/moveDown (scroll por teclado)
-    kRenderFrame,    // buildScreen (frame ANSI completo, sin escribir terminal)
+    kOther = 0,             // fuera de todo scope (ruido del framework, etc.)
+    kTyping,                // ruta completa de tecleo: handleEvent(InsertChar)
+    kDocInsert,             // Document::insertText solo
+    kEditPushBack,          // edits.push_back(Edit)
+    kHistoryCommit,         // beginHistoryEntry + commitHistoryEntry
+    kCursorMove,            // moveUp/moveDown (scroll por teclado)
+    kRenderFrame,           // buildScreen (frame ANSI completo, sin escribir terminal)
     kScopeCount,
     kGlobal = kScopeCount,  // total real, fila extra de la tabla
 };
+
 constexpr int kTableSize = kScopeCount + 1;
 
 struct Stats {
-    unsigned long long allocs = 0;
-    unsigned long long frees = 0;
+    unsigned long long allocs         = 0;
+    unsigned long long frees          = 0;
     unsigned long long bytesAllocated = 0;
-    unsigned long long bytesFreed = 0;
+    unsigned long long bytesFreed     = 0;
 };
 
 namespace detail {
@@ -127,50 +120,65 @@ inline void recordFree(std::size_t sz) {
 
 inline void pushScope(int scope) {
     int& d = depthRef();
-    if (d < kMaxDepth) stackRef()[d] = scope;
+    if (d < kMaxDepth) 
+        stackRef()[d] = scope;
     ++d;
 }
 
 inline void popScope() {
     int& d = depthRef();
-    if (d > 0) --d;
+    if (d > 0) 
+        --d;
 }
 
 } // namespace detail
 
 // Guard RAII: mide todo lo allocated adentro (inclusivo con scopes anidados).
 struct Scoped {
-    explicit Scoped(int scope) { detail::pushScope(scope); }
-    ~Scoped() { detail::popScope(); }
+    explicit Scoped(int scope) { 
+        detail::pushScope(scope); 
+    }
+
+    ~Scoped() { 
+        detail::popScope(); 
+    }
+
     Scoped(const Scoped&) = delete;
+
     Scoped& operator=(const Scoped&) = delete;
 };
 
-inline const Stats& statsFor(int scope) { return detail::statAt(scope); }
+inline const Stats& statsFor(int scope) { 
+    return detail::statAt(scope); 
+}
 
 // Descarta lo acumulado hasta ahora. Llamar JUSTO ANTES de la fase a medir.
 inline void resetAll() {
-    for (int i = 0; i < kTableSize; ++i) detail::statAt(i) = Stats{};
+    for (int i = 0; i < kTableSize; ++i) 
+        detail::statAt(i) = Stats{};
 }
 
 inline void report(const char* title) {
-    if (!perf_verbose::enabled()) return;
+    if (!perf_verbose::enabled()) 
+        return;
+
     std::printf("\n== allocs: %s ==\n", title);
-    std::printf("%-16s %10s %10s %16s %16s\n",
-                "scope", "allocs", "frees", "+bytes", "-bytes");
+    std::printf("%-16s %10s %10s %16s %16s\n", "scope", "allocs", "frees", "+bytes", "-bytes");
+
     for (int i = 0; i < kTableSize; ++i) {
         const Stats& s = detail::statAt(i);
-        if (i != kGlobal && i != kOther && s.allocs == 0 && s.frees == 0) continue;
-        const char* name = (i == kGlobal) ? "GLOBAL"
-                         : (i == kOther)  ? "(other)"
-                                          : nullptr;
+        if (i != kGlobal && i != kOther && s.allocs == 0 && s.frees == 0) 
+            continue;
+
+        const char* name = (i == kGlobal) ? "GLOBAL" : (i == kOther)  ? "(other)" : nullptr;
         static const char* kNames[kScopeCount] = {
             "(other)", "Typing", "DocInsert", "EditPushBack",
             "HistoryCommit", "CursorMove", "RenderFrame",
         };
-        if (!name) name = kNames[i];
-        std::printf("%-16s %10llu %10llu %16llu %16llu\n",
-                    name, s.allocs, s.frees, s.bytesAllocated, s.bytesFreed);
+        if (!name) 
+            name = kNames[i];
+
+        std::printf("%-16s %10llu %10llu %16llu %16llu\n", name, s.allocs, s.frees, s.bytesAllocated, s.bytesFreed);
     }
 }
 
@@ -180,16 +188,20 @@ inline void report(const char* title) {
 
 inline void* operator new(std::size_t sz) {
     void* p = std::malloc(sz ? sz : 1);
-    if (!p) throw std::bad_alloc();
+    if (!p) 
+        throw std::bad_alloc();
     alloc_stats::detail::recordAlloc(alloc_stats::detail::usableSize(p));
     return p;
 }
 
-inline void* operator new[](std::size_t sz) { return ::operator new(sz); }
+inline void* operator new[](std::size_t sz) {
+    return ::operator new(sz);
+}
 
 inline void* operator new(std::size_t sz, const std::nothrow_t&) noexcept {
     void* p = std::malloc(sz ? sz : 1);
-    if (p) alloc_stats::detail::recordAlloc(alloc_stats::detail::usableSize(p));
+    if (p) 
+        alloc_stats::detail::recordAlloc(alloc_stats::detail::usableSize(p));
     return p;
 }
 
@@ -198,16 +210,24 @@ inline void* operator new[](std::size_t sz, const std::nothrow_t&) noexcept {
 }
 
 inline void operator delete(void* p) noexcept {
-    if (!p) return;
+    if (!p) 
+        return;
+
     alloc_stats::detail::recordFree(alloc_stats::detail::usableSize(p));
     std::free(p);
 }
 
-inline void operator delete[](void* p) noexcept { ::operator delete(p); }
+inline void operator delete[](void* p) noexcept { 
+    ::operator delete(p); 
+}
 
-inline void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
+inline void operator delete(void* p, std::size_t) noexcept { 
+    ::operator delete(p); 
+}
 
-inline void operator delete[](void* p, std::size_t) noexcept { ::operator delete(p); }
+inline void operator delete[](void* p, std::size_t) noexcept { 
+    ::operator delete(p); 
+}
 
 inline void operator delete(void* p, const std::nothrow_t&) noexcept {
     ::operator delete(p);
