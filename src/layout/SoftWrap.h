@@ -308,7 +308,7 @@ public:
             if (vr >= 0) row = &visualRows_[static_cast<size_t>(vr)];
         }
         if (!row) {
-            tmp = makeRowsForLine(pos.line, doc.lineAt(pos.line));
+            makeRowsForLine(pos.line, doc.lineAt(pos.line), tmp);
             if (tmp.empty()) return 0;
             int idx = rowIndexForByte(tmp, std::max(0, pos.col), affinity);
             row = &tmp[static_cast<size_t>(idx)];
@@ -358,7 +358,7 @@ public:
                 row = &visualRows_[static_cast<size_t>(first)];
         }
         if (!row) {
-            tmp = makeRowsForLine(line, doc.lineAt(line));
+            makeRowsForLine(line, doc.lineAt(line), tmp);
             if (tmp.empty()) return {line, 0};
             row = &tmp.front();
         }
@@ -435,21 +435,143 @@ public:
         return std::clamp(topOffset, 0, rows - 1);
     }
 
+    // Resuelve un desplazamiento de `deltaRows` filas visuales desde el ancla logica
+    // (fromLine, fromOffset) sin reconstruir ni modificar la ventana.
+    //
+    // `fromOffset` es la fila visual (0-based) dentro de `fromLine` donde
+    // empieza el viewport; el resultado tiene la misma forma. Usa la ventana
+    // actual para las líneas cubiertas y proyecta al vuelo las que hagan falta.
+    //
+    // El costo está acotado por O(|deltaRows| + viewportHeight) líneas lógicas
+    // (cada línea aporta al menos una fila visual), nunca por el tamaño total
+    // del documento. Respeta los límites reales de scroll:
+    //   - arriba: clamp a la primera fila visual del documento;
+    //   - abajo: el último inicio de página que permite ver `viewportHeight`
+    //     filas (si el documento entero cabe, no hay movimiento hacia abajo).
+    // Devuelve false si el desplazamiento no cambia el ancla.
+    bool resolveVisualScroll(const Document& doc, int fromLine, int fromOffset,
+                             int deltaRows, int viewportHeight,
+                             int& outLine, int& outOffset) const {
+        const int count = doc.lineCount();
+        if (count <= 0 || deltaRows == 0 || viewportHeight <= 0) {
+            outLine = fromLine;
+            outOffset = fromOffset;
+            return false;
+        }
+        const int h = viewportHeight;
+        const int originLine = std::clamp(fromLine, 0, count - 1);
+        std::vector<VisualRow> scratch;
+        const int originRows = rowsForLine(doc, originLine, scratch);
+        const int originOffset = std::clamp(fromOffset, 0, std::max(0, originRows - 1));
+
+        if (deltaRows > 0) {
+            int line = originLine;
+            int offset = originOffset;
+            int remaining = deltaRows;
+            while (remaining > 0 && line < count) {
+                const int rows = rowsForLine(doc, line, scratch);
+                if (rows <= 0) {
+                    line = count;
+                    break;
+                }
+                const int avail = rows - offset;
+                if (remaining < avail) {
+                    offset += remaining;
+                    remaining = 0;
+                    break;
+                }
+                remaining -= avail;
+                ++line;
+                offset = 0;
+            }
+            if (line < count && remaining == 0 &&
+                hasAtLeastRowsFrom(doc, line, offset, h, scratch)) {
+                outLine = line;
+                outOffset = offset;
+                return true;
+            }
+            // El destino pidió más filas de las disponibles o quedó tan cerca
+            // del EOF que no cabría una página: clamp al inicio de la última
+            // página real.
+            int lastLine = 0;
+            int lastOffset = 0;
+            lastPageStart(doc, h, lastLine, lastOffset, scratch);
+            if (lastLine == originLine && lastOffset == originOffset) {
+                // El origen ya está en el máximo válido: no hay cambio.
+                outLine = originLine;
+                outOffset = originOffset;
+                return false;
+            }
+            // Si el origen está después del máximo (estado fuera de rango),
+            // el desplazamiento lo corrige al máximo y sí hubo cambio.
+            outLine = lastLine;
+            outOffset = lastOffset;
+            return lastLine != originLine || lastOffset != originOffset;
+        }
+
+        // deltaRows < 0: retrocede filas visuales. Se usa un tipo más amplio
+        // para que -INT_MIN no desborde (el método es público y no depende de
+        // los deltas acotados de applyPage()).
+        int line = originLine;
+        int offset = originOffset;
+        std::int64_t remaining = -static_cast<std::int64_t>(deltaRows);
+        if (remaining <= offset) {
+            outLine = line;
+            outOffset = offset - remaining;
+            return true;
+        }
+        remaining -= offset;
+        while (remaining > 0 && line > 0) {
+            --line;
+            const int rows = rowsForLine(doc, line, scratch);
+            if (rows <= 0) {
+                remaining = 0;
+                offset = 0;
+                break;
+            }
+            if (remaining <= rows) {
+                offset = rows - remaining;
+                remaining = 0;
+                break;
+            }
+            remaining -= rows;
+        }
+        if (remaining > 0) {
+            line = 0;
+            offset = 0;
+        }
+        // Si el retroceso todavía deja el ancla después del último inicio de
+        // página válido (origen fuera de rango), se corrige al máximo real.
+        if (!hasAtLeastRowsFrom(doc, line, offset, h, scratch)) {
+            lastPageStart(doc, h, line, offset, scratch);
+        }
+        outLine = line;
+        outOffset = offset;
+        return line != originLine || offset != originOffset;
+    }
+
+    // Cantidad de reconstrucciones completas de ventana realizadas por el indice
+    // Útil para tests de navegación (no afecta la lógica).
+    unsigned long long windowRebuilds() const { 
+        return windowRebuilds_; 
+    }
+
 private:
     struct LineMeta {
         int firstVisualRow = 0; // relativa a la ventana
         int rowCount = 0;
     };
 
-    // Construye las filas visuales de UNA línea lógica. No toca el estado del
-    // índice: lo usan rebuildWindow(), updateLine() y los cálculos al vuelo.
-    std::vector<VisualRow> makeRowsForLine(int lineIdx,
-                                           const std::string& line) const {
-        std::vector<VisualRow> rows;
+    // Construye las filas visuales de UNA línea lógica escribiendo directamente
+    // en `rows` (se limpia primero). No toca el estado del índice: lo usan
+    // rebuildWindow(), updateLine() y los cálculos al vuelo. Escribir sobre un
+    // vector reutilizable evita una asignación por línea proyectada.
+    void makeRowsForLine(int lineIdx, const std::string& line, std::vector<VisualRow>& rows) const {
+        rows.clear();
         const int n = static_cast<int>(line.size());
         if (n == 0) {
             rows.push_back(VisualRow{lineIdx, 0, 0, 0, 0, true, true});
-            return rows;
+            return;
         }
 
         int start = 0;
@@ -532,7 +654,6 @@ private:
             startCol = endCol;
             first = false;
         }
-        return rows;
     }
 
     // Filas visuales de `line`: apunta a la ventana actual o a `tmp` si hay
@@ -553,7 +674,7 @@ private:
             if (first >= 0 && n > 0) return visualRows_.data() + first;
             return nullptr;
         }
-        tmp = makeRowsForLine(line, doc.lineAt(line));
+        makeRowsForLine(line, doc.lineAt(line), tmp);
         n = static_cast<int>(tmp.size());
         return n > 0 ? tmp.data() : nullptr;
     }
@@ -628,8 +749,62 @@ private:
         return 1;
     }
 
+    // Filas visuales de una línea: O(1) si ya está indexada; solo proyecta
+    // al vuelo (en `scratch`) cuando la línea cae fuera de la ventana.
+    int rowsForLine(const Document& doc, int line,
+                    std::vector<VisualRow>& scratch) const {
+        if (line < 0 || line >= doc.lineCount()) return 0;
+        if (!enabled_) return 1;  // modo identidad: una fila por línea
+        if (coversLine(line)) return rowsInLine(line);
+        makeRowsForLine(line, doc.lineAt(line), scratch);
+        return static_cast<int>(scratch.size());
+    }
+
+    // Indica si desde el ancla (line, offset) hay al menos `h` filas visuales
+    // hasta el EOF. Recorre a lo sumo `h` líneas (cada una aporta >= 1 fila).
+    bool hasAtLeastRowsFrom(const Document& doc, int line, int offset, int h,
+                            std::vector<VisualRow>& scratch) const {
+        if (h <= 0) return true;
+        const int count = doc.lineCount();
+        if (line < 0 || line >= count) return false;
+        int rows = rowsForLine(doc, line, scratch) - offset;
+        if (rows >= h) return true;
+        for (int l = line + 1; l < count && rows < h; ++l) {
+            const int n = rowsForLine(doc, l, scratch);
+            if (n <= 0) break;
+            rows += n;
+        }
+        return rows >= h;
+    }
+
+    // Posición del último inicio de página válido: la fila visual global
+    // `max(0, totalRows - h)`. Recorre hacia atrás desde el final acumulando
+    // filas; el costo está acotado por O(h) líneas.
+    void lastPageStart(const Document& doc, int h, int& outLine,
+                       int& outOffset, std::vector<VisualRow>& scratch) const {
+        const int count = doc.lineCount();
+        if (count <= 0) {
+            outLine = 0;
+            outOffset = 0;
+            return;
+        }
+        int need = h;
+        for (int l = count - 1; l >= 0; --l) {
+            const int rows = rowsForLine(doc, l, scratch);
+            if (rows >= need) {
+                outLine = l;
+                outOffset = rows - need;
+                return;
+            }
+            need -= rows;
+        }
+        outLine = 0;
+        outOffset = 0;
+    }
+
     // Reconstruye SOLO la ventana [first, end) de líneas lógicas.
     void rebuildWindow(const Document& doc, int first, int end) {
+        ++windowRebuilds_;
         first = std::max(0, first);
         end = std::min(doc.lineCount(), std::max(first, end));
         visualRows_.clear();
@@ -641,7 +816,8 @@ private:
 
         int total = 0;
         for (int l = first; l < end; ++l) {
-            std::vector<VisualRow> rows = makeRowsForLine(l, doc.lineAt(l));
+            std::vector<VisualRow> rows;
+            makeRowsForLine(l, doc.lineAt(l), rows);
             LineMeta lm;
             lm.firstVisualRow = total;
             lm.rowCount = static_cast<int>(rows.size());
@@ -659,7 +835,8 @@ private:
         const int wi = lineIdx - firstLine_;
         if (wi < 0 || wi >= static_cast<int>(lineMeta_.size())) return;
 
-        std::vector<VisualRow> rows = makeRowsForLine(lineIdx, doc.lineAt(lineIdx));
+        std::vector<VisualRow> rows;
+        makeRowsForLine(lineIdx, doc.lineAt(lineIdx), rows);
         const int oldCount = lineMeta_[static_cast<size_t>(wi)].rowCount;
         const int first = lineMeta_[static_cast<size_t>(wi)].firstVisualRow;
         const int newCount = static_cast<int>(rows.size());
@@ -721,6 +898,7 @@ private:
     int endLine_ = 0;
     int topLine_ = 0;
     int height_ = 0;
+    unsigned long long windowRebuilds_ = 0;
 
     // Almacenamiento plano RELATIVO A LA VENTANA.
     std::vector<VisualRow> visualRows_;

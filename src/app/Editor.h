@@ -500,6 +500,9 @@ private:
     // Devuelve true si hubo desplazamiento.
     bool scrollWrapVisual(int delta);
 
+    // Variante que reutiliza un índice ya asegurado para el viewport actual.
+    bool scrollWrapVisualWithIndex(const softwrap::Index& idx, int delta);
+
     // Indica si el modo actual muestra una lista con desplazamiento propio.
     bool isScrollableListState(State s) const;
 

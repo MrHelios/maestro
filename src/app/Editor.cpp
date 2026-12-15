@@ -2038,10 +2038,10 @@ void Editor::applyPage(int dir) {
             visualColumnOf(idx, b.document, {b.cursor.line, b.cursor.col}));
         preferredVisualCol_ = prefVisualCol;
 
-        // Desplaza la vista una página de filas visuales, clampada al
-        // documento. scrollWrapVisual se encarga de reconstruir la ventana del
-        // índice si el destino cae fuera de la ventana actual.
-        const bool scrolled = scrollWrapVisual(dir * h);
+        // Desplaza la vista una página de filas visuales, clampada al documento
+        // Se resuelve el destino en una sola pasada y la ventana
+        // del índice se reconstruye una única vez al destino (ver scrollWrapVisual).
+        const bool scrolled = scrollWrapVisualWithIndex(idx, dir * h);
 
         if (scrolled) {
             // Mantiene la fila relativa del cursor en pantalla: el cursor
@@ -2158,62 +2158,24 @@ bool Editor::scrollWrapVisual(int delta) {
     Buffer& b = active();
     const int h = b.viewport.height;
     if (h <= 0 || delta == 0) return false;
+    const softwrap::Index& idx = wrapFor(this, b);
+    return scrollWrapVisualWithIndex(idx, delta);
+}
 
-    const int oldTop = b.viewport.top;
-    const int oldOffset = b.viewport.topOffset;
+bool Editor::scrollWrapVisualWithIndex(const softwrap::Index& idx, int delta) {
+    Buffer& b = active();
+    const int h = b.viewport.height;
+    if (h <= 0 || delta == 0) return false;
 
-    int remaining = delta;
-    while (remaining != 0) {
-        // Reconstruye la ventana alrededor del top actual si hace falta.
-        const softwrap::Index& idx = wrapFor(this, b);
-
-        int curRow = idx.firstRowOfViewport(b.viewport.top,
-                                            b.viewport.topOffset);
-        if (curRow < 0) curRow = 0;
-
-        // Límite: la última fila visual que puede ser la primera del viewport.
-        // Cuando el documento cabe entero en el viewport (rowCount <= h), no
-        // hay scroll posible (maxRow = 0).
-        int maxRow = idx.rowCount() - h;
-        if (maxRow < 0) maxRow = 0;
-
-        int target = std::clamp(curRow + remaining, 0, maxRow);
-
-        // Nunca moverse en sentido contrario al delta (puede pasar si la
-        // ventana en el final del doc es más chica que h).
-        if (remaining > 0) target = std::max(target, curRow);
-        else               target = std::min(target, curRow);
-
-        const int moved = target - curRow;
-        if (moved == 0) break;  // límite real del documento (o sin progreso)
-
-        // Fila visual `target` (relativa a la ventana) -> (línea, subfila).
-        int l = b.viewport.top;
-        int first = idx.firstRowOfLine(l);
-        if (target < first) {
-            while (l > idx.firstLine() &&
-                   idx.firstRowOfLine(l) > target)
-                --l;
-            first = idx.firstRowOfLine(l);
-        } else {
-            while (l + 1 < idx.endLine() &&
-                   target >= first + idx.rowsInLine(l)) {
-                ++l;
-                first = idx.firstRowOfLine(l);
-            }
-        }
-        b.viewport.top = l;
-        b.viewport.topOffset = target - first;
-
-        remaining -= moved;
-        // La próxima iteración llama a wrapFor() con el nuevo top y
-        // reconstruye la ventana si llegamos a su borde.
+    int newLine = b.viewport.top;
+    int newOffset = b.viewport.topOffset;
+    if (!idx.resolveVisualScroll(b.document, b.viewport.top,b.viewport.topOffset, delta, h,newLine, newOffset)) {
+        return false;
     }
-
-    const bool changed = b.viewport.top != oldTop ||
-                         b.viewport.topOffset != oldOffset;
-    if (changed) suppressScrollToCursor_ = true;
-    return changed;
+    b.viewport.top = newLine;
+    b.viewport.topOffset = newOffset;
+    suppressScrollToCursor_ = true;
+    return true;
 }
 
 void Editor::jumpSelectAllEdge(bool toEnd) {

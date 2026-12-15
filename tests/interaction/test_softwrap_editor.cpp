@@ -346,6 +346,36 @@ TEST(softwrap_nameless_buffer_applies_softwrap) {
     }
 }
 
+// La pagina conserva la columna visual preferida aunque las lineas tengan
+// varias filas visuales: el indice reutilizado no debe resetearla ni cambiarla
+// por la columna logica.
+TEST(softwrap_page_preserves_preferred_visual_column) {
+    Editor ed;
+    // textWidth=12: cada linea de 30 chars ocupa 3 filas visuales.
+    setupWrapEditor(ed, wrappedLines(40));
+    ed.active().cursor.line = 6;
+    ed.active().cursor.col = 17;       // fila visual 1 de la linea 6 (col relativa 5)
+    ed.active().viewport.top = 6;
+    ed.active().viewport.topOffset = 0;
+    CHECK(!ed.preferredVisualCol_.has_value());
+
+    press(ed, InputEventType::PageDown);
+    CHECK(ed.preferredVisualCol_.has_value());
+    CHECK_EQ(*ed.preferredVisualCol_, 5);
+    CHECK_EQ(ed.active().viewport.top, 8);
+    CHECK_EQ(ed.active().viewport.topOffset, 2);
+    CHECK_EQ(ed.active().cursor.line, 9);
+    CHECK_EQ(ed.active().cursor.col, 5); // columna relativa 5 en la fila visual 0
+
+    press(ed, InputEventType::PageUp);
+    CHECK(ed.preferredVisualCol_.has_value());
+    CHECK_EQ(*ed.preferredVisualCol_, 5);
+    CHECK_EQ(ed.active().viewport.top, 6);
+    CHECK_EQ(ed.active().viewport.topOffset, 0);
+    CHECK_EQ(ed.active().cursor.line, 6);
+    CHECK_EQ(ed.active().cursor.col, 17); // columna relativa 5 en la fila visual 1
+}
+
 TEST(softwrap_page_down_selection_tracks_cursor) {
     Editor ed;
     setupWrapEditor(ed, wrappedLines(20));
@@ -737,6 +767,53 @@ TEST(softwrap_page_up_from_later_line_reaches_first_visual_row) {
     press(ed, InputEventType::PageUp);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
+}
+
+// Con lineas cortas y viewport de 48 filas, la pagina se resuelve en una sola
+// pasada: la ventana del indice se reconstruye una vez en el destino y no en
+// cada avance parcial (antes hasta 8 veces por pagina).
+TEST(softwrap_page_short_lines_rebuilds_window_once_at_destination) {
+    Editor ed;
+    (void)injectSpy(ed);
+    NullSink sink;
+    ed.setSink(sink);
+    setupWrapEditor(ed, std::vector<std::string>(200, "linea"), 120);
+    ed.resize(50, 120); // content height = 48
+    CHECK_EQ(ed.active().viewport.height, 48);
+    ed.active().viewport.top = 0;
+    ed.active().viewport.topOffset = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+    ed.renderFrame();
+
+    unsigned long long before = ed.wrapIndex().windowRebuilds();
+    press(ed, InputEventType::PageDown);
+    unsigned long long afterEvent = ed.wrapIndex().windowRebuilds();
+    ed.renderFrame();
+    CHECK_EQ(afterEvent - before, 1ULL);
+    CHECK_EQ(ed.wrapIndex().windowRebuilds() - before, 1ULL);
+    CHECK_EQ(ed.active().viewport.top, 48);
+    CHECK_EQ(ed.active().viewport.topOffset, 0);
+    CHECK_EQ(ed.active().cursor.line, 48);
+    CHECK_EQ(ed.active().cursor.col, 0);
+
+    before = ed.wrapIndex().windowRebuilds();
+    press(ed, InputEventType::PageDown);
+    afterEvent = ed.wrapIndex().windowRebuilds();
+    ed.renderFrame();
+    CHECK_EQ(afterEvent - before, 1ULL);
+    CHECK_EQ(ed.wrapIndex().windowRebuilds() - before, 1ULL);
+    CHECK_EQ(ed.active().viewport.top, 96);
+    CHECK_EQ(ed.active().cursor.line, 96);
+
+    before = ed.wrapIndex().windowRebuilds();
+    press(ed, InputEventType::PageUp);
+    afterEvent = ed.wrapIndex().windowRebuilds();
+    ed.renderFrame();
+    CHECK_EQ(afterEvent - before, 1ULL);
+    CHECK_EQ(ed.wrapIndex().windowRebuilds() - before, 1ULL);
+    CHECK_EQ(ed.active().viewport.top, 48);
+    CHECK_EQ(ed.active().cursor.line, 48);
 }
 
 // AvPag con destino en una linea logica larga: el viewport baja una pagina

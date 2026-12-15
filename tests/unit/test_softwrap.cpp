@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <climits>
 #include <string>
 #include <vector>
 
@@ -79,6 +81,49 @@ void checkVisualRowByteGuarantee(const Document& doc,
             if (vr.byteBegin > 0) ++continuations;
         }
     }
+}
+
+// Referencia de la navegacion visual previa (loop que reconstruia la ventana
+// en cada avance parcial). Se usa solo para verificar equivalencia del nuevo
+// resolveVisualScroll().
+struct VisualAnchor {
+    int line = 0;
+    int offset = 0;
+};
+
+VisualAnchor legacyScrollVisual(const Document& doc, int width, int h,
+                                VisualAnchor cur, int delta) {
+    softwrap::Index idx;
+    int remaining = delta;
+    while (remaining != 0) {
+        idx.ensure(doc, width, true, cur.line, h);
+        int curRow = idx.firstRowOfViewport(cur.line, cur.offset);
+        if (curRow < 0) curRow = 0;
+        int maxRow = idx.rowCount() - h;
+        if (maxRow < 0) maxRow = 0;
+        int target = std::clamp(curRow + remaining, 0, maxRow);
+        if (remaining > 0) target = std::max(target, curRow);
+        else               target = std::min(target, curRow);
+        const int moved = target - curRow;
+        if (moved == 0) break;
+        int l = cur.line;
+        int first = idx.firstRowOfLine(l);
+        if (target < first) {
+            while (l > idx.firstLine() && idx.firstRowOfLine(l) > target)
+                --l;
+            first = idx.firstRowOfLine(l);
+        } else {
+            while (l + 1 < idx.endLine() &&
+                   target >= first + idx.rowsInLine(l)) {
+                ++l;
+                first = idx.firstRowOfLine(l);
+            }
+        }
+        cur.line = l;
+        cur.offset = target - first;
+        remaining -= moved;
+    }
+    return cur;
 }
 
 } // namespace
@@ -432,6 +477,208 @@ TEST(softwrap_last_row_contract_outside_window) {
     CHECK(idx.isInLastVisualRow(d, {last, 24}));
     CHECK(idx.isInLastVisualRow(d, {last, 29}));
     CHECK(idx.isInLastVisualRow(d, {last, 30})); // fin exclusivo
+}
+
+// Resuelve un desplazamiento visual y verifica que no toca la ventana del indice.
+TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
+    Document d = docOf({
+        "abcdefghij",        // width 5 -> 2 filas (0..1)
+        "xy",                // 1 fila (2)
+        "",                  // 1 fila (3)
+        "123456789012",      // 3 filas (4..6)
+        "z",                 // 1 fila (7)
+    });
+    const int width = 5;
+    const int h = 3;
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, width, true, 0, h));
+    const unsigned long long rebuilds = idx.windowRebuilds();
+
+    int line = -1, off = -1;
+    CHECK(idx.resolveVisualScroll(d, 0, 0, 3, h, line, off));
+    CHECK_EQ(line, 2);
+    CHECK_EQ(off, 0);
+
+    CHECK(idx.resolveVisualScroll(d, 3, 1, -7, h, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 0);
+
+    // Deltas extremos: negar INT_MIN no debe desbordar y ambos clamps son finitos.
+    CHECK(idx.resolveVisualScroll(d, 3, 1, INT_MIN, h, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 0);
+    CHECK(idx.resolveVisualScroll(d, 0, 0, INT_MAX, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+
+    // Borde superior: ya en la primera fila no hay cambio.
+    CHECK(!idx.resolveVisualScroll(d, 0, 0, -1, h, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 0);
+
+    // Borde inferior: ultimo inicio de pagina (8 filas totales - h = fila 5).
+    CHECK(idx.resolveVisualScroll(d, 0, 0, 8, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+    CHECK(idx.resolveVisualScroll(d, 0, 0, 1000, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+    CHECK(!idx.resolveVisualScroll(d, 3, 1, 1, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+
+    // topOffset dentro de una linea larga (hay filas suficientes para una pagina).
+    CHECK(idx.resolveVisualScroll(d, 3, 0, 2, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+    CHECK(idx.resolveVisualScroll(d, 0, 1, 1, h, line, off));
+    CHECK_EQ(line, 1);
+    CHECK_EQ(off, 0);
+
+    Document wide = docOf(std::vector<std::string>(6, std::string(30, 'a')));
+    softwrap::Index widx;
+    CHECK(widx.ensure(wide, 12, true, 0, 5));
+    CHECK(widx.resolveVisualScroll(wide, 2, 0, 2, 5, line, off));
+    CHECK_EQ(line, 2);
+    CHECK_EQ(off, 2);
+    CHECK(widx.resolveVisualScroll(wide, 2, 2, -2, 5, line, off));
+    CHECK_EQ(line, 2);
+    CHECK_EQ(off, 0);
+
+    // Documento mas chico que el viewport: el unico inicio valido es (0,0).
+    Document small = docOf({"abc", "def"});
+    softwrap::Index sidx;
+    CHECK(sidx.ensure(small, width, true, 0, 10));
+    // Origen exactamente en el maximo: sin cambio.
+    CHECK(!sidx.resolveVisualScroll(small, 0, 0, 1, 10, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 0);
+    // Origen despues del maximo: se corrige al unico inicio valido.
+    CHECK(sidx.resolveVisualScroll(small, 1, 0, 1, 10, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 0);
+
+    // Origen despues del maximo dentro de la misma linea.
+    Document longLine = docOf({std::string(10, 'a')}); // width 3 -> 4 filas
+    softwrap::Index lidx;
+    CHECK(lidx.ensure(longLine, 3, true, 0, 2));
+    CHECK(lidx.resolveVisualScroll(longLine, 0, 3, 1, 2, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 2);
+    // Ya en el maximo: sin cambio.
+    CHECK(!lidx.resolveVisualScroll(longLine, 0, 2, 1, 2, line, off));
+    CHECK_EQ(line, 0);
+    CHECK_EQ(off, 2);
+
+    // Retroceso desde un origen posterior al maximo: sin salir del rango.
+    // 100 lineas, h=10 => ultimo inicio valido (90,0).
+    Document tall = docOf(std::vector<std::string>(100, "abc"));
+    softwrap::Index tidx;
+    CHECK(tidx.ensure(tall, width, true, 90, 10));
+    CHECK(tidx.resolveVisualScroll(tall, 95, 0, -1, 10, line, off));
+    CHECK_EQ(line, 90);
+    CHECK_EQ(off, 0);
+    // Ya en el maximo, retroceder normalmente no necesita clamp.
+    CHECK(tidx.resolveVisualScroll(tall, 90, 0, -1, 10, line, off));
+    CHECK_EQ(line, 89);
+    CHECK_EQ(off, 0);
+    // Desde el origen fuera de rango, un delta grande vuelve a una posicion
+    // valida sin clamp adicional.
+    CHECK(tidx.resolveVisualScroll(tall, 95, 0, -6, 10, line, off));
+    CHECK_EQ(line, 89);
+    CHECK_EQ(off, 0);
+
+    // resolveVisualScroll nunca reconstruye por si solo.
+    CHECK_EQ(idx.windowRebuilds(), rebuilds);
+}
+
+// Proyectar lineas fuera de la ventana actual no debe modificarla ni forzar
+// rebuilds; solo ensure() al destino reconstruye una vez.
+TEST(softwrap_resolve_visual_scroll_outside_window_does_not_rebuild) {
+    std::vector<std::string> lines(100, "abc");
+    Document d = docOf(lines);
+    softwrap::Index idx;
+    const int h = 3;
+    CHECK(idx.ensure(d, 5, true, 0, h));
+    const int firstBefore = idx.firstLine();
+    const int endBefore = idx.endLine();
+    const int rowsBefore = idx.rowCount();
+    const unsigned long long rebuilds = idx.windowRebuilds();
+
+    int line = -1, off = -1;
+    CHECK(idx.resolveVisualScroll(d, 0, 0, 50, h, line, off));
+    CHECK_EQ(line, 50);
+    CHECK_EQ(off, 0);
+    CHECK_EQ(idx.firstLine(), firstBefore);
+    CHECK_EQ(idx.endLine(), endBefore);
+    CHECK_EQ(idx.rowCount(), rowsBefore);
+    CHECK_EQ(idx.windowRebuilds(), rebuilds);
+
+    CHECK(idx.ensure(d, 5, true, line, h));
+    CHECK_EQ(idx.windowRebuilds(), rebuilds + 1);
+    CHECK(idx.resolveVisualScroll(d, line, off, -48, h, line, off));
+    CHECK_EQ(line, 2);
+    CHECK_EQ(off, 0);
+}
+
+TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
+    std::string cjk;
+    for (int i = 0; i < 12; ++i) cjk += "\xe6\x97\xa5";
+
+    std::vector<Document> docs;
+    docs.push_back(docOf(std::vector<std::string>(25, "abc")));
+    docs.push_back(docOf({
+        "abcdefghij",
+        "xy",
+        "",
+        "123456789012345",
+        "z",
+        std::string(30, 'a'),
+        "fin",
+    }));
+    docs.push_back(docOf(std::vector<std::string>(12, std::string(30, 'a'))));
+    docs.push_back(docOf(std::vector<std::string>(8, cjk)));
+    docs.push_back(docOf({"\t\tx", "abc\tdef", "1234567", "abcdefghijklm"}));
+
+    const int widths[] = {5, 8, 12};
+    const int heights[] = {1, 2, 3, 5, 8};
+    for (const Document& d : docs) {
+        for (int width : widths) {
+            for (int h : heights) {
+                const int deltas[] = {
+                    -100, -h - 3, -h, -4, -3, -1, 1, 3, 4, h, h + 5, 100
+                };
+                softwrap::Index full;
+                full.ensure(d, width, true, 0, 100000);
+                const int totalRows = full.rowCount();
+                const int maxStartRow = std::max(0, totalRows - h);
+                int globalRow = 0;
+                for (int l = 0; l < d.lineCount(); ++l) {
+                    const int lineRows = full.rowsInLine(l);
+                    const int maxOff =
+                        std::min(lineRows - 1, maxStartRow - globalRow);
+                    for (int o = 0; o <= maxOff; ++o) {
+                        // Asegura la ventana en la linea de origen (estado
+                        // valido: el ancla no supera el ultimo inicio de pagina).
+                        softwrap::Index idx;
+                        idx.ensure(d, width, true, l, h);
+                        for (int delta : deltas) {
+                            const VisualAnchor expected =
+                                legacyScrollVisual(d, width, h, {l, o}, delta);
+                            int newLine = -1, newOff = -1;
+                            const bool changed = idx.resolveVisualScroll(
+                                d, l, o, delta, h, newLine, newOff);
+                            CHECK_EQ(newLine, expected.line);
+                            CHECK_EQ(newOff, expected.offset);
+                            CHECK_EQ(changed,
+                                     expected.line != l || expected.offset != o);
+                        }
+                    }
+                    globalRow += lineRows;
+                }
+            }
+        }
+    }
 }
 
 // Con la ventana cubriendo la línea, los nuevos mapeos deben coincidir con
