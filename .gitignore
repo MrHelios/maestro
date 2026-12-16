@@ -8,7 +8,7 @@ edit_tests
 *.obj
 *.temp
 
-# Dump local de diffs (archivo de volcado, no versionar)
+# Dump local
 data.temp
 
 # Dependencias generadas
@@ -29,5 +29,6 @@ data.temp
 
 # Artefactos de CTest (se crean si alguien corre `ctest` por error)
 build/
+build-opt/
 Testing/
 tests/temp/

@@ -184,12 +184,14 @@ con la selección coherente hasta la última celda válida.
 Instalación local sin privilegios de administrador (no modifica archivos fuera del home del usuario):
 
 ```bash
-make install
+make install      # modo normal
+make install-opt  # modo optimizado (-O2, compila en build-opt/)
 ```
 
 * Compila Maestro si es necesario.
 * Crea `~/.local/bin` si no existe.
 * Instala el ejecutable en `~/.local/bin/maestro` con permisos de ejecución.
+* `make install-opt` compila con `-O2` en un directorio propio (`build-opt/`) para no mezclar objetos y deja ese binario en `~/.local/bin/maestro`.
 * No requiere `sudo` ni escribe en `/usr/bin` o `/usr/local/bin`.
 
 Ejecución tras instalar (agregar `~/.local/bin` al `PATH` si se desea invocarlo como `maestro`):

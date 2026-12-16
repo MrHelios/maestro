@@ -183,6 +183,13 @@ SAN_OBJ_NO_MAIN := $(filter-out build-san/main.o,$(SAN_OBJ))
 # Flags extra para el build sanitizado (compilacion y link).
 SANFLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer -g
 
+# --- Build optimizado (build-opt/) ---
+# Igual que el build sanitizado, usa su propio directorio de objetos para no
+# mezclar .o compilados con flags distintas (-O2 vs sin optimizar).
+OPTFLAGS := -O2
+OPT_BIN := build-opt/maestro
+OPT_OBJ := $(addprefix build-opt/,$(notdir $(SRC:.cpp=.o)))
+
 # Los directorios build/ y build-san/ se declaran como prerequisito
 # ORDER-ONLY (| build): hacen falta para poder escribir los .o (y los
 # binarios finales, que ahora tambien viven adentro), pero su mtime NO
@@ -321,14 +328,59 @@ build-san/%.o: tests/integration/%.cpp | build-san
 build-san/%.o: tests/integration/x11_clipboard/%.cpp | build-san
 	$(CXX) $(CXXFLAGS) $(SANFLAGS) $(TEST_INC) -c $< -o $@
 
+build-opt/%.o: src/app/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/document/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/layout/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/syntax/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/rendering/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/rendering/frame/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/rendering/tty/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/rendering/gui/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/platform/tty/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/platform/gui/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/platform/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/platform/clipboard/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/filesystem/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
+build-opt/%.o: src/diagnostics/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
 # Default (make a secas): compila el editor.
 all: $(BIN)
 
-build build-san:
+build build-san build-opt:
 	@mkdir -p $@
 
 $(BIN): $(OBJ) | build
 	$(CXX) $(OBJ) -o $(BIN) -pthread $(X11_LIBS) $(SDL_LIBS)
+
+$(OPT_BIN): $(OPT_OBJ) | build-opt
+	$(CXX) $(OPTFLAGS) $(OPT_OBJ) -o $(OPT_BIN) -pthread $(X11_LIBS) $(SDL_LIBS)
 
 $(TEST_BIN): $(TEST_OBJ) $(OBJ_NO_MAIN) | build
 	$(CXX) $(TEST_OBJ) $(OBJ_NO_MAIN) -o $(TEST_BIN) -pthread $(X11_LIBS) $(SDL_LIBS)
@@ -444,6 +496,12 @@ install: $(BIN)
 	@install -m 755 $(BIN) $(INSTALL_BIN)
 	@echo "Installed to $(INSTALL_BIN)"
 
+# install-opt compila con -O2 en build-opt/ e instala ese binario.
+install-opt: $(OPT_BIN)
+	@mkdir -p $(INSTALL_DIR)
+	@install -m 755 $(OPT_BIN) $(INSTALL_BIN)
+	@echo "Installed optimized binary to $(INSTALL_BIN)"
+
 # uninstall elimina solo $(INSTALL_BIN); no borra $(INSTALL_DIR) para
 # no afectar otros binarios del usuario en ~/.local/bin
 uninstall:
@@ -451,8 +509,8 @@ uninstall:
 	@echo "Uninstalled $(INSTALL_BIN)"
 
 clean:
-	rm -rf build build-san
+	rm -rf build build-san build-opt
 
--include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d) $(TEST_OBJ_ALL:.o=.d) $(TEST_OBJ_PERF:.o=.d) $(TEST_OBJ_TERM:.o=.d) $(SAN_OBJ:.o=.d) $(SAN_TEST_OBJ:.o=.d) $(SAN_TEST_OBJ_ALL:.o=.d) $(SAN_TEST_OBJ_PERF:.o=.d) $(SAN_TEST_OBJ_TERM:.o=.d)
+-include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d) $(TEST_OBJ_ALL:.o=.d) $(TEST_OBJ_PERF:.o=.d) $(TEST_OBJ_TERM:.o=.d) $(SAN_OBJ:.o=.d) $(SAN_TEST_OBJ:.o=.d) $(SAN_TEST_OBJ_ALL:.o=.d) $(SAN_TEST_OBJ_PERF:.o=.d) $(SAN_TEST_OBJ_TERM:.o=.d) $(OPT_OBJ:.o=.d)
 
-.PHONY: all test test-all test-performance test-terminal-graphics sanitize test-sanitize test-sanitize-all test-sanitize-performance test-sanitize-terminal-graphics clean edit-san test-san test-san-all test-san-perf test-san-term install uninstall test-one
+.PHONY: all test test-all test-performance test-terminal-graphics sanitize test-sanitize test-sanitize-all test-sanitize-performance test-sanitize-terminal-graphics clean edit-san test-san test-san-all test-san-perf test-san-term install install-opt uninstall test-one
