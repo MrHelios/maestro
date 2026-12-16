@@ -52,7 +52,12 @@ void TtyRunLoop::run() {
         // Invalidar el diff ANTES de cualquier render de este giro,
         // incluido el camino EINTR de abajo (CONT interrumpe el ppoll).
         const bool resumed = terminal.hasResumed();
-        if (resumed) editor_.invalidateScreen();
+        if (resumed) {
+            // El shell pudo crear un commit mientras el editor estaba
+            // suspendido: ese cambio de HEAD no genera eventos del archivo.
+            editor_.refreshGitOnFocus();
+            editor_.invalidateScreen();
+        }
 
         if (terminal.hasResized()) {
             // SIGWINCH -> resize autónomo (mismo camino que un evento GUI).

@@ -530,6 +530,34 @@ TEST(gitint_external_commit_clears_marks_on_next_poll) {
     CHECK(!f.state(f.ed.active().id).hasChanges);
 }
 
+TEST(gitint_focus_refresh_applies_external_commit_without_waiting_for_poll) {
+    Fixture f;
+    const std::string p = f.write("focus-commit.txt", "one\nTWO\n");
+    f.fake->byPath[p] = tracked("main", {"one", "two"}, true, true, "oid-before");
+    CHECK(f.ed.loadIntoActiveBuffer(p));
+
+    const auto t0 = Clock::now();
+    f.settle(t0);
+    const int id = f.ed.active().id;
+    CHECK(f.state(id).hasChanges);
+    const uint64_t previousGeneration = f.state(id).requestedGeneration;
+
+    // Commit externo: el documento no cambia y el watcher no recibe ningún
+    // evento. Recuperar el foco debe pedir el nuevo HEAD de inmediato, sin
+    // adelantar manualmente el reloj hasta el próximo polling.
+    f.fake->byPath[p] = tracked("main", {"one", "TWO"}, true, true, "oid-after");
+    f.ed.refreshGitOnFocus();
+    CHECK(f.state(id).requestedGeneration > previousGeneration);
+    CHECK(f.ed.drainGitResults());
+    f.ed.renderFrame();
+
+    CHECK(f.state(id).headOid == "oid-after");
+    CHECK(!f.state(id).hasChanges);
+    CHECK(!f.state(id).marks.markersVisible());
+    CHECK(!f.spy->lastHadGitMarks);
+    CHECK(f.spy->lastChrome.branch == "main");
+}
+
 TEST(gitint_branch_change_with_same_oid_updates_branch) {
     Fixture f;
     const std::string p = f.write("b.txt", "one\n");

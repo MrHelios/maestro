@@ -193,6 +193,10 @@ public:
     // Aplica los resultados pendientes. Devuelve true si cambió algo visible.
     bool drainGitResults();
 
+    // Reinspecciona el buffer activo al recuperar el foco o reanudar el editor.
+    // Un commit externo no cambia el archivo y, por tanto, no despierta al watcher.
+    void refreshGitOnFocus();
+
     // Ejecuta un comando por nombre; la GUI utiliza esta entrada para sus acciones.
     void executeCommand(const std::string& name);
     bool hasCommand(const std::string& name) const;

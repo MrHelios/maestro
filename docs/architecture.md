@@ -189,5 +189,7 @@ celda) y un triángulo en los límites de borrado.
 
 Frescura: debounce de 200 ms (máx. 800 ms con edición continua) para recalcular
 marcas contra el baseline ya inspeccionado, y polling cada 3 s del buffer
-activo para detectar commits/cambios de rama externos. Cerrar o renombrar un
+activo para detectar commits/cambios de rama externos. Recuperar el foco en GUI
+o reanudar el editor en TTY fuerza una reinspección inmediata: un commit no
+modifica el archivo y no produce eventos del watcher. Cerrar o renombrar un
 buffer libera el cache del servicio (`forget`).

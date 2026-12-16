@@ -23,6 +23,7 @@
 //   gui_runloop_enter_repetido_en_explorador_no_entra_varias_veces
 //   gui_sdl_mousemotion_durante_arrastre_cambia_viewport
 //   gui_sdl_scrollbar_drag_cambia_viewport
+//   guiloop_focus_gained_requests_git_inspection
 //   guiloop_moved_updates_gesture_origin_and_accumulates_motion
 //
 // Invariantes:
@@ -154,6 +155,27 @@ bool pushQuitOrForceStop(BlockingWatcher& raw, Editor& ed) {
     raw.release();
     return quitPushed;
 }
+
+// Registra las solicitudes que llegan desde el run loop. No entrega resultados:
+// la prueba de foco solo verifica el disparo de la inspección, no el diff Git.
+class RecordingGitInspector : public IGitInspector {
+public:
+    void request(int, std::string path, uint64_t generation) override {
+        ++requestCount;
+        lastPath = std::move(path);
+        lastGeneration = generation;
+    }
+
+    void forget(std::string) override {}
+
+    std::vector<GitInspectResult> takeCompleted() override { return {}; }
+
+    bool busy() const override { return false; }
+
+    int requestCount = 0;
+    std::string lastPath;
+    uint64_t lastGeneration = 0;
+};
 
 }  // namespace
 
@@ -1755,6 +1777,53 @@ TEST(guiloop_sdl_scrollbar_drag_cambia_viewport) {
     if (!samples.empty()) {
         CHECK_EQ(samples.back().second, top);
     }
+}
+
+// FOCUS_GAINED debe cruzar el run loop real y solicitar una reinspección Git.
+// El watcher detiene el loop antes de drenar SDL: sin tick previo ni polling,
+// la única solicitud posible es la provocada por el evento de foco.
+TEST(guiloop_focus_gained_requests_git_inspection) {
+    {
+        VideoProbe probe;
+        if (!probe.ok) SKIP("sin video dummy");
+    }
+    SdlDummyDrivers env;
+    auto watcher = std::make_unique<BlockingWatcher>();
+    BlockingWatcher* raw = watcher.get();
+    raw->arm();
+    Harness h = makeHarness(std::move(watcher));
+    h.ed->getActiveBufferForTesting().filename = "focus.cpp";
+
+    auto inspector = std::make_unique<RecordingGitInspector>();
+    RecordingGitInspector* recording = inspector.get();
+    h.ed->setGitInspectorForTesting(std::move(inspector));
+
+    int rc = 1;
+    std::thread runner([&] { rc = h.loop->run(); });
+    LoopCloser closer([raw] { raw->release(); }, runner);
+    if (!raw->waitBlocked()) {
+        CHECK(false);
+        return;
+    }
+
+    // Descartar eventos de creación/exposición de la ventana. Después quedan
+    // únicamente el FOCUS_GAINED ejercitado y el QUIT de limpieza.
+    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+    SDL_Event focus{};
+    focus.type = SDL_WINDOWEVENT;
+    focus.window.event = SDL_WINDOWEVENT_FOCUS_GAINED;
+    CHECK(SDL_PushEvent(&focus) == 1);
+    SDL_Event quit{};
+    quit.type = SDL_QUIT;
+    CHECK(SDL_PushEvent(&quit) == 1);
+
+    raw->release();
+    runner.join();
+    closer.dismiss();
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(recording->requestCount, 1);
+    CHECK(recording->lastPath == "focus.cpp");
+    CHECK_EQ(recording->lastGeneration, static_cast<uint64_t>(1));
 }
 
 // SDL_WINDOWEVENT_MOVED actualiza lastWinX_/lastWinY_

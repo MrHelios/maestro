@@ -41,7 +41,9 @@
 #include "platform/tty/TtyRunLoop.h"
 #include "rendering/tty/TtyRenderer.h"
 #include "rendering/tty/TtySink.h"
+#define private public
 #include "app/Editor.h"
+#undef private
 
 namespace {
 
@@ -296,6 +298,54 @@ TEST(terminal_suspend_handler_survives_resume) {
     ::_exit(0);
 }
 
+namespace {
+
+// Cada request cruza un pipe al padre. El resultado Git no importa en esta
+// prueba: se verifica exclusivamente que SIGCONT dispara la reinspección.
+class NotifyGitInspector : public IGitInspector {
+public:
+    explicit NotifyGitInspector(int fd) : fd_(fd) {}
+
+    void request(int, std::string, uint64_t) override {
+        writeByteRetry(fd_, 'G');
+    }
+
+    void forget(std::string) override {}
+    std::vector<GitInspectResult> takeCompleted() override { return {}; }
+    bool busy() const override { return false; }
+
+private:
+    int fd_;
+};
+
+}  // namespace
+
+[[noreturn]] void runLoopOnSlaveWithGit(int notifyFd) {
+    TtySink sink;
+    Editor editor;
+    editor.setRenderer(makeTtyTestRenderer());
+    editor.setSink(sink);
+    editor.setGitInspectorForTesting(
+        std::make_unique<NotifyGitInspector>(notifyFd));
+
+    Buffer& b = editor.getActiveBufferForTesting();
+    b.filename = "resume.cpp";
+    // Impedir que el polling periódico confunda la prueba: sin una señal de
+    // reanudación no debe existir ninguna solicitud durante este test.
+    Editor::GitBufferState gitState;
+    gitState.everChecked = true;
+    gitState.inspectedPath = b.filename;
+    gitState.lastApplied = Clock::now();
+    gitState.nextPoll = Clock::now() + std::chrono::hours(1);
+    gitState.observedDocVersion = b.document.version();
+    gitState.marksDocVersion = b.document.version();
+    editor.gitStates_[b.id] = gitState;
+
+    TtyRunLoop loop(editor);
+    loop.run();
+    ::_exit(0);
+}
+
 [[noreturn]] void loopChildMain(const char* slavePath) {
     if (::setsid() < 0) ::_exit(41);
     const int slave = ::open(slavePath, O_RDWR | O_NOCTTY);
@@ -310,6 +360,22 @@ TEST(terminal_suspend_handler_survives_resume) {
     ::close(slave);
 
     runLoopOnSlave();
+}
+
+[[noreturn]] void loopChildGitMain(const char* slavePath, int notifyFd) {
+    if (::setsid() < 0) ::_exit(41);
+    const int slave = ::open(slavePath, O_RDWR | O_NOCTTY);
+    if (slave < 0) ::_exit(42);
+    ::dup2(slave, STDIN_FILENO);
+    const int devnull = ::open("/dev/null", O_RDWR);
+    if (devnull >= 0) {
+        ::dup2(devnull, STDOUT_FILENO);
+        ::dup2(devnull, STDERR_FILENO);
+        ::close(devnull);
+    }
+    ::close(slave);
+
+    runLoopOnSlaveWithGit(notifyFd);
 }
 
 // Variante con stdout a un archivo (para medir cuánto repinta): el padre
@@ -371,6 +437,69 @@ TEST(terminal_ctrl_z_suspends_loop_and_fg_resumes) {
     reaper.dismiss();
 
     ::close(master);
+}
+
+// SIGCONT debe cruzar el TtyRunLoop real y provocar una reinspección Git.
+// El inspector notifica cada request por un pipe; el próximo poll está
+// pospuesto una hora para que esta prueba no pueda pasar por polling.
+TEST(terminal_resume_requests_git_inspection) {
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0) SKIP("sin pty disponible (posix_openpt)");
+    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
+        ::close(master);
+        SKIP("sin pty disponible (grantpt/unlockpt)");
+    }
+    const char* slavePath = ::ptsname(master);
+    if (!slavePath) {
+        ::close(master);
+        SKIP("sin pty disponible (ptsname)");
+    }
+    const std::string slave = slavePath;
+
+    int notifyPipe[2] = {-1, -1};
+    if (::pipe(notifyPipe) != 0) {
+        ::close(master);
+        SKIP("sin pipes disponibles");
+    }
+
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(master);
+        ::close(notifyPipe[0]);
+        ::close(notifyPipe[1]);
+        SKIP("fork no disponible");
+    }
+    if (pid == 0) {
+        ::close(notifyPipe[0]);
+        loopChildGitMain(slave.c_str(), notifyPipe[1]);
+    }
+    ::close(notifyPipe[1]);
+    ChildReaper reaper(pid);
+
+    CHECK(termiosIs(master, false, 5000));
+    CHECK(writeByteRetry(master, 26));  // Ctrl+Z como byte en raw
+    CHECK(waitStopped(pid, 5000));
+    CHECK(termiosIs(master, true, 2000));
+
+    // Mientras el proceso está detenido puede ocurrir el commit externo. Al
+    // reanudar, la señal visible para esta prueba es el request por el pipe.
+    CHECK(::kill(pid, SIGCONT) == 0);
+    CHECK(waitContinued(pid, 5000));
+    CHECK(termiosIs(master, false, 2000));
+    CHECK(waitReadable(notifyPipe[0], 5000));
+    char notification = 0;
+    CHECK(::read(notifyPipe[0], &notification, 1) == 1);
+    CHECK_EQ(notification, 'G');
+
+    CHECK(writeByteRetry(master, 11));
+    CHECK(writeByteRetry(master, 'q'));
+    int code = -1;
+    CHECK(waitExited(pid, &code, 5000));
+    CHECK_EQ(code, 0);
+    reaper.dismiss();
+
+    ::close(master);
+    ::close(notifyPipe[0]);
 }
 
 // Al reanudar (SIGCONT) el loop debe repintar el frame COMPLETO aunque el

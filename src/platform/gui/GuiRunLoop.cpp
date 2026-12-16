@@ -965,6 +965,10 @@ int GuiRunLoop::run() {
                         }
                         requestRender();
                     } else if (guiFocusRegainRefreshesIme(ev.window.event)) {
+                        // Un commit hecho en otra ventana no cambia el archivo
+                        // ni despierta al watcher. Reinspeccionar al volver evita
+                        // esperar al próximo polling con las marcas del HEAD viejo.
+                        editor_.refreshGitOnFocus();
                         // Foco recuperado: el rect IME de SDL puede haber
                         // quedado obsoleto (cursor, buffer, tamaño o escala
                         // cambiados en el medio), así que se repinta y se

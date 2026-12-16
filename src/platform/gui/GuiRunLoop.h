@@ -103,9 +103,10 @@ class Editor;
 // release sintético en FOCUS_LOST (la captura cae sola y el up puede ir a
 // otra ventana) y oráculo SDL_GetGlobalMouseState como respaldo del tick
 // (consulta al OS, no el caché del último pump). Al recuperar el foco
-// (FOCUS_GAINED) se repinta y se recalcula el ancla IME desde la geometría
-// actual del cursor (el rect guardado pudo quedar obsoleto en el medio;
-// sin cursor válido aún rige el último conocido). El idle (tick+render al
+// (FOCUS_GAINED) se reinspecciona Git (un commit externo no despierta al
+// watcher), se repinta y se recalcula el ancla IME desde la geometría actual
+// del cursor (el rect guardado pudo quedar obsoleto en el medio; sin cursor
+// válido aún rige el último conocido). El idle (tick+render al
 // vencer el deadline del Editor) ya avanza el autoscroll sin mover el mouse.
 class GuiRenderer;
 

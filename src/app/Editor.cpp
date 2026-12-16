@@ -928,6 +928,13 @@ int Editor::gitEventFd() const {
 
 bool Editor::drainGitResults() { return drainGitInspector(); }
 
+void Editor::refreshGitOnFocus() {
+    if (!gitInspector_ || buffers.count() == 0) return;
+    const Buffer& b = active();
+    if (b.filename.empty() || isDirectory(b.filename)) return;
+    requestInspection(b.id, b.filename, true);
+}
+
 void Editor::requestInspection(int token, const std::string& path, bool force) {
     if (!gitInspector_ || path.empty()) return;
     auto& st = gitStateFor(token);
