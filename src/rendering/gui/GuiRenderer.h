@@ -275,10 +275,11 @@ public:
                      const Layout& layout,
                      const GitMarks* gitMarks = nullptr);
 
-    // ChromeData de las pantallas de listas (misma composicion que
-    // TtyRenderer: nombre/estado/right + MessageBar). Publico para tests.
-    ChromeData bufferListChrome(const std::vector<std::string>& names,
-                                int selected) const;
+    // ChromeData de las pantallas de listas 
+    // (misma composicion que TtyRenderer: nombre/estado/right + MessageBar). 
+    // Publico para tests.
+    ChromeData bufferListChrome(const std::vector<std::string>& names,int selected) const;
+
     ChromeData fileListChrome(const std::string& path,
                               const MessageBarData& message,
                               const std::vector<FileListItem>& items,
@@ -288,6 +289,7 @@ public:
     // El loop GUI inyecta el SDL_Renderer* real (no-owned). Sin inyectar,
     // los render* son no-op seguros (útil en tests sin ventana).
     void setSdlRenderer(void* r);
+
     // Phase 2: barra de título propia. El loop reserva `topInset` píxeles
     // del drawable (la barra), reduce la grilla y el renderer desplaza el
     // framebuffer hacia abajo, pinta la MessageBar sobre esa base y dibuja
@@ -587,12 +589,12 @@ private:
     // solo lleva estado visual, igual que ChromeData::operator== en TTY.
     // NOTA DE SCROLL (honesta): sin blit GPU, un scroll vertical debe
     // repintar las N filas físicas (los píxeles no se desplazan solos).
-    // Con render targets, el scroll ±1 usa scroll-blit (ping-pong entre las
-    // dos superficies de contenido: copia desplazada + filas dirty), con lo
-    // que el repintado también es O(1). Sin render targets cae al repintado
-    // desde caché (todas las filas, con hits de texturas). La CONSTRUCCIÓN
-    // es O(1) en ambos casos (tryFastScrollLine). TTY evita además el
-    // repintado con scroll de región (TtyScroll.h).
+    // Con render targets, el scroll usa scroll-blit (ping-pong entre las
+    // dos superficies de contenido: copia desplazada + filas dirty).
+    // Sin render targets cae al repintado desde caché (todas las filas, con hits de texturas)
+    // La CONSTRUCCIÓN incremental es O(|delta|) filas entrantes
+    // más las continuaciones de CurrentLine (tryFastVerticalScroll).
+    // TTY evita además el repintado con scroll de región (TtyScroll.h).
     mutable bool contentHasCache_ = false;
     mutable std::vector<GuiContentRow> contentRows_;
     mutable ChromeData contentChrome_;
@@ -621,8 +623,8 @@ private:
     // Cursor por superficie (contenido vs modal): el cursor viejo solo
     // invalida filas si pertenece a la MISMA superficie (al volver de un
     // modal al editor, el cursor del modal nunca se pintó sobre el contenido
-    // y remarcar su fila sería un repintado espurio). lastCursor_ sigue
-    // siendo el último global (snapshots + blink + pintado).
+    // y remarcar su fila sería un repintado espurio).
+    // lastCursor_ sigue siendo el último global (snapshots + blink + pintado).
     mutable FrameCursor contentCursor_;
     mutable FrameCursor listCursor_;
     mutable bool lastIsList_ = false;
@@ -630,10 +632,15 @@ private:
     // Permite validar precondiciones sin construir el Frame: el caché de filas
     // solo es reutilizable si el documento, el viewport, el lenguaje y los
     // efectos visuales (selección/búsqueda/bracket) son compatibles.
-    // Invariante (etapa scroll): contentRows_[i] representa el docLine
-    // contentTop_ + i. Se publica en el camino completo y se rota en scroll vertical.
+    // Invariante sin wrap: contentRows_[i] representa contentTop_ + i.
+    // Con wrap representa la i-ésima fila visual desde el ancla lógica
+    // (contentTop_, contentTopOffset_). El modo y el ancho de proyección
+    // forman parte de la validez del caché: no se puede rotar entre layouts
+    // visuales distintos aunque la grilla en celdas coincida.
     mutable int contentTop_ = -1;
     mutable int contentTopOffset_ = 0;
+    mutable bool contentWrap_ = false;
+    mutable int contentWrapWidth_ = 0;
     mutable int contentLeft_ = -1;
     mutable int contentVpWidth_ = -1;
     mutable int contentVpHeight_ = -1;
@@ -704,13 +711,15 @@ private:
         FrameCursor next;
         int markerCols = 0;
         uint64_t gitEpoch = 0;
-        int delta = 0;
+        int delta = 0;  // líneas lógicas sin wrap; filas visuales con wrap
+        int visualBase = 0;
         int contentHeight = 0;
         bool chromeDirty = false;
     };
-    // Precondiciones comunes del scroll vertical sin soft-wrap (cualquier
-    // delta). Devuelve false sin mutar estado si alguna falla. En éxito
-    // también resuelve geometría, chrome y cursor como buildFrame().
+    // Precondiciones comunes del scroll vertical (cualquier delta). Sin wrap
+    // el delta es de líneas lógicas; con wrap se resuelve como distancia de
+    // filas visuales entre anclas. Devuelve false sin mutar estado si alguna
+    // falla. En éxito también resuelve geometría, chrome y cursor como buildFrame().
     bool prepareFastVerticalScroll(
         const Document& doc, const Cursor& cursor, const Viewport& viewport,
         const std::string& filename, bool modified, const ChromeRequest& chrome,
@@ -718,7 +727,7 @@ private:
         const std::optional<Selection>& searchHighlight,
         const std::optional<BracketPair>& bracketPair, const Layout& layout,
         const GitMarks* gitMarks, FastVerticalScrollContext& out) const;
-    // Camino rápido: scroll vertical sin soft-wrap de cualquier magnitud.
+    // Camino rápido: scroll vertical de cualquier magnitud, con o sin wrap.
     // `layout` es la geometría completa resuelta por el Editor; el camino
     // rápido solo es válido si coincide con la cacheada (incluye chrome).
     bool tryFastVerticalScroll(const Document& doc, const Cursor& cursor,

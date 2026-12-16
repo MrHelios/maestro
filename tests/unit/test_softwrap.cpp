@@ -681,6 +681,100 @@ TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
     }
 }
 
+TEST(softwrap_visual_distance_matches_global_rows_and_saturates) {
+    Document d = docOf({
+        "abcdefghij",        // width 5 -> 2 filas
+        "xy",                // 1 fila
+        "",                  // 1 fila
+        "123456789012",      // 3 filas
+        "z",                 // 1 fila
+        std::string(30, 'a') // 6 filas
+    });
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, 5, true, 0, 3));
+    const unsigned long long rebuilds = idx.windowRebuilds();
+
+    CHECK_EQ(idx.visualDistance(d, 0, 1, 3, 1, 20), 4);
+    CHECK_EQ(idx.visualDistance(d, 3, 1, 0, 1, 20), -4);
+    CHECK_EQ(idx.visualDistance(d, 3, 0, 3, 2, 20), 2);
+    CHECK_EQ(idx.visualDistance(d, 3, 2, 3, 0, 20), -2);
+    CHECK_EQ(idx.visualDistance(d, 0, 1, 3, 1, 3), 3);
+    CHECK_EQ(idx.visualDistance(d, 3, 1, 0, 1, 3), -3);
+    CHECK_EQ(idx.visualDistance(d, 2, 0, 2, 0, 3), 0);
+    CHECK_EQ(idx.visualDistance(d, 0, 0, 5, 5, 0), 0);
+    // Los offsets se normalizan igual que un ancla de viewport válida.
+    CHECK_EQ(idx.visualDistance(d, 3, 99, 0, 0, 20), -6);
+    CHECK_EQ(idx.visualDistance(d, 0, 0, 3, 99, 20), 6);
+    // Normalización en ambos extremos, misma línea y líneas distintas
+    // (incluye líneas fuera de la ventana y saturaciones en los bordes).
+    CHECK_EQ(idx.visualDistance(d, 5, -5, 5, 99, 20), 5);
+    CHECK_EQ(idx.visualDistance(d, 5, 99, 5, -5, 20), -5);
+    CHECK_EQ(idx.visualDistance(d, 5, 99, 5, 0, 3), -3);
+    CHECK_EQ(idx.visualDistance(d, 5, 99, 4, 50, 20), -6);
+    CHECK_EQ(idx.visualDistance(d, 4, 50, 5, 99, 20), 6);
+
+    softwrap::Index identity;
+    identity.ensure(d, 5, false, 0, 3);
+    CHECK(!identity.enabled());
+    CHECK_EQ(identity.visualDistance(d, 0, 0, 3, 0, 20), 3);
+    CHECK_EQ(identity.visualDistance(d, 3, 99, 0, 99, 20), -3);
+    CHECK_EQ(identity.visualDistance(d, 3, 99, 3, 0, 20), 0);
+
+    // Referencia independiente: filas globales materializadas en una ventana
+    // que cubre todo el documento. Prueba todos los pares de anclas y cortes.
+    softwrap::Index full;
+    CHECK(full.ensure(d, 5, true, 0, 100000));
+    std::vector<std::vector<int>> global(static_cast<size_t>(d.lineCount()));
+    int row = 0;
+    for (int line = 0; line < d.lineCount(); ++line) {
+        for (int off = 0; off < full.rowsInLine(line); ++off) {
+            global[static_cast<size_t>(line)].push_back(row++);
+        }
+    }
+    for (int fromLine = 0; fromLine < d.lineCount(); ++fromLine) {
+        for (int fromOffset = 0;
+             fromOffset < full.rowsInLine(fromLine); ++fromOffset) {
+            for (int toLine = 0; toLine < d.lineCount(); ++toLine) {
+                for (int toOffset = 0;
+                     toOffset < full.rowsInLine(toLine); ++toOffset) {
+                    const int expected =
+                        global[static_cast<size_t>(toLine)]
+                              [static_cast<size_t>(toOffset)] -
+                        global[static_cast<size_t>(fromLine)]
+                              [static_cast<size_t>(fromOffset)];
+                    for (int limit : {1, 2, 4, 100}) {
+                        CHECK_EQ(idx.visualDistance(
+                                     d, fromLine, fromOffset,
+                                     toLine, toOffset, limit),
+                                 std::clamp(expected, -limit, limit));
+                    }
+                }
+            }
+        }
+    }
+    CHECK_EQ(idx.windowRebuilds(), rebuilds);
+}
+
+TEST(softwrap_visual_distance_projects_outside_window_without_rebuild) {
+    Document d = docOf(std::vector<std::string>(100, std::string(30, 'a')));
+    softwrap::Index idx;
+    CHECK(idx.ensure(d, 12, true, 50, 3)); // 3 filas por línea
+    const int first = idx.firstLine();
+    const int end = idx.endLine();
+    const unsigned long long rebuilds = idx.windowRebuilds();
+    CHECK(!idx.coversLine(0));
+    CHECK(!idx.coversLine(1));
+
+    CHECK_EQ(idx.visualDistance(d, 0, 0, 1, 0, 4), 3);
+    CHECK_EQ(idx.visualDistance(d, 1, 0, 0, 0, 4), -3);
+    CHECK_EQ(idx.visualDistance(d, 0, 2, 1, 1, 4), 2);
+    CHECK_EQ(idx.visualDistance(d, 0, 0, 99, 0, 4), 4);
+    CHECK_EQ(idx.visualDistance(d, 99, 0, 0, 0, 4), -4);
+    CHECK_EQ(idx.firstLine(), first);
+    CHECK_EQ(idx.endLine(), end);
+    CHECK_EQ(idx.windowRebuilds(), rebuilds);
+}
+
 // Con la ventana cubriendo la línea, los nuevos mapeos deben coincidir con
 // rowAt()/firstRowOfLine() (no introducen una segunda semántica).
 TEST(softwrap_last_row_contract_inside_window) {

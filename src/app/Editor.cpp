@@ -1665,6 +1665,9 @@ void Editor::renderFrame() {
         std::optional<BracketPair> toRender =
             (state_ == State::Seleccion) ? std::nullopt : bracketPair_;
 
+        // Garantiza que el índice de wrap corresponda a la versión actual del
+        // documento antes de entregarlo al renderer
+        // (tambien en el camino rápido de scroll vertical).
         const softwrap::Index& idx = wrapFor(this, b);
         if (wrap) {
             renderer_->setWrapIndex(&idx);

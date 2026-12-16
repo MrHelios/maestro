@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
 #include <optional>
+
 #include "document/Document.h"
 #include "document/Position.h"
 #include "base/utf8.h"
@@ -199,6 +201,10 @@ public:
     int textWidth() const { return width_; }
     int lineCount() const { return lineCount_; }
     uint64_t instanceId() const { return instance_; }
+
+    // Versión del documento con la que se construyó/actualizó la ventana.
+    // Un índice solo es válido para proyecciones del documento si coincide con Document::version()
+    uint64_t version() const { return version_; }
 
     // Ventana de líneas lógicas cubierta por el índice: [firstLine, endLine).
     int firstLine() const { return firstLine_; }
@@ -550,6 +556,75 @@ public:
         return line != originLine || offset != originOffset;
     }
 
+    // Distancia con signo en filas visuales entre dos anclas del documento.
+    // Positivo si `to` está después de `from`; negativo si está antes.
+    // El resultado se satura a [-limit, limit]: al llegar a `limit` ya no hay
+    // solape reutilizable y no hace falta seguir proyectando líneas.
+    // Usa la ventana actual cuando cubre una línea y conteo al vuelo para el
+    // resto, sin modificar el índice ni materializar VisualRow.
+    // Cada linea proyectada se escanea solo hasta el tope necesario para decidir la
+    // saturación; el costo queda acotado por O(limit) líneas lógicas
+    // (cada una aporta al menos una fila visual).
+    int visualDistance(const Document& doc,
+                       int fromLine, int fromOffset,
+                       int toLine, int toOffset,
+                       int limit) const {
+        const int count = doc.lineCount();
+        if (count <= 0 || limit <= 0) return 0;
+
+        fromLine = std::clamp(fromLine, 0, count - 1);
+        toLine = std::clamp(toLine, 0, count - 1);
+        const int rawFromOffset = std::max(0, fromOffset);
+        const int rawToOffset = std::max(0, toOffset);
+
+        if (fromLine == toLine) {
+            const int cap = cappedAdd(std::max(rawFromOffset, rawToOffset), 1);
+            const int rows = rowsForLineCount(doc, fromLine, cap);
+            const int fromOff = std::clamp(rawFromOffset, 0, rows - 1);
+            const int toOff = std::clamp(rawToOffset, 0, rows - 1);
+            return static_cast<int>(std::clamp<std::int64_t>(
+                static_cast<std::int64_t>(toOff) - fromOff,
+                -static_cast<std::int64_t>(limit),
+                static_cast<std::int64_t>(limit)));
+        }
+
+        // Se acumula siempre hacia adelante y se aplica el signo al final.
+        // Así ambos sentidos comparten exactamente la misma contabilidad:
+        // filas restantes de la primera línea + líneas intermedias completas
+        // + filas ya consumidas de la última línea.
+        const bool forward = fromLine < toLine;
+        const int lowerLine = forward ? fromLine : toLine;
+        const int upperLine = forward ? toLine : fromLine;
+        const int rawLowerOffset = forward ? rawFromOffset : rawToOffset;
+        const int rawUpperOffset = forward ? rawToOffset : rawFromOffset;
+
+        // Para la línea inferior basta conocer las filas restantes hasta
+        // saturar en `limit`; el tope incluye el offset para que, si la línea
+        // es más corta que el offset pedido, el conteo termine exacto y se
+        // pueda clampear igual que con el total real.
+        const int lowerRows = rowsForLineCount(doc, lowerLine, cappedAdd(rawLowerOffset, limit));
+        const int lowerOffset = std::clamp(rawLowerOffset, 0, lowerRows - 1);
+        std::int64_t distance = lowerRows - lowerOffset;
+        if (distance >= limit) {
+            return forward ? limit : -limit;
+        }
+
+        // `rawUpperOffset + 1` filas bastan para saber cuántas filas de la
+        // última línea se suman (o para detectar que el offset se clampea).
+        const int upperRows = rowsForLineCount(doc, upperLine, cappedAdd(rawUpperOffset, 1));
+        const int upperOffset = std::clamp(rawUpperOffset, 0, upperRows - 1);
+
+        for (int line = lowerLine + 1; line < upperLine && distance < limit; ++line) {
+            const int need = static_cast<int>(limit - distance);
+            distance += rowsForLineCount(doc, line, need);
+        }
+        if (distance < limit) distance += upperOffset;
+
+        const int magnitude = static_cast<int>(std::min<std::int64_t>(
+            distance, static_cast<std::int64_t>(limit)));
+        return forward ? magnitude : -magnitude;
+    }
+
     // Cantidad de reconstrucciones completas de ventana realizadas por el indice
     // Útil para tests de navegación (no afecta la lógica).
     unsigned long long windowRebuilds() const { 
@@ -562,10 +637,91 @@ private:
         int rowCount = 0;
     };
 
+    static int cappedAdd(int a, int b) {
+        const std::int64_t sum = static_cast<std::int64_t>(a) + static_cast<std::int64_t>(b);
+        const int maxInt = std::numeric_limits<int>::max();
+        return sum > maxInt ? maxInt : static_cast<int>(sum);
+    }
+
+    // Calcula fin de la fila visual que empieza en `start`/`startCol`.
+    // Devuelve true si esa fila es la última de la línea lógica.
+    // Comparte la misma política de cortes (ASCII rápido, tabs, UTF-8 y espacios)
+    // entre makeRowsForLine() y rowsForLineCount().
+    bool scanRow(const std::string& line, int start, int startCol, int& endByte, int& endCol) const {
+        const int n = static_cast<int>(line.size());
+        const int limitCol = startCol + width_;
+        int i = start;
+        int col = startCol;
+        int lastBreakByte = -1;
+        int lastBreakCol = -1;
+
+        while (i < n) {
+            // Fast-path ASCII sin tabs: 8 columnas = 8 bytes. Si el bloque
+            // tiene espacios, el ultimo sigue siendo un punto de corte valido
+            // (se resuelve por offset dentro del bloque).
+            if (i + 8 <= n && col + 8 <= limitCol) {
+                uint64_t v;
+                std::memcpy(&v, line.data() + i, 8);
+                if (utf8::detail::asciiNoTab8(v)) {
+                    // spaces8 puede dar falsos positivos por el borrow del
+                    // truco haszero; se usa solo como prefiltro y se
+                    // confirma el byte exacto antes de mover el corte.
+                    if (utf8::detail::spaces8(v) != 0) {
+                        for (int p = 7; p >= 0; --p) {
+                            if (line[i + p] == ' ') {
+                                lastBreakByte = i + p + 1;
+                                lastBreakCol = col + p + 1;
+                                break;
+                            }
+                        }
+                    }
+                    col += 8;
+                    i += 8;
+                    continue;
+                }
+            }
+            int w = utf8::cellWidth(line, i, n);
+            if (line[i] == '\t') {
+                w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
+            }
+            if (col + w > limitCol) break;
+
+            col += w;
+            int next = i + utf8::cellLen(line, i, n);
+
+            if (line[i] == ' ' || line[i] == '\t') {
+                lastBreakByte = next;
+                lastBreakCol = col;
+            }
+            i = next;
+        }
+
+        if (i >= n) {
+            endByte = n;
+            endCol = col;
+        } else if (lastBreakByte > start) {
+            endByte = lastBreakByte;
+            endCol = lastBreakCol;
+        } else {
+            if (i == start) {
+                int w = utf8::cellWidth(line, i, n);
+                if (line[i] == '\t') {
+                    w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
+                }
+                endByte = i + utf8::cellLen(line, i, n);
+                endCol = col + w;
+            } else {
+                endByte = i;
+                endCol = col;
+            }
+        }
+        return endByte >= n;
+    }
+
     // Construye las filas visuales de UNA línea lógica escribiendo directamente
-    // en `rows` (se limpia primero). No toca el estado del índice: lo usan
-    // rebuildWindow(), updateLine() y los cálculos al vuelo. Escribir sobre un
-    // vector reutilizable evita una asignación por línea proyectada.
+    // en `rows` (se limpia primero). No toca el estado del índice:
+    // lo usan rebuildWindow(), updateLine() y los cálculos al vuelo.
+    // Escribir sobre un vector reutilizable evita una asignación por línea proyectada.
     void makeRowsForLine(int lineIdx, const std::string& line, std::vector<VisualRow>& rows) const {
         rows.clear();
         const int n = static_cast<int>(line.size());
@@ -579,81 +735,41 @@ private:
         bool first = true;
 
         while (start < n) {
-            const int limitCol = startCol + width_;
-            int i = start;
-            int col = startCol;
-            int lastBreakByte = -1;
-            int lastBreakCol = -1;
-
-            while (i < n) {
-                // Fast-path ASCII sin tabs: 8 columnas = 8 bytes. Si el bloque
-                // tiene espacios, el ultimo sigue siendo un punto de corte
-                // valido (se resuelve por offset dentro del bloque).
-                if (i + 8 <= n && col + 8 <= limitCol) {
-                    uint64_t v;
-                    std::memcpy(&v, line.data() + i, 8);
-                    if (utf8::detail::asciiNoTab8(v)) {
-                        // spaces8 puede dar falsos positivos por el borrow del
-                        // truco haszero; se usa solo como prefiltro y se
-                        // confirma el byte exacto antes de mover el corte.
-                        if (utf8::detail::spaces8(v) != 0) {
-                            for (int p = 7; p >= 0; --p) {
-                                if (line[i + p] == ' ') {
-                                    lastBreakByte = i + p + 1;
-                                    lastBreakCol = col + p + 1;
-                                    break;
-                                }
-                            }
-                        }
-                        col += 8;
-                        i += 8;
-                        continue;
-                    }
-                }
-                int w = utf8::cellWidth(line, i, n);
-                if (line[i] == '\t') {
-                    w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
-                }
-                if (col + w > limitCol) break;
-
-                col += w;
-                int next = i + utf8::cellLen(line, i, n);
-
-                if (line[i] == ' ' || line[i] == '\t') {
-                    lastBreakByte = next;
-                    lastBreakCol = col;
-                }
-                i = next;
-            }
-
             int endByte, endCol;
-            if (i >= n) {
-                endByte = n;
-                endCol = col;
-            } else if (lastBreakByte > start) {
-                endByte = lastBreakByte;
-                endCol = lastBreakCol;
-            } else {
-                if (i == start) {
-                    int w = utf8::cellWidth(line, i, n);
-                    if (line[i] == '\t') {
-                        w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
-                    }
-                    endByte = i + utf8::cellLen(line, i, n);
-                    endCol = col + w;
-                } else {
-                    endByte = i;
-                    endCol = col;
-                }
-            }
-
-            const bool last = (endByte >= n);
+            const bool last =
+                scanRow(line, start, startCol, endByte, endCol);
             rows.push_back(VisualRow{lineIdx, start, endByte, startCol, endCol,
                                      first, last});
             start = endByte;
             startCol = endCol;
             first = false;
         }
+    }
+
+    // Cuenta filas visuales de `line` sin materializar VisualRow. Si la línea
+    // tiene al menos `cap` filas devuelve `cap` y deja de escanear;
+    // si no, devuelve el total exacto. `cap` debe ser >= 1.
+    int rowsForLineCount(const Document& doc, int line, int cap) const {
+        if (line < 0 || line >= doc.lineCount()) return 0;
+        if (!enabled_) return 1;
+        cap = std::max(1, cap);
+        if (coversLine(line)) return std::min(rowsInLine(line), cap);
+        const std::string& s = doc.lineAt(line);
+        if (s.empty()) return 1;
+        const int n = static_cast<int>(s.size());
+        int rows = 0;
+        int start = 0;
+        int startCol = 0;
+        while (start < n) {
+            ++rows;
+            if (rows >= cap) return rows;
+            int endByte, endCol;
+            const bool last = scanRow(s, start, startCol, endByte, endCol);
+            if (last) break;
+            start = endByte;
+            startCol = endCol;
+        }
+        return rows;
     }
 
     // Filas visuales de `line`: apunta a la ventana actual o a `tmp` si hay

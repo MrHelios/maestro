@@ -68,6 +68,9 @@ public:
 
     // Establece el índice de soft-wrap para el buffer activo.
     // Se usa por FrameBuilder para renderizado con wrap.
+    // El índice debe estar actualizado (ensure()) a la versión actual de
+    // `doc` y a la ventana del `viewport` del render; el Editor lo garantiza
+    // con wrapFor() inmediatamente antes de renderScreenDiff().
     virtual void setWrapIndex(const softwrap::Index* idx) = 0;
 
     // Columnas del área de contenido reservadas al scrollbar overlay (rail

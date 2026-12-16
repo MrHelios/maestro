@@ -1,11 +1,10 @@
-#include "rendering/gui/GuiRenderer.h"
-
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <string_view>
 #include <utility>
 
+#include "rendering/gui/GuiRenderer.h"
 #include "rendering/RenderUtil.h"
 #include "rendering/gui/GuiTitleBar.h"
 #include "base/utf8.h"
@@ -16,7 +15,7 @@
 namespace {
 // Establece explícitamente el estado gráfico que necesita cualquier camino
 // que pinte (o lea) sobre un framebuffer: target, viewport y clip rect por
-// defecto, sin depender de operaciones gráficas previas (Paso B.1).
+// defecto, sin depender de operaciones gráficas previas.
 // Devuelve false si alguna operación falla; el llamador abandona el camino
 // rápido y recurre a un fallback seguro (render completo).
 bool prepareFramebufferTarget(SDL_Renderer* r, SDL_Texture* fb) {
@@ -32,6 +31,7 @@ bool prepareFramebufferTarget(SDL_Renderer* r, SDL_Texture* fb) {
 GuiRenderer::GuiRenderer(const GuiOptions& opts) : options_(opts) {
     if (opts.theme == GuiTheme::Light) dark_ = false;
 }
+
 GuiRenderer::~GuiRenderer() {
     // Vaciar los cachés de texturas ANTES de que se destruya el renderer
     // (font_ es miembro y se destruye tras este cuerpo). SDL_DestroyRenderer
@@ -353,6 +353,9 @@ void GuiRenderer::invalidateCache() {
 
 void GuiRenderer::resetIncrementalState() const {
     contentTop_ = -1;
+    contentTopOffset_ = 0;
+    contentWrap_ = false;
+    contentWrapWidth_ = 0;
     contentLeft_ = -1;
     contentVpWidth_ = -1;
     contentVpHeight_ = -1;
@@ -1544,11 +1547,12 @@ bool GuiRenderer::tryFastCursorMove(
     // No basta con pintar menos filas después de buildFrame(): este camino
     // tampoco CONSTRUYE ni copia los segmentos de las filas que no cambiaron.
     // Con Soft Wrap una línea lógica ocupa varias filas visuales y el mapeo
-    // `fila relativa = docLine - viewport.top` deja de ser válido; el camino
-    // rápido no puede reconstruir las continuaciones que cambian de
-    // CurrentLine. Se desactiva hasta implementar rangos por índice visual.
-    if (frameBuilder_.isWrapEnabled(wrapIndex_)) return false;
+    // `fila relativa = docLine - viewport.top` deja de ser válido; cursor-move
+    // sigue declinando en esta fase. También hay que rechazar la transición
+    // wrap -> sin wrap: el caché anterior estaría indexado por filas visuales.
+    const bool wrap = frameBuilder_.isWrapEnabled(wrapIndex_);
     if (!contentHasCache_) return false;
+    if (wrap || wrap != contentWrap_) return false;
     // El layout completo (incluye chrome) debe coincidir con el cacheado.
     // Un resize que cambie solo las filas de chrome (p.ej. 3 filas totales ->
     // 2 filas totales: content=1 en ambos, chrome 2->1) no se detectaría
@@ -1803,22 +1807,22 @@ bool GuiRenderer::prepareFastVerticalScroll(
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
         return false;
-    // Precondiciones del scroll vertical sin soft-wrap. Si alguna falla,
-    // false SIN mutar: el caller cae al camino completo. Con Soft Wrap
-    // `viewport.top` es una línea lógica y `topOffset` la fila visual dentro
-    // de ella: rotar `contentRows_` como docLine+delta y construir "la línea
-    // entrante" no es válido si topOffset cambió dentro de una línea larga.
-    // Se desactiva hasta implementar rangos por índice visual.
-    if (frameBuilder_.isWrapEnabled(wrapIndex_)) return false;
+    // Toda precondición se valida antes de mutar snapshots/estado: si alguna
+    // falla, el caller cae al camino completo. En wrap las filas del caché se
+    // indexan desde un ancla visual, no como contentTop_ + i.
+    const bool wrap = frameBuilder_.isWrapEnabled(wrapIndex_);
     if (!contentHasCache_) return false;
+    if (wrap != contentWrap_) return false;
     // El layout completo (incluye chrome) debe coincidir con el cacheado.
     // Un resize que cambie solo las filas de chrome (p.ej. 3 filas totales ->
     // 2 filas totales: content=1 en ambos, chrome 2->1) no se detectaría
     // solo por viewport.height.
     if (!sameLayout(layout, contentLayout_)) return false;
-    const int delta = viewport.top - contentTop_;
-    const int deltaOff = viewport.topOffset - contentTopOffset_;
-    if (delta == 0 || deltaOff != 0) return false;
+    if (!wrap) {
+        const int delta = viewport.top - contentTop_;
+        const int deltaOff = viewport.topOffset - contentTopOffset_;
+        if (delta == 0 || deltaOff != 0) return false;
+    }
     // Selección/búsqueda/bracket: se admiten si son IGUALES a las cacheadas
     // (el overlay es función de docLine y la rotación lo preserva); cualquier
     // cambio invalida el camino rápido.
@@ -1842,7 +1846,7 @@ bool GuiRenderer::prepareFastVerticalScroll(
         return false;
     }
     const FrameBuilder::EditorGeometry g =
-        frameBuilder_.editorGeometry(doc, layout, nullptr, markerCols);
+        frameBuilder_.editorGeometry(doc, layout, wrapIndex_, markerCols);
     const int cw = font_.cellW();
     const int ch = font_.cellH();
     if (cw != contentCellW_ || ch != contentCellH_ ||
@@ -1854,6 +1858,36 @@ bool GuiRenderer::prepareFastVerticalScroll(
         static_cast<int>(contentRows_.size()) != H ||
         static_cast<int>(lastContentRows_.size()) != H) {
         return false;
+    }
+
+    int delta = viewport.top - contentTop_;
+    int visualBase = 0;
+    if (wrap) {
+        if (!wrapIndex_) return false;
+        const int textWidth = std::max(0, g.layout.content.width - g.gutterW);
+        // sameLayout + mismos markerCols/lineCount ya fijan textWidth. Guardar
+        // también el ancho del índice detecta un índice externo incompatible.
+        // La versión es imprescindible además de la identidad/cantidad de
+        // líneas: una edición puede conservar lineCount() y el ancho pero
+        // cambiar el reparto de filas visuales. Sin esta criba,
+        // visualDistance() (que proyecta el doc actual) y rowAt() (que lee
+        // esta ventana cacheada) describirían proyecciones distintas.
+        if (wrapIndex_->version() != doc.version() ||
+            wrapIndex_->textWidth() != contentWrapWidth_ ||
+            wrapIndex_->textWidth() != textWidth ||
+            wrapIndex_->instanceId() != doc.instanceId() ||
+            wrapIndex_->lineCount() != doc.lineCount()) {
+            return false;
+        }
+        const int topLine = std::clamp(
+            viewport.top, 0, std::max(0, doc.lineCount() - 1));
+        visualBase = wrapIndex_->firstRowOfViewport(topLine,
+                                                    viewport.topOffset);
+        if (visualBase < 0) return false;
+        delta = wrapIndex_->visualDistance(
+            doc, contentTop_, contentTopOffset_, topLine,
+            viewport.topOffset, H);
+        if (delta == 0) return false;
     }
 #ifdef HAVE_SDL2
     // Igual que el camino de cursor-move: sin superficie persistente no hay
@@ -1881,6 +1915,7 @@ bool GuiRenderer::prepareFastVerticalScroll(
     out.markerCols = markerCols;
     out.gitEpoch = gitEpoch;
     out.delta = delta;
+    out.visualBase = visualBase;
     out.contentHeight = H;
     out.chromeDirty = !chromeSame;
     return true;
@@ -1904,6 +1939,9 @@ bool GuiRenderer::tryFastVerticalScroll(
     const FrameCursor& next = ctx.next;
     const int delta = ctx.delta;
     const int H = ctx.contentHeight;
+    const bool wrap = g.wrapEnabled;
+    const softwrap::Index* wrapIdx = g.wrapIndex;
+    const int visualBase = ctx.visualBase;
     const int absDelta = delta < 0 ? -delta : delta;
     // Se usan en el preflight SDL y también para publicar contentCellW_/H_
     // más abajo, incluso en el camino sin SDL (caché/snapshot headless).
@@ -1944,10 +1982,7 @@ bool GuiRenderer::tryFastVerticalScroll(
                                     : std::nullopt;
     std::optional<Normalized> bracketOpen, bracketClose;
     FrameBuilder::normalizeBracketPair(bracketPair, bracketOpen, bracketClose);
-    auto buildSnap = [&](int docLine) {
-        StyledRow sr = frameBuilder_.buildContentRow(
-            doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
-            docLine, g.gutter, textWidth, gitMarks);
+    auto snapshotOf = [](const StyledRow& sr) {
         GuiContentRow gr;
         gr.isCurrentLine = sr.isCurrentLine;
         gr.gitMark = sr.gitMark;
@@ -1962,19 +1997,42 @@ bool GuiRenderer::tryFastVerticalScroll(
         }
         return gr;
     };
+    auto buildRowSnap = [&](int rel) {
+        if (wrap) {
+            const softwrap::VisualRow vr =
+                wrapIdx->rowAt(visualBase + rel);
+            return snapshotOf(frameBuilder_.buildContentRow(
+                doc, cursor, viewport, sel, searchSel, bracketOpen,
+                bracketClose, vr, g.gutter, textWidth, gitMarks));
+        }
+        return snapshotOf(frameBuilder_.buildContentRow(
+            doc, cursor, viewport, sel, searchSel, bracketOpen, bracketClose,
+            viewport.top + rel, g.gutter, textWidth, gitMarks));
+    };
     // SyntaxCache: asegurar de antemano hasta la última línea visible, igual
-    // que buildFrame() con wrap (evita ensureValid repetidos por fila).
+    // que buildFrame(). Con wrap hay que mirar los VisualRow: top + H no es
+    // una cota de líneas documentales cuando hay continuaciones.
     {
         const int lineCount = doc.lineCount();
-        if (lineCount > 0) {
-            const int lastVisible = viewport.top + H - 1;
-            const int lastValid = std::min(lastVisible, lineCount - 1);
-            if (lastValid >= 0) {
-                const int need = lastValid + 1;
-                auto& cache = frameBuilder_.activeCache();
-                if (!cache.isValidThrough(need)) {
-                    const_cast<SyntaxCache&>(cache).ensureValid(doc, need);
+        int maxDocLineNeeded = -1;
+        if (wrap) {
+            for (int r = 0; r < H; ++r) {
+                const int windowRow = visualBase + r;
+                if (windowRow >= wrapIdx->rowCount()) break;
+                const softwrap::VisualRow vr = wrapIdx->rowAt(windowRow);
+                if (vr.docLine >= 0 && vr.docLine < lineCount) {
+                    maxDocLineNeeded = std::max(maxDocLineNeeded, vr.docLine);
                 }
+            }
+        } else if (lineCount > 0) {
+            maxDocLineNeeded =
+                std::min(viewport.top + H - 1, lineCount - 1);
+        }
+        const int need = maxDocLineNeeded + 1;
+        if (need > 0) {
+            auto& cache = frameBuilder_.activeCache();
+            if (!cache.isValidThrough(need)) {
+                const_cast<SyntaxCache&>(cache).ensureValid(doc, need);
             }
         }
     }
@@ -1982,16 +2040,15 @@ bool GuiRenderer::tryFastVerticalScroll(
     if (fullPageReplace) {
         // Sin solape: construir directamente las H filas nuevas.
         for (int i = 0; i < H; ++i) {
-            contentRows_[static_cast<size_t>(i)] =
-                buildSnap(viewport.top + i);
+            contentRows_[static_cast<size_t>(i)] = buildRowSnap(i);
             lastContentRows_[static_cast<size_t>(i)] =
                 contentRows_[static_cast<size_t>(i)];
             dirty[static_cast<size_t>(i)] = 1;
         }
     } else {
-        // Rotación de snapshots: la entrada i pasa a representar
-        // docLine = viewport.top + i (el contenido es función de docLine:
-        // texto, gutter, sintaxis y overlays se preservan al rotar).
+        // Rotación de snapshots: sin wrap la entrada i pasa a representar
+        // viewport.top + i; con wrap representa la fila visual i desde la
+        // nueva ancla. En ambos casos texto, sintaxis y overlays se preservan.
         // Solo movimientos O(H) sin allocs (los strings ya son dueños).
         if (delta > 0) {
             for (int i = 0; i + delta < H; ++i) {
@@ -2014,8 +2071,7 @@ bool GuiRenderer::tryFastVerticalScroll(
             return rel < -delta;
         };
         auto buildEntering = [&](int rel) {
-            contentRows_[static_cast<size_t>(rel)] =
-                buildSnap(viewport.top + rel);
+            contentRows_[static_cast<size_t>(rel)] = buildRowSnap(rel);
             lastContentRows_[static_cast<size_t>(rel)] =
                 contentRows_[static_cast<size_t>(rel)];
             dirty[static_cast<size_t>(rel)] = 1;
@@ -2026,17 +2082,27 @@ bool GuiRenderer::tryFastVerticalScroll(
             for (int i = 0; i < -delta; ++i) buildEntering(i);
         }
         // Filas por CurrentLine vieja/nueva si siguen visibles y no son
-        // entrantes. Reconstruir y comparar como en el scroll de una línea.
-        const int lines[2] = {contentCursorLine_, cursor.line};
-        for (int li = 0; li < 2; ++li) {
-            const int rel = lines[li] - viewport.top;
-            if (rel < 0 || rel >= H || isEntering(rel)) continue;
-            GuiContentRow gr = buildSnap(viewport.top + rel);
+        // entrantes. Con wrap una línea lógica puede aportar varias filas:
+        // hay que revisar TODAS sus continuaciones, no solo una fila relativa.
+        auto rebuildCurrentRow = [&](int rel) {
+            if (rel < 0 || rel >= H || isEntering(rel)) return;
+            GuiContentRow gr = buildRowSnap(rel);
             if (gr != contentRows_[static_cast<size_t>(rel)]) {
                 contentRows_[static_cast<size_t>(rel)] = gr;
                 lastContentRows_[static_cast<size_t>(rel)] = gr;
                 dirty[static_cast<size_t>(rel)] = 1;
             }
+        };
+        if (wrap) {
+            for (int rel = 0; rel < H; ++rel) {
+                const int docLine = wrapIdx->rowAt(visualBase + rel).docLine;
+                if (docLine == contentCursorLine_ || docLine == cursor.line) {
+                    rebuildCurrentRow(rel);
+                }
+            }
+        } else {
+            const int lines[2] = {contentCursorLine_, cursor.line};
+            for (int line : lines) rebuildCurrentRow(line - viewport.top);
         }
     }
     // Cursor: borrar la vieja + dibujar la nueva (misma regla que el camino
@@ -2053,6 +2119,16 @@ bool GuiRenderer::tryFastVerticalScroll(
                next.shape == FrameCursorShape::Bar &&
                next.cell.valid()) {
         markCursorRow(dirty, g.layout, next);
+    }
+    if (!fullPageReplace && prevContent.visible && prevContent.cell.valid() &&
+        (wrap || cursorChanged)) {
+        // El scroll-blit también arrastra los píxeles del cursor viejo. Su
+        // fila en el destino es oldRow - delta. Con wrap hay que limpiarla
+        // incluso si next == prev: el cursor pudo cambiar de continuación y
+        // conservar la misma celda física, dejando el residual en otra fila.
+        FrameCursor shiftedPrev = prevContent;
+        shiftedPrev.cell.row -= delta;
+        markCursorRow(dirty, g.layout, shiftedPrev);
     }
     int repainted = 0, skipped = 0;
     for (char d : dirty) (d ? repainted : skipped) += 1;
@@ -2079,6 +2155,10 @@ bool GuiRenderer::tryFastVerticalScroll(
     lastIsList_ = false;
     contentTop_ = viewport.top;
     contentTopOffset_ = viewport.topOffset;
+    contentWrap_ = frameBuilder_.isWrapEnabled(wrapIndex_);
+    contentWrapWidth_ = contentWrap_ && wrapIndex_
+        ? wrapIndex_->textWidth()
+        : 0;
     contentLeft_ = viewport.left;
     contentVpWidth_ = viewport.width;
     contentVpHeight_ = viewport.height;
@@ -2330,14 +2410,14 @@ void GuiRenderer::renderScreenDiff(
     // Camino rápido (etapa ↑/↓ sin scroll): evita buildFrame() completo si
     // solo se movió el cursor sobre el mismo viewport sin cambios. Si lo
     // resuelve, ya actualizó cachés/stats/snapshots y pintó; si no, se cae al
-    // camino completo de abajo sin haber mutado nada. Los fast paths se
-    // autodescartan con Soft Wrap activo (ver sus precondiciones).
+    // camino completo de abajo sin haber mutado nada. Cursor-move sigue
+    // autodescartándose con Soft Wrap activo (ver sus precondiciones).
     if (tryFastCursorMove(doc, cursor, viewport, filename, modified, chrome,
                           selection, searchHighlight, bracketPair, layoutEff,
                           gitMarks)) {
         return;
     }
-    // Camino rápido de scroll vertical (cualquier delta, sin soft-wrap):
+    // Camino rápido de scroll vertical (cualquier delta, con o sin wrap):
     // rota snapshots si hay solape o reconstruye las H filas si no lo hay.
     // Mismas garantías de equivalencia; el pintado sale del caché persistente.
     if (tryFastVerticalScroll(doc, cursor, viewport, filename, modified,
@@ -2378,8 +2458,14 @@ void GuiRenderer::renderScreenDiff(
     // P2-resize: la celda física forma parte de la validez (ver header).
     const bool metricsSame = contentHasCache_ && contentCellW_ == cw &&
                              contentCellH_ == ch;
+    const bool wrapEnabled = frameBuilder_.isWrapEnabled(wrapIndex_);
+    const int wrapWidth = wrapEnabled && wrapIndex_
+        ? wrapIndex_->textWidth()
+        : 0;
     const bool full = !contentHasCache_ || !layoutSame ||
                       contentDark_ != dark_ || !metricsSame ||
+                      contentWrap_ != wrapEnabled ||
+                      contentWrapWidth_ != wrapWidth ||
                       contentMarkerCols_ != markerCols ||
                       contentGitEpoch_ != gitEpoch;
     bool chromeDirty = full || !chromeSame;
@@ -2428,6 +2514,8 @@ void GuiRenderer::renderScreenDiff(
     // nunca podría validar sus precondiciones.
     contentTop_ = viewport.top;
     contentTopOffset_ = viewport.topOffset;
+    contentWrap_ = frameBuilder_.isWrapEnabled(wrapIndex_);
+    contentWrapWidth_ = contentWrap_ && wrapIndex_ ? wrapIndex_->textWidth() : 0;
     contentLeft_ = viewport.left;
     contentVpWidth_ = viewport.width;
     contentVpHeight_ = viewport.height;
@@ -2448,9 +2536,9 @@ void GuiRenderer::renderScreenDiff(
         lastCaptureValid_ = false;
         SDL_Renderer* r = static_cast<SDL_Renderer*>(sdlRenderer_);
         const GuiColor bg = guichrome::background(dark_);
-        // P1: el parcial pinta sobre el framebuffer persistente (las filas
-        // limpias conservan sus píxeles AHÍ, no en el backbuffer). Después se
-        // compone a ventana con clear+copia+Present: el backbuffer nunca se lee.
+        // el parcial pinta sobre el framebuffer persistente
+        // (las filas limpias conservan sus píxeles AHÍ, no en el backbuffer).
+        // Despues se compone a ventana con clear+copia+Present: el backbuffer nunca se lee.
         int wPx = 0, hPx = 0, capW = 0, capH = 0;
         bool fbFresh = false;
         SDL_Texture* fb = nullptr;

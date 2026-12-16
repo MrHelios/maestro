@@ -51,9 +51,14 @@
 //   gui_sdl_scroll_pagina_fb_falla_declina_y_presenta_frame_actual
 //   gui_sdl_framebuffer_recreado_repinta_imagen_completa
 //   gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto
-//   gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto
-//   gui_diff_softwrap_topoffset_changes_force_full_frame
+//   gui_diff_softwrap_scroll_camino_rapido_y_paridad_dto
+//   gui_diff_softwrap_topoffset_camino_rapido_y_paridad_dto
+//   gui_diff_softwrap_paginas_lineas_cortas_paridad_dto
+//   gui_diff_softwrap_paginas_clamp_paridad_dto
+//   gui_diff_softwrap_lineas_largas_topoffset_paridad_dto
+//   gui_diff_softwrap_indice_desactualizado_declina_y_paridad_dto
 //   gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full
+//   gui_diff_sdl_softwrap_cursor_post_blit_paridad_pixeles
 //   gui_diff_runloop_font_explicita_fallida_retorna_1_y_limpia
 //   gui_diff_renderer_ciclo_vida_hidpi_tallas_esperadas
 //
@@ -62,15 +67,14 @@
 //   - sin cambios no se repinta ninguna fila;
 //   - siempre fuerzan frame completo: el primer frame, una invalidación
 //     explícita, un cambio de tema, un resize, un cambio de métricas físicas
-//     (aunque la grilla en celdas sea igual), un cambio de topOffset de soft
+//     (aunque la grilla en celdas sea igual), un cambio de modo/ancho de soft
 //     wrap y la recreación del framebuffer;
 //   - editor y cada modal tienen caché propia: 
 //     alternar entre ellos no invalida la del otro ni provoca repintados innecesarios;
-//   - los caminos rápidos (cursor-move con el mismo top, scroll vertical de
-//     cualquier delta sin soft-wrap) dejan el mismo snapshot, chrome y cursor
-//     que el camino completo; con selección cambiada, soft wrap, cambios de
-//     documento/layout/lenguaje declinan al camino completo y el resultado
-//     sigue siendo correcto;
+//   - los caminos rápidos (cursor-move sin wrap con el mismo top, scroll
+//     vertical de cualquier delta con o sin soft-wrap) dejan el mismo snapshot,
+//     chrome y cursor que el camino completo; con selección cambiada o cambios
+//     de documento/layout/lenguaje declinan y el resultado sigue siendo correcto;
 //   - si falla la adquisición de una superficie (origen o destino), la caché
 //     se invalida y el siguiente frame se reconstruye completo e idéntico a un
 //     render limpio; el frame actual nunca queda con la imagen vieja;
@@ -129,8 +133,10 @@ ChromeRequest navChrome() {
 }
 
 void renderDoc(GuiRenderer& gui, NullTestSink& sink, Document& doc,
-               Cursor& cur, Viewport& vp, const ChromeRequest& cr) {
-    gui.renderScreenDiff(doc, cur, vp, "t.txt", false, cr, sink, std::nullopt, std::nullopt, std::nullopt);
+               Cursor& cur, Viewport& vp, const ChromeRequest& cr,
+               const std::string& filename = "t.txt") {
+    gui.renderScreenDiff(doc, cur, vp, filename, false, cr, sink,
+                         std::nullopt, std::nullopt, std::nullopt);
 }
 
 bool contains(const std::string& hay, const std::string& needle) {
@@ -160,14 +166,15 @@ void captureContent(GuiRenderer& gui, std::vector<std::string>& plain,
 // Deja el renderer con el frame completo de referencia.
 void checkFastScrollParity(GuiRenderer& gui, NullTestSink& sink, Document& doc,
                            Cursor& cur, Viewport& vp,
-                           const ChromeRequest& cr) {
+                           const ChromeRequest& cr,
+                           const std::string& filename = "t.txt") {
     CHECK(!gui.lastWasFull());
     const std::vector<GuiContentRow> fastRows = gui.lastContentRows();
     const ChromeData fastChrome = gui.lastChrome();
     const StyleRole fastAccent = gui.lastAccent();
     const FrameCursor fastCursor = gui.lastCursor();
     gui.invalidateCache();
-    renderDoc(gui, sink, doc, cur, vp, cr);
+    renderDoc(gui, sink, doc, cur, vp, cr, filename);
     CHECK(gui.lastWasFull());
     CHECK(gui.lastContentRows() == fastRows);
     CHECK(gui.lastChrome() == fastChrome);
@@ -1900,12 +1907,10 @@ TEST(gui_diff_softwrap_cursor_move_fuerza_completo_y_paridad_dto) {
     }
 }
 
-// Soft Wrap + scroll: 
-// `viewport.top` avanza una LÍNEA LÓGICA.
-// Rotar snapshots como docLine+1 y construir `top + H - 1` como línea
-// documental reconstruiría la fila equivocada (y perdería continuaciones).
-// El camino rápido debe declinar y coincidir con el frame completo.
-TEST(gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto) {
+// Soft Wrap + scroll: top avanza una línea lógica, pero el caché rota por la
+// distancia visual real (las tres filas de L0). Las entrantes salen del índice
+// de destino y CurrentLine conserva todas sus continuaciones.
+TEST(gui_diff_softwrap_scroll_camino_rapido_y_paridad_dto) {
     GuiRenderer gui;
     NullTestSink sink;
     Document doc;
@@ -1933,34 +1938,20 @@ TEST(gui_diff_softwrap_scroll_fuerza_completo_y_paridad_dto) {
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto scrolled = instrument::snapshotAndReset();
     instrument::enable(false);
-    // frame completo, no O(1)
-    CHECK_EQ(scrolled.renderEditorRow, 6u);  
+    CHECK_EQ(scrolled.buildScreen, 0u);  // no se construyó un Frame completo
+    CHECK(!gui.lastWasFull());
+    // Delta visual +3: tres entrantes + CurrentLine nueva en la fila 0.
+    CHECK_EQ(scrolled.renderEditorRow, 4u);
     // La nueva fila 0 es la línea L1 ("corta"), no la continuación de L0.
     CHECK(gui.lastContentRows()[0].isCurrentLine);
     CHECK(contains(gui.lastContentRows()[0].plain(), "corta"));
     
-    std::vector<std::string> fastPlain;
-    std::vector<bool> fastCur;
-    captureContent(gui, fastPlain, fastCur);
-    const std::vector<GuiContentRow> fastRowsScrolled = gui.lastContentRows();
-    gui.invalidateCache();
-    renderDoc(gui, sink, doc, cur, vp, navChrome());
-    CHECK(gui.lastWasFull());
-    CHECK_EQ(gui.lastContentRows().size(), fastPlain.size());
-    CHECK_EQ(gui.lastContentRows().size(), static_cast<size_t>(6));
-    CHECK(gui.lastContentRows() == fastRowsScrolled);
-    for (size_t i = 0; i < fastPlain.size(); ++i) {
-        CHECK_EQ(gui.lastContentRows()[i].plain(), fastPlain[i]);
-        CHECK_EQ(gui.lastContentRows()[i].isCurrentLine, fastCur[i]);
-    }
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
 }
 
-// Soft Wrap: 
-// cambiar solo topOffset (top constante) debe forzar frame completo, 
-// porque la primera fila visual del viewport se desplaza.
-// El fast path de GUI clavea por (top, topOffset, ...); 
-// un cambio de topOffset con top igual invalida el caché.
-TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
+// Soft Wrap: cambiar solo topOffset desplaza el ancla una fila visual. El
+// caché rota +1 y reconstruye la entrante y las continuaciones necesarias.
+TEST(gui_diff_softwrap_topoffset_camino_rapido_y_paridad_dto) {
     GuiRenderer gui;
     NullTestSink sink;
     Document doc;
@@ -1995,27 +1986,132 @@ TEST(gui_diff_softwrap_topoffset_changes_force_full_frame) {
     renderDoc(gui, sink, doc, cur, vp, navChrome());
     auto offsetChanged = instrument::snapshotAndReset();
     instrument::enable(false);
-    // Debe ser frame completo: topOffset cambió aunque top sea igual.
-    CHECK_EQ(offsetChanged.renderEditorRow, 6u);
+    CHECK_EQ(offsetChanged.buildScreen, 0u);
+    CHECK(!gui.lastWasFull());
+    // Una entrante + las dos continuaciones de L0 que siguen visibles.
+    CHECK_EQ(offsetChanged.renderEditorRow, 3u);
     // La primera fila mostrada es la continuación de L0, no L0 desde 0.
     CHECK(!contains(gui.lastContentRows()[0].plain(), std::string(16, 'a'))
           || gui.lastContentRows()[0].plain() != firstRows[0].plain());
 
-    // Paridad: renderizar dos veces con el mismo topOffset=1 debe dar el mismo resultado.
-    const auto secondRows = gui.lastContentRows();
-    gui.invalidateCache();
-    renderDoc(gui, sink, doc, cur, vp, navChrome());
-    CHECK(gui.lastWasFull());
-    CHECK_EQ(gui.lastContentRows().size(), secondRows.size());
-    CHECK(gui.lastContentRows() == secondRows);
-    for (size_t i = 0; i < secondRows.size(); ++i) {
-        CHECK_EQ(gui.lastContentRows()[i].plain(), secondRows[i].plain());
-        CHECK_EQ(gui.lastContentRows()[i].isCurrentLine, secondRows[i].isCurrentLine);
-    }
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
 }
 
-// Paridad de píxeles con Soft Wrap: 
-// movimiento dentro de una línea larga (continuaciones visibles) y scroll visual +1. 
+TEST(gui_diff_softwrap_paginas_lineas_cortas_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    std::vector<std::string> lines;
+    for (int i = 0; i < 40; ++i) {
+        lines.push_back("linea corta " + std::to_string(i));
+    }
+    doc.restore(lines);
+    Viewport vp = makeVp(6, 24);
+    Cursor cur;
+    cur.line = 1;
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    softwrap::Index idx;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    gui.setWrapIndex(&idx);
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(gui.lastWasFull());
+
+    auto page = [&](int top, int cursorLine) {
+        vp.top = top;
+        vp.topOffset = 0;
+        cur.line = cursorLine;
+        cur.col = 0;
+        CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+        renderDoc(gui, sink, doc, cur, vp, navChrome());
+        CHECK(!gui.lastWasFull());
+        checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
+    };
+    page(6, 8);   // PageDown: delta visual +6 == H, sin solape
+    page(0, 2);   // PageUp: delta visual -6 == H
+    page(12, 14); // salto mayor que una página: delta +12 > H
+    page(6, 8);   // vuelve con delta -6
+}
+
+TEST(gui_diff_softwrap_paginas_clamp_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    doc.restore(std::vector<std::string>(14, "linea"));
+    Viewport vp = makeVp(6, 24);
+    vp.top = 4;
+    Cursor cur;
+    cur.line = 5;
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    softwrap::Index idx;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    gui.setWrapIndex(&idx);
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(gui.lastWasFull());
+
+    auto clampedPage = [&](int top, int cursorLine) {
+        vp.top = top;
+        vp.topOffset = 0;
+        cur.line = cursorLine;
+        cur.col = 0;
+        CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+        renderDoc(gui, sink, doc, cur, vp, navChrome());
+        CHECK(!gui.lastWasFull());
+        CHECK(gui.lastRepainted() < vp.height);
+        checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
+    };
+    clampedPage(8, 9); // EOF: delta real +4 < H, rotación + entrantes
+    clampedPage(4, 5); // retroceso parcial: delta -4 < H
+    clampedPage(0, 1); // inicio: delta real -4 < H
+}
+
+TEST(gui_diff_softwrap_lineas_largas_topoffset_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    doc.restore({std::string(40, 'a'), "corta", std::string(40, 'b'),
+                 std::string(40, 'c'), std::string(40, 'd'), "fin"});
+    Viewport vp = makeVp(6, 24);
+    Cursor cur;
+    cur.col = 20;
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    softwrap::Index idx;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    gui.setWrapIndex(&idx);
+    renderDoc(gui, sink, doc, cur, vp, navChrome(), "notas.md");
+    CHECK(gui.lastWasFull());
+
+    // Las continuaciones viejas de L0 pierden CurrentLine y las tres de L2
+    // lo adquieren en el mismo scroll parcial.
+    vp.topOffset = 1;
+    cur.line = 2;
+    cur.col = 25;
+    idx.ensure(doc, textWidth, true, vp.top, vp.height);
+    renderDoc(gui, sink, doc, cur, vp, navChrome(), "notas.md");
+    CHECK(!gui.lastWasFull());
+    CHECK(!gui.lastContentRows()[0].isCurrentLine);
+    CHECK(!gui.lastContentRows()[1].isCurrentLine);
+    CHECK(gui.lastContentRows()[3].isCurrentLine);
+    CHECK(gui.lastContentRows()[4].isCurrentLine);
+    CHECK(gui.lastContentRows()[5].isCurrentLine);
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome(), "notas.md");
+
+    // Cambia la línea lógica top y ambas anclas tienen offset distinto de 0.
+    // (0,1) -> (2,1) son cuatro filas visuales: dos reutilizadas y cuatro entrantes.
+    vp.top = 2;
+    vp.topOffset = 1;
+    cur.line = 3;
+    cur.col = 20;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    renderDoc(gui, sink, doc, cur, vp, navChrome(), "notas.md");
+    CHECK(!gui.lastWasFull());
+    CHECK(gui.lastContentRows()[2].isCurrentLine);
+    CHECK(gui.lastContentRows()[3].isCurrentLine);
+    CHECK(gui.lastContentRows()[4].isCurrentLine);
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome(), "notas.md");
+}
+
+// Paridad de píxeles con Soft Wrap: movimiento dentro de una línea larga
+// (continuaciones visibles) y scroll por cambio de línea lógica top.
 // Si el fast path tratara las filas como líneas documentales, 
 // el parcial diferiría del frame completo.
 TEST(gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full) {
@@ -2060,9 +2156,15 @@ TEST(gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full) {
     CHECK(readSurfaceLocal(gui, movedFull));
     CHECK(movedFull == movedPx);
 
-    // Scroll visual +1, con la continuación de L0 como primera fila.
+    // Scroll por cambio de línea lógica top: delta visual +3 y camino rápido.
     vp.top = 1;
+    instrument::enable(true);
+    instrument::resetFrame();
     renderDoc(gui, sink, doc, cur, vp, navChrome());
+    const auto scrolledMetrics = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK_EQ(scrolledMetrics.buildScreen, 0u);
+    CHECK(!gui.lastWasFull());
     const std::vector<GuiContentRow> scrolledRows = gui.lastContentRows();
     std::vector<GuiColor> scrolledPx;
     if (!readSurfaceLocal(gui, scrolledPx)) SKIP("ReadPixels no disponible");
@@ -2076,6 +2178,129 @@ TEST(gui_diff_sdl_softwrap_fast_paths_paridad_pixeles_con_full) {
     std::vector<GuiColor> scrolledFull;
     CHECK(readSurfaceLocal(gui, scrolledFull));
     CHECK(scrolledFull == scrolledPx);
+#endif
+}
+
+TEST(gui_diff_softwrap_indice_desactualizado_declina_y_paridad_dto) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    Document doc;
+    doc.restore({std::string(40, 'a'), std::string(40, 'b'), "corta",
+                 std::string(40, 'c')});
+    Viewport vp = makeVp(6, 24);
+    Cursor cur;
+    cur.col = 20;
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    softwrap::Index idx;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    CHECK_EQ(idx.version(), doc.version());
+    gui.setWrapIndex(&idx);
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(gui.lastWasFull());
+
+    // Edición que conserva lineCount(), instancia y ancho, pero cambia el
+    // reparto de filas visuales de una línea. El índice NO se re-ensure()a:
+    // misma geometría/ventana que antes, versión desactualizada.
+    doc.restore({std::string(40, 'a'), "bb", "corta", std::string(40, 'c')});
+    CHECK_EQ(doc.lineCount(), 4);
+    CHECK(idx.version() != doc.version());
+    vp.top = 1;
+    cur.line = 1;
+    cur.col = 0;
+    instrument::enable(true);
+    instrument::resetFrame();
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    const auto afterEdit = instrument::snapshotAndReset();
+    instrument::enable(false);
+    // Este primer frame tras editar declina por versión de documento y
+    // reconstruye con buildFrame() (la caché queda ya en la versión actual,
+    // aunque el índice siga atrasado).
+    CHECK(afterEdit.buildScreen != 0u);
+
+    // Ahora la caché y doc comparten versión, pero wrapIndex_ no. Sin la
+    // precondición de versión del índice, visualDistance() proyectaría el doc
+    // nuevo mientras rowAt() leería las filas viejas y tomaría el fast path.
+    vp.top = 0;
+    cur.line = 0;
+    cur.col = 0;
+    instrument::enable(true);
+    instrument::resetFrame();
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    const auto staleIndex = instrument::snapshotAndReset();
+    instrument::enable(false);
+    CHECK(staleIndex.buildScreen != 0u);
+
+    // El flujo real del Editor vuelve a llamar ensure() (wrapFor) antes del
+    // render: el índice queda sincronizado y la paridad se recupera.
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    CHECK_EQ(idx.version(), doc.version());
+    gui.invalidateCache();
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(gui.lastWasFull());
+
+    // Con el índice al día, el siguiente scroll vuelve a usar el fast path y
+    // coincide con el frame completo.
+    vp.top = 1;
+    cur.line = 1;
+    cur.col = 0;
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(!gui.lastWasFull());
+    checkFastScrollParity(gui, sink, doc, cur, vp, navChrome());
+}
+
+TEST(gui_diff_sdl_softwrap_cursor_post_blit_paridad_pixeles) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummyLocal sdl;
+    if (!sdl.ok) SKIP("sin video dummy");
+    GuiRenderer gui;
+    gui.initForRenderer(sdl.ren);
+    gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
+    NullTestSink sink;
+    Document doc;
+    doc.restore({std::string(100, 'x')});
+    Viewport vp = makeVp(4, 24);
+    Cursor cur;
+    cur.col = 34; // tercera fila visual con textWidth=17: fila física 2
+    const int textWidth = vp.width - gutterWidth(doc.lineCount(), vp.width);
+    softwrap::Index idx;
+    CHECK(idx.ensure(doc, textWidth, true, vp.top, vp.height));
+    gui.setWrapIndex(&idx);
+    renderDoc(gui, sink, doc, cur, vp, navChrome());
+    CHECK(gui.lastWasFull());
+
+    auto transition = [&](int topOffset, int cursorCol) -> bool {
+        vp.topOffset = topOffset;
+        cur.col = cursorCol;
+        idx.ensure(doc, textWidth, true, vp.top, vp.height);
+        instrument::enable(true);
+        instrument::resetFrame();
+        renderDoc(gui, sink, doc, cur, vp, navChrome());
+        const auto metrics = instrument::snapshotAndReset();
+        instrument::enable(false);
+        CHECK_EQ(metrics.buildScreen, 0u);
+        CHECK(!gui.lastWasFull());
+        // El cursor cambia de continuación, pero permanece en la fila física 2.
+        CHECK(gui.lastCursor().visible);
+        CHECK_EQ(gui.lastCursor().cell.row, gui.lastLayout().content.row + 2);
+        const std::vector<GuiContentRow> fastRows = gui.lastContentRows();
+        std::vector<GuiColor> fastPixels;
+        if (!readSurfaceLocal(gui, fastPixels)) return false;
+
+        gui.invalidateCache();
+        renderDoc(gui, sink, doc, cur, vp, navChrome());
+        CHECK(gui.lastWasFull());
+        CHECK(gui.lastContentRows() == fastRows);
+        std::vector<GuiColor> fullPixels;
+        CHECK(readSurfaceLocal(gui, fullPixels));
+        CHECK(fullPixels == fastPixels);
+        return true;
+    };
+
+    // +1: el cursor viejo se copia a la fila 1; -1: se copia a la fila 3.
+    if (!transition(1, 51)) SKIP("ReadPixels no disponible");
+    if (!transition(0, 34)) SKIP("ReadPixels no disponible");
 #endif
 }
 
