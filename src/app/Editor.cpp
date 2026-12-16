@@ -583,26 +583,10 @@ void Editor::registerCommands() {
         }
     });
     commands_.registerCommand("cursor.pagina.arriba", [this] {
-        if (state_ == State::Seleccion && active().selectAllActive) return;  // no-op, como el teclado
-        if (state_ == State::Seleccion) {
-            beginSelection();
-            applyPage(-1);
-            return;
-        }
-        if (state_ == State::Navegacion || state_ == State::Interaccion) {
-            applyPage(-1);
-        }
+        applyPageCommand(-1, 1);
     });
     commands_.registerCommand("cursor.pagina.abajo", [this] {
-        if (state_ == State::Seleccion && active().selectAllActive) return;  // no-op, como el teclado
-        if (state_ == State::Seleccion) {
-            beginSelection();
-            applyPage(+1);
-            return;
-        }
-        if (state_ == State::Navegacion || state_ == State::Interaccion) {
-            applyPage(+1);
-        }
+        applyPageCommand(+1, 1);
     });
     commands_.registerCommand("vista.scroll.arriba", [this] {
         if (state_ == State::Seleccion && active().selectAllActive) return;  // no-op, como el teclado
@@ -2016,18 +2000,45 @@ void Editor::updateSelectionPosition() {
     }
 }
 
+void Editor::applyPageCommand(int dir, int steps) {
+    if (steps <= 0) return;
+    Buffer& b = active();
+    if (state_ == State::Seleccion && b.selectAllActive) return;
+    if (state_ == State::Seleccion) {
+        beginSelection();
+        applyPageSteps(dir, steps);
+        return;
+    }
+    if (state_ == State::Navegacion || state_ == State::Interaccion) {
+        applyPageSteps(dir, steps);
+    }
+}
+
 void Editor::applyPage(int dir) {
+    applyPageSteps(dir, 1);
+}
+
+// Convierte una cantidad de páginas en un delta vertical sin desbordar int.
+static int pageRowsDelta(int steps, int height, int dir) {
+    std::int64_t rows = static_cast<std::int64_t>(steps) * height;
+    if (dir < 0) rows = -rows;
+    if (rows > INT_MAX) return INT_MAX;
+    if (rows < INT_MIN) return INT_MIN;
+    return static_cast<int>(rows);
+}
+
+void Editor::applyPageSteps(int dir, int steps) {
+    if (steps <= 0 || dir == 0) return;
+    dir = dir < 0 ? -1 : 1;
     Buffer& b = active();
     if (isWrapEnabledFor(*this, b)) {
         const softwrap::Index& idx = wrapFor(this, b);
-        const int count = b.document.lineCount();
+        if (b.viewport.height <= 0) return;
         const int h = b.viewport.height;
-        if (h <= 0) return;
 
         // Repag/AvPag navegan una PÁGINA DE FILAS VISUALES (viewport.height
         // filas), como el scroll vertical y el modo sin wrap. Con soft-wrap una
-        // línea lógica puede ocupar varias filas: saltar `h` líneas lógicas
-        // equivalía a varias pantallas y dejaba el cursor lejos de la vista.
+        // línea lógica puede ocupar varias filas.
         int topRow = idx.firstRowOfViewport(b.viewport.top, b.viewport.topOffset);
         if (topRow < 0) topRow = 0;
         // Fila relativa del cursor dentro de la pantalla (0..h-1). Si el cursor
@@ -2041,17 +2052,35 @@ void Editor::applyPage(int dir) {
             visualColumnOf(idx, b.document, {b.cursor.line, b.cursor.col}));
         preferredVisualCol_ = prefVisualCol;
 
-        // Desplaza la vista una página de filas visuales, clampada al documento
-        // Se resuelve el destino en una sola pasada y la ventana
-        // del índice se reconstruye una única vez al destino (ver scrollWrapVisual).
-        const bool scrolled = scrollWrapVisualWithIndex(idx, dir * h);
+        const int originLine = b.viewport.top;
+        const int originOffset = b.viewport.topOffset;
+        int penultLine = originLine;
+        int penultOffset = originOffset;
+        if (steps > 1) {
+            idx.resolveVisualScroll(b.document, originLine, originOffset,
+                                    pageRowsDelta(steps - 1, h, dir), h,
+                                    penultLine, penultOffset);
+        }
+        int newLine = penultLine;
+        int newOffset = penultOffset;
+        idx.resolveVisualScroll(b.document, penultLine, penultOffset,
+                                pageRowsDelta(1, h, dir), h,
+                                newLine, newOffset);
+        const bool lastPageMoved = newLine != penultLine || newOffset != penultOffset;
+        const bool scrolled = newLine != originLine || newOffset != originOffset;
 
         if (scrolled) {
-            // Mantiene la fila relativa del cursor en pantalla: el cursor
-            // avanza/retrocede exactamente lo que se desplazó la vista.
-            const softwrap::Index& idx2 = wrapFor(this, b);
+            b.viewport.top = newLine;
+            b.viewport.topOffset = newOffset;
+            suppressScrollToCursor_ = true;
+        }
+        // El índice se reconstruye una única vez, ya en el destino.
+        const softwrap::Index& idx2 = scrolled ? wrapFor(this, b) : idx;
+
+        if (lastPageMoved) {
+            // La última página desplazó la vista: conserva la fila relativa.
             int newTopRow = idx2.firstRowOfViewport(b.viewport.top,
-                                                   b.viewport.topOffset);
+                                                    b.viewport.topOffset);
             if (newTopRow < 0) newTopRow = 0;
             int targetRow = newTopRow + rel;
             const int maxRow = std::max(0, idx2.rowCount() - 1);
@@ -2060,31 +2089,25 @@ void Editor::applyPage(int dir) {
             b.cursor.line = target.line;
             b.cursor.col = target.col;
         } else {
-            // La vista ya estaba en un borde: acceso rápido al extremo visual,
-            // igual que el modo sin wrap. Tanto la decisión como el destino se
-            // resuelven con filas VISUALES reales (calculadas al vuelo si la
-            // ventana no cubre la línea), nunca con `cursor.line` ni con
-            // posiciones relativas a una ventana parcial.
+            // La última página ya estaba en el borde: acceso rápido al extremo
+            // visual, igual que el modo sin wrap.
+            const int count = b.document.lineCount();
             const int lastLine = count - 1;
             const Position cur{b.cursor.line, b.cursor.col};
             if (dir > 0) {
-                // Ya en la última fila visual del documento: no hay avance.
                 const bool atEnd = b.cursor.line == lastLine &&
-                                   idx.isInLastVisualRow(b.document, cur);
+                                   idx2.isInLastVisualRow(b.document, cur);
                 if (!atEnd) {
-                    Position target = idx.positionAtLastRow(
+                    Position target = idx2.positionAtLastRow(
                         b.document, lastLine, prefVisualCol);
                     b.cursor.line = target.line;
                     b.cursor.col = target.col;
                 }
             } else {
-                // La fila 0 del documento es la primera fila visual de la
-                // línea 0; positionAtFirstRow calcula al vuelo si la ventana
-                // no la cubre.
                 const bool atStart = b.cursor.line == 0 &&
-                                     idx.isInFirstVisualRow(b.document, cur);
+                                     idx2.isInFirstVisualRow(b.document, cur);
                 if (!atStart) {
-                    Position target = idx.positionAtFirstRow(
+                    Position target = idx2.positionAtFirstRow(
                         b.document, 0, prefVisualCol);
                     b.cursor.line = target.line;
                     b.cursor.col = target.col;
@@ -2094,8 +2117,10 @@ void Editor::applyPage(int dir) {
         if (state_ == State::Seleccion) updateSelectionPosition();
         return;
     }
+
     const int count = b.document.lineCount(); // >= 1: siempre hay una linea
     const int h = b.viewport.height;
+    if (h <= 0) return;
 
     // Caso 1: Archivo pequeno (cabe entero en una pagina). RePag -> inicio,
     // AvPag -> final, sin nunca quedar fuera del documento.
@@ -2107,29 +2132,36 @@ void Editor::applyPage(int dir) {
         return;
     }
 
-    // Caso 2: Archivo mas grande que la pantalla. Conservamos la posicion
-    // relativa del cursor, PERO si el viewport YA estaba pegado al borde (no
-    // puede moverse mas), el cursor se imanta a ese borde (acceso rapido al
-    // inicio/final). Si el viewport si se movio, se conserva la posicion
-    // relativa.
-    const int rel = b.cursor.line - b.viewport.top; // posicion relativa (0..h-1)
+    // Caso 2: Archivo mas grande que la pantalla. Una ráfaga equivale a
+    // repetir el desplazamiento de una página: conserva la fila relativa
+    // mientras alguna página mueva el viewport, y si la última ya está en el
+    // borde (ya sea porque se llegó antes o porque el origen ya estaba allí)
+    // imanta el cursor al extremo correspondiente.
+    const int rel = b.cursor.line - b.viewport.top;
     const int maxTop = count - h;
-    if (dir < 0) { // RePag (Subir)
-        const bool alreadyAtTop = (b.viewport.top == 0);
-        b.viewport.top = std::max(0, b.viewport.top - h);
-        if (alreadyAtTop) {
-            b.cursor.line = 0; // ya estaba arriba: cursor al principio
-        } else {
-            b.cursor.line = b.viewport.top + rel;
-        }
-    } else { // AvPag (Bajar)
-        const bool alreadyAtBottom = (b.viewport.top == maxTop);
-        b.viewport.top = std::min(maxTop, b.viewport.top + h);
-        if (alreadyAtBottom) {
-            b.cursor.line = count - 1; // ya estaba abajo: cursor al final
-        } else {
-            b.cursor.line = b.viewport.top + rel;
-        }
+    const std::int64_t top0 = b.viewport.top;
+    const std::int64_t steps64 = steps;
+    std::int64_t stepsToEdge = 0;
+    std::int64_t destTop = top0;
+    if (dir < 0) {
+        if (top0 == 0) stepsToEdge = 0;
+        else if (top0 < 0) stepsToEdge = 1;
+        else stepsToEdge = (top0 + h - 1) / h;
+        std::int64_t moved = top0 - steps64 * h;
+        destTop = std::max<std::int64_t>(0, moved);
+    } else {
+        if (top0 == maxTop) stepsToEdge = 0;
+        else if (top0 > maxTop) stepsToEdge = 1;
+        else stepsToEdge = (static_cast<std::int64_t>(maxTop) - top0 + h - 1) / h;
+        std::int64_t moved = top0 + steps64 * h;
+        destTop = std::min<std::int64_t>(maxTop, moved);
+    }
+    const bool magnet = steps64 > stepsToEdge;
+    b.viewport.top = static_cast<int>(destTop);
+    if (magnet) {
+        b.cursor.line = (dir < 0) ? 0 : count - 1;
+    } else {
+        b.cursor.line = static_cast<int>(destTop) + rel;
     }
 
     // Clamp final de seguridad: el cursor nunca queda fuera de los limites.

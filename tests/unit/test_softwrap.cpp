@@ -510,6 +510,14 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
     CHECK(idx.resolveVisualScroll(d, 0, 0, INT_MAX, h, line, off));
     CHECK_EQ(line, 3);
     CHECK_EQ(off, 1);
+    // El delta saturado también debe ser seguro desde una fila visual de
+    // origen no cero: una hipotética suma startRow + INT_MAX desbordaría.
+    CHECK(idx.resolveVisualScroll(d, 2, 0, INT_MAX, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
+    CHECK(!idx.resolveVisualScroll(d, 3, 1, INT_MAX, h, line, off));
+    CHECK_EQ(line, 3);
+    CHECK_EQ(off, 1);
 
     // Borde superior: ya en la primera fila no hay cambio.
     CHECK(!idx.resolveVisualScroll(d, 0, 0, -1, h, line, off));

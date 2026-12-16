@@ -82,6 +82,12 @@ public:
     // Procesa un evento de entrada según el modo actual del editor.
     void handleEvent(const InputEvent& event);
 
+    // Procesa `count` repeticiones consecutivas del evento. Para páginas en
+    // modos de edición resuelve la ráfaga como un único desplazamiento, con la
+    // misma semántica final que aplicarlas una por una. Otros eventos o modos
+    // conservan el procesamiento secuencial.
+    void handlePageEvent(const InputEvent& event, int count);
+
     // Dibuja el estado actual del editor.
     void renderFrame();
 
@@ -492,6 +498,12 @@ private:
 
     // Desplaza el cursor y el viewport una página.
     void applyPage(int dir);
+
+    // Variante para una ráfaga de páginas consecutivas de la misma dirección.
+    void applyPageSteps(int dir, int steps);
+
+    // Aplica la política de selección del comando de página y luego el salto.
+    void applyPageCommand(int dir, int steps);
 
     // Desplaza el viewport sin mover el cursor.
     void applyScroll(int delta);

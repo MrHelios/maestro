@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cstdio>
 
 #include "app/Editor.h"
@@ -711,6 +712,31 @@ int GuiRunLoop::run() {
     // reiniciarse (ver GuiRenderer::markCursorActivity).
     Editor::CursorViewSnapshot batchView = editor_.cursorViewSnapshot();
     bool batchCursorActivity = false;
+    auto recordCursorActivity = [&] {
+        const Editor::CursorViewSnapshot after = editor_.cursorViewSnapshot();
+        if (after != batchView) batchCursorActivity = true;
+        batchView = after;
+    };
+    // Ráfaga de páginas consecutivas de la misma dirección dentro del lote.
+    // Se despacha recién al cambiar de dirección, llegar otro evento o antes
+    // de renderizar/servir al watcher, preservando el orden FIFO.
+    int pendingPageDir = 0;
+    int pendingPageCount = 0;
+    auto flushPendingPages = [&] {
+        if (pendingPageCount <= 0) {
+            pendingPageDir = 0;
+            pendingPageCount = 0;
+            return;
+        }
+        InputEvent page;
+        page.type = pendingPageDir < 0 ? InputEventType::PageUp
+                                       : InputEventType::PageDown;
+        const int count = pendingPageCount;
+        pendingPageDir = 0;
+        pendingPageCount = 0;
+        editor_.handlePageEvent(page, count);
+        recordCursorActivity();
+    };
     // Puntos de evento SDL -> celda 0-based (dominio neutro CellPos): la
     // MISMA métrica que el resize (fuente escalada o fallback escalado) y el
     // MISMO espacio (drawable). Los eventos llegan en puntos de ventana: con
@@ -853,7 +879,10 @@ int GuiRunLoop::run() {
         // cambio externo quede visible en los renders de eventos de este
         // mismo frame. Solo se bombea al vencer la periodicidad, no en cada
         // vuelta incondicionalmente.
-        serviceWatcherIfDue(std::chrono::steady_clock::now());
+        const auto watcherNow = std::chrono::steady_clock::now();
+        if (watcherServiceDue(lastWatcherService_, watcherNow))
+            flushPendingPages();
+        serviceWatcherIfDue(watcherNow);
         // Camino ÚNICO de eventos: lo drenado por SDL_PollEvent y lo
         // obtenido por SDL_WaitEventTimeout se procesan acá, sin re-push.
         // (Reencolar lo esperado con SDL_PushEvent mostró livelock bajo
@@ -861,6 +890,8 @@ int GuiRunLoop::run() {
         // el drenado. El procesado directo preserva orden FIFO sin
         // intermediarios.)
         auto handleSdlEvent = [&](SDL_Event& ev) {
+            // Cualquier evento que no sea KEYDOWN corta una ráfaga de páginas.
+            if (ev.type != SDL_KEYDOWN) flushPendingPages();
             switch (ev.type) {
                 case SDL_QUIT:
                     // Cierre de ventana = intento de salida (respeta
@@ -967,10 +998,25 @@ int GuiRunLoop::run() {
                         send = true;
                     }
                     if (send) {
-                        editor_.handleEvent(ie);
+                        if (ie.type == InputEventType::PageUp ||
+                            ie.type == InputEventType::PageDown) {
+                            const int dir =
+                                ie.type == InputEventType::PageUp ? -1 : +1;
+                            if (pendingPageDir != 0 && pendingPageDir != dir)
+                                flushPendingPages();
+                            pendingPageDir = dir;
+                            if (pendingPageCount < INT_MAX)
+                                ++pendingPageCount;
+                        } else {
+                            flushPendingPages();
+                            editor_.handleEvent(ie);
+                        }
                         const auto now = std::chrono::steady_clock::now();
                         editor_.clearExpiredMessages(now);
                         requestRender();
+                    } else {
+                        // Una tecla no mapeada también separa ráfagas.
+                        flushPendingPages();
                     }
                     break;
                 }
@@ -1344,10 +1390,7 @@ int GuiRunLoop::run() {
         // lote (debe definirse DESPUÉS de handleSdlEvent).
         auto processEvent = [&](SDL_Event& ev) {
             handleSdlEvent(ev);
-            const Editor::CursorViewSnapshot after =
-                editor_.cursorViewSnapshot();
-            if (after != batchView) batchCursorActivity = true;
-            batchView = after;
+            recordCursorActivity();
         };
         SDL_Event ev;
         bool hadEvent = false;
@@ -1360,7 +1403,10 @@ int GuiRunLoop::run() {
             hadEvent = true;
             // La actividad continua de eventos no puede posponer el polling
             // del watcher: se comprueba también dentro del drenado.
-            serviceWatcherIfDue(std::chrono::steady_clock::now());
+            const auto pollNow = std::chrono::steady_clock::now();
+            if (watcherServiceDue(lastWatcherService_, pollNow))
+                flushPendingPages();
+            serviceWatcherIfDue(pollNow);
             processEvent(ev);
             if (renderNeeded &&
                 std::chrono::steady_clock::now() - batchStart >=
@@ -1368,6 +1414,7 @@ int GuiRunLoop::run() {
                 break;
             }
         }
+        flushPendingPages();
         if (renderNeeded) {
             // Un solo render por lote, con el estado final ya aplicado. La
             // actividad intermedia (aunque el cursor haya vuelto al origen)

@@ -627,6 +627,31 @@ void Editor::handleEvent(const InputEvent& event) {
     }
 }
 
+void Editor::handlePageEvent(const InputEvent& event, int count) {
+    if (count <= 0) return;
+    if (event.type != InputEventType::PageUp &&
+        event.type != InputEventType::PageDown) {
+        for (int i = 0; i < count && running_; ++i) handleEvent(event);
+        return;
+    }
+    const int dir = event.type == InputEventType::PageUp ? -1 : +1;
+    int remaining = count;
+    while (remaining > 0 && running_) {
+        if (state_ == State::Navegacion || state_ == State::Interaccion ||
+            state_ == State::Seleccion) {
+            // Mismo housekeeping global que handleEvent antes de despachar.
+            coalescingTyping_ = false;
+            applyPageCommand(dir, remaining);
+            return;
+        }
+        // Modales: resolver secuencialmente porque el primer evento puede
+        // cambiar el modo (p. ej. cancelar Prefix) y los siguientes ya deben
+        // interpretarse en el nuevo estado.
+        handleEvent(event);
+        --remaining;
+    }
+}
+
 void Editor::handleNavegacionEvent(const InputEvent& event) {
     switch (event.type) {
         case InputEventType::Paste:

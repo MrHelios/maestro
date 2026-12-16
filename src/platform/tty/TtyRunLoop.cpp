@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <cerrno>
 #include <chrono>
+#include <climits>
 #include <unistd.h>
 
 #include "app/Editor.h"
@@ -134,33 +135,79 @@ void TtyRunLoop::run() {
         if (gitReady) gitChanged = editor_.drainGitResults();
         if (xReady || watcherReady) editor_.pollExternalEvents();
         if (inReady) {
+            // Drenar toda la entrada ya disponible antes de renderizar: un
+            // lote de teclas produce un único frame con el estado final.
+            // Las páginas consecutivas de igual dirección se agrupan; el
+            // resto de eventos se aplica en orden FIFO.
+            bool anyInput = false;
+            bool stopLoop = false;
+            bool suspended = false;
+            int pendingPageDir = 0;
+            int pendingPageCount = 0;
+            auto flushPendingPages = [&] {
+                if (pendingPageCount <= 0) return;
+                InputEvent page;
+                page.type = pendingPageDir < 0 ? InputEventType::PageUp
+                                               : InputEventType::PageDown;
+                const int count = pendingPageCount;
+                pendingPageDir = 0;
+                pendingPageCount = 0;
+                editor_.handlePageEvent(page, count);
+            };
+            const auto batchStart = std::chrono::steady_clock::now();
+            constexpr auto kBatchCap = std::chrono::milliseconds(30);
             InputEvent event;
-            if (!terminal.readEvent(event, 0)) {
+            while (terminal.readEvent(event, 0)) {
+                anyInput = true;
+                if (event.type == InputEventType::PageUp ||
+                    event.type == InputEventType::PageDown) {
+                    const int dir =
+                        event.type == InputEventType::PageUp ? -1 : +1;
+                    if (pendingPageDir != 0 && pendingPageDir != dir)
+                        flushPendingPages();
+                    pendingPageDir = dir;
+                    if (pendingPageCount < INT_MAX) ++pendingPageCount;
+                } else {
+                    flushPendingPages();
+                    editor_.handleEvent(event);
+                    if (!editor_.isRunning()) {
+                        stopLoop = true;
+                        break;
+                    }
+                    if (editor_.consumeSuspendRequest()) {
+                        suspended = true;
+                        break;
+                    }
+                }
+                // Tope de tiempo para que entrada continua no posponga el
+                // repintado indefinidamente; lo restante queda encolado y se
+                // procesa en el lote siguiente (FIFO, sin descartes).
+                if (std::chrono::steady_clock::now() - batchStart >= kBatchCap)
+                    break;
+            }
+            if (stopLoop) break;
+            flushPendingPages();
+            if (suspended) {
+                raise(SIGTSTP);
+                continue;
+            }
+            if (anyInput) {
+                // Limpieza temporal una única vez por lote. Salida y
+                // suspensión abandonan antes, igual que en el flujo previo.
+                const auto now = std::chrono::steady_clock::now();
+                editor_.clearExpiredMessages(now);
+                editor_.renderFrame();
+            } else {
                 if (gitChanged) {
                     editor_.clearExpiredMessages(std::chrono::steady_clock::now());
                     editor_.renderFrame();
                 }
+                // Readiness espuria (o EOF) de stdin no debe ocultar la
+                // separación del camino externo: pollExternalEvents() ya se
+                // sirvió arriba y una recarga puede haber renderizado allí.
+                // Volver al ppoll preserva el orden previo y evita tratar
+                // este giro como un lote de entrada sin eventos.
                 if (xReady || watcherReady) continue;
-            } else {
-                const auto now = std::chrono::steady_clock::now();
-                editor_.handleEvent(event);
-                if (!editor_.isRunning()) break;
-                if (editor_.consumeSuspendRequest()) {
-                    // Ctrl+Z: suspender el proceso. El handler de SIGTSTP
-                    // ya instalado restaura la terminal y detiene con
-                    // SIGSTOP; al reanudar (fg), el handler de CONT
-                    // recompone los modos y marca resize, así que el
-                    // próximo giro re-renderiza (sin render intermedio).
-                    // Sin handlers instalados (raw fallido) equivale a un
-                    // kill -TSTP externo.
-                    raise(SIGTSTP);
-                    continue;
-                }
-                // Solo expiración: el autoscroll avanza únicamente en el
-                // timeout (evita un paso extra + consulta al oráculo tras
-                // cada evento).
-                editor_.clearExpiredMessages(now);
-                editor_.renderFrame();
             }
         } else if (gitChanged) {
             // Resultado Git listo (eventfd): repintar ya, sin esperar input.
