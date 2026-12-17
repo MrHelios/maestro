@@ -304,6 +304,16 @@ TEST(guimark_marker_pixel_left_of_number) {
         CHECK(c.r == want.r && c.g == want.g && c.b == want.b);
     }
 
+    // El resto de la celda conserva el fondo de la fila actual: la barra Git
+    // es un overlay, no un recorte del resaltado.
+    CHECK(cw > barW);
+    if (cw > barW) {
+        const GuiColor markerBg =
+            px[static_cast<size_t>(y) * w + markerPx + cw - 1];
+        const GuiColor currentBg = guichrome::currentLineBackground(true);
+        CHECK(markerBg == currentBg);
+    }
+
     // La barra no invade el campo numérico.
     const GuiColor after = px[static_cast<size_t>(y) * w + numberPx + cw / 2];
     CHECK(!(after.r == want.r && after.g == want.g && after.b == want.b));

@@ -353,6 +353,12 @@ TEST(gui_sdl_fondo_contenido_y_linea_actual) {
     const int x = (lo.content.col + 20) * cw + cw / 2;
     CHECK(readPixel(sdl.ren, x, (lo.content.row + 0) * ch + ch / 2, probe));
     CHECK(probe == guichrome::currentLineBackground(dark));
+    // La columna Git reservada también conserva el fondo de la fila actual,
+    // incluso cuando no hay ninguna marca que superponer.
+    const int blankMarkerX = lo.content.col * cw + cw - 1;
+    CHECK(readPixel(sdl.ren, blankMarkerX,
+                    (lo.content.row + 0) * ch + ch / 2, probe));
+    CHECK(probe == guichrome::currentLineBackground(dark));
     // Fila 2: fuera del documento ("~" solo a la izquierda) -> fondo base.
     CHECK(readPixel(sdl.ren, x, (lo.content.row + 2) * ch + ch / 2, probe));
     CHECK(probe == guichrome::background(dark));

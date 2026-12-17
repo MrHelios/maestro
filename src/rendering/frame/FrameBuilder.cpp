@@ -418,7 +418,10 @@ StyledRow FrameBuilder::buildContentRow(
         if (gutter.markerField <= 0) return;
         size_t s = row.arena.size();
         row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
-        StyleRole role = StyleRole::GutterBlank;
+        // La reserva vacía forma parte del fondo de la fila actual. Las marcas
+        // Git conservan su rol y se dibujan encima en ambos backends.
+        StyleRole role = isCurrentLine ? StyleRole::CurrentLine
+                                       : StyleRole::GutterBlank;
         if (deletedAbove || deletedBelow) {
             // TTY prioriza el triángulo de borrado sobre la marca de línea.
             // La GUI conserva ambos vía los flags del StyledRow.

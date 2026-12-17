@@ -175,7 +175,8 @@ inline StyledRow buildContentRowReference(
         size_t s = row.arena.size();
         if (gutter.markerField > 0) {
             row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
-            emit.emitAt(s, StyleRole::GutterBlank);
+            emit.emitAt(s, isCurrentLine ? StyleRole::CurrentLine
+                                         : StyleRole::GutterBlank);
             s = row.arena.size();
         }
         appendGutterCell(row.arena, vrow.docLine + 1, gutter);
@@ -205,7 +206,8 @@ inline StyledRow buildContentRowReference(
         size_t s = row.arena.size();
         if (gutter.markerField > 0) {
             row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
-            emit.emitAt(s, StyleRole::GutterBlank);
+            emit.emitAt(s, isCurrentLine ? StyleRole::CurrentLine
+                                         : StyleRole::GutterBlank);
         }
         s = row.arena.size();
         if (vrow.firstOfLine) {

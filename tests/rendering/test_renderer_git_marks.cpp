@@ -66,6 +66,11 @@ TEST(rmark_added_and_modified_glyphs) {
     CHECK(row1.rfind(kBar, 0) == 0);
     CHECK(row2.rfind(kBar, 0) != 0);
 
+    // La marca se superpone al fondo completo de la fila del cursor.
+    const TtyTheme theme = darkTheme();
+    CHECK(contains(out, std::string("\x1b[K") + theme.currentLine +
+                            theme.gitAdded + kBar + theme.reset));
+
     // La rama viaja en el chrome y no rompe la paridad TTY/GUI.
     CHECK(stripAnsi(out).find("main") != std::string::npos);
 }
@@ -124,6 +129,11 @@ TEST(rmark_tracked_clean_reserves_blank_marker_column) {
     // posición que cuando hay marcas; no aparece ningún glifo Git.
     CHECK_EQ(plainRow(out, 0).substr(0, 8), std::string("     1  "));
     CHECK(stripAnsi(out).find(kBar) == std::string::npos);
+
+    // Sin marca, la celda reservada no debe cortar el fondo de la fila actual.
+    const TtyTheme theme = darkTheme();
+    CHECK(contains(out, std::string("\x1b[K") + theme.currentLine + " " +
+                            theme.reset));
 }
 
 TEST(rmark_untracked_reserves_blank_marker_column) {

@@ -74,10 +74,19 @@ std::string concatRole(const GuiContentRow& row, StyleRole role) {
 // devuelve StyleRole::Default.
 StyleRole roleAtTextCol(const GuiContentRow& row, int col) {
     int cur = 0;
+    bool firstSegment = true;
     for (const auto& s : row.segs) {
-        if (s.role == StyleRole::Gutter ||
+        // En la fila actual la celda Git vacía usa CurrentLine para conservar
+        // el fondo, pero sigue siendo gutter y no desplaza las columnas de texto.
+        const bool blankGitMarker = firstSegment && s.text == " " &&
+                                    s.role == StyleRole::CurrentLine;
+        firstSegment = false;
+        if (blankGitMarker || s.role == StyleRole::Gutter ||
             s.role == StyleRole::GutterCurrent ||
-            s.role == StyleRole::GutterBlank)
+            s.role == StyleRole::GutterBlank ||
+            s.role == StyleRole::GitAdded ||
+            s.role == StyleRole::GitModified ||
+            s.role == StyleRole::GitDeleted)
             continue;
         const int w = chrome::colCount(s.text);
         if (col >= cur && col < cur + w) return s.role;
