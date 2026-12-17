@@ -35,7 +35,7 @@ inline std::optional<Position> screenToCursor(CellPos cell,
                                               const Layout& layout,
                                               const Viewport& viewport,
                                               const Document& doc,
-                                              int markerCols = 0) {
+                                              int markerCols = kGutterGitMarkerCols) {
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
 

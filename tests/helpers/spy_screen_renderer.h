@@ -67,7 +67,8 @@ struct SpyScreenRenderer : public ScreenRenderer {
     std::optional<Selection> lastSearchHighlight;
     std::optional<BracketPair> lastBracketPair;
 
-    // Últimas marcas Git recibidas (nullptr = sin columna reservada).
+    // Últimas marcas Git recibidas (nullptr = sin indicadores que pintar; la
+    // columna del gutter permanece reservada).
     bool lastHadGitMarks = false;
     uint64_t lastGitEpoch = 0;
 

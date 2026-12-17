@@ -469,6 +469,7 @@ TEST(gui_sdl_fondos_igualan_stylefor) {
         CHECK(gui.lastCursor().visible);
         
         const int cw = gui.cellW(), ch = gui.cellH();
+        const int gw = gutterWidth(doc.lineCount(), vp.width);
         auto bgAt = [&](int c, int r, GuiColor& out) {
             return readPixel(sdl.ren, c * cw + cw / 2, r * ch + ch / 2, out);
         };
@@ -478,20 +479,20 @@ TEST(gui_sdl_fondos_igualan_stylefor) {
         // 'e' línea actual, 'f' bracket, relleno línea actual.
         CHECK(bgAt(1, 0, got));
         CHECK(got == guichrome::styleFor(StyleRole::GutterCurrent, true,dark).bg);
-        CHECK(bgAt(7, 0, got));
+        CHECK(bgAt(gw, 0, got));
         CHECK(got == guichrome::styleFor(StyleRole::BracketMatch, true, dark).bg);
-        CHECK(bgAt(8, 0, got));
+        CHECK(bgAt(gw + 1, 0, got));
         CHECK(got == guichrome::styleFor(StyleRole::Selection, true, dark).bg);
-        CHECK(bgAt(11, 0, got));
+        CHECK(bgAt(gw + 4, 0, got));
         CHECK(got == guichrome::styleFor(StyleRole::CurrentLine, true,dark).bg);
-        CHECK(bgAt(12, 0, got));
+        CHECK(bgAt(gw + 5, 0, got));
         CHECK(got == guichrome::styleFor(StyleRole::BracketMatch, true, dark).bg);
-        // Celda 13: el cursor (fill sobre espacio de relleno, sin glifo).
-        CHECK_EQ(gui.lastCursor().cell.col, 13);
-        CHECK(bgAt(13, 0, got));
+        // EOL: el cursor (fill sobre espacio de relleno, sin glifo).
+        CHECK_EQ(gui.lastCursor().cell.col, gw + 6);
+        CHECK(bgAt(gw + 6, 0, got));
         CHECK(got == guichrome::cursorColor(dark));
         // Fila no actual: texto plano sobre fondo base.
-        CHECK(bgAt(7, 1, got));
+        CHECK(bgAt(gw, 1, got));
         CHECK(got == guichrome::styleFor(StyleRole::Default, false, dark).bg);
         if (firstTheme) gui.toggleTheme();
     }
@@ -1024,7 +1025,7 @@ TEST(gui_sdl_cursor_block_en_tab_sin_desplazar) {
     const int cw = gui.cellW(), ch = gui.cellH();
     const GuiColor cc = guichrome::cursorColor(gui.isDarkTheme());
     const int gw = gutterWidth(doc.lineCount(), vp.width);
-    CHECK_EQ(gw, 7);
+    CHECK_EQ(gw, 8);
 
     // Sobre el byte del tab: 
     // visual = inicio de la expansión (1), celda de espacio → fill sólido.

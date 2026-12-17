@@ -55,8 +55,9 @@ inline int shiftColumn(int col, int delta) {
 
 // Ancho de texto a partir de un ancho de CONTENIDO explicito 
 // (columnas del area de contenido del layout, ya descontada la reserva del rail si la hay).
-// `markerCols` (0 o 1) reserva la columna del marcador Git cuando corresponde.
-inline int textWidthForContentWidth(int contentWidth, int totalLines, int markerCols = 0) {
+// `markerCols` permite pruebas de geometría explícitas; por defecto conserva
+// la columna Git permanente del editor.
+inline int textWidthForContentWidth(int contentWidth, int totalLines, int markerCols = kGutterGitMarkerCols) {
     const int gutterW = gutterWidth(totalLines, contentWidth, markerCols);
     const int w = contentWidth - gutterW;
     return w < 0 ? 0 : w;
@@ -67,14 +68,14 @@ inline int textWidthForContentWidth(int contentWidth, int totalLines, int marker
 // Usa viewport.width como ancho de contenido para los caminos que operan
 // sobre la ventana de desplazamiento (wrap, navegacion);
 // el scroll horizontal que depende del rail usa textWidthForContentWidth con el layout efectivo.
-inline int textWidthFor(const Viewport& vp, int totalLines, int markerCols = 0) {
+inline int textWidthFor(const Viewport& vp, int totalLines, int markerCols = kGutterGitMarkerCols) {
     return textWidthForContentWidth(vp.width, totalLines, markerCols);
 }
 
 // Helpers de soft-wrap para el Editor.
 // Condición EFECTIVA compartida por navegación, mouse y renderizado:
 // un archivo Markdown o un buffer sin extensión usa soft-wrap si queda ancho util para el texto
-inline bool isWrapEnabledFor(const Buffer& b, int markerCols = 0) {
+inline bool isWrapEnabledFor(const Buffer& b, int markerCols = kGutterGitMarkerCols) {
     return softwrap::isWrapEnabledForFilename(b.filename) && textWidthFor(b.viewport, b.document.lineCount(), markerCols) > 0;
 }
 
@@ -110,7 +111,7 @@ inline std::optional<Position> screenToCursorWrap(const softwrap::Index& idx,
                                                    const Layout& layout,
                                                    const Viewport& viewport,
                                                    const Document& doc,
-                                                   int markerCols = 0) {
+                                                   int markerCols = kGutterGitMarkerCols) {
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
 
@@ -151,7 +152,7 @@ inline Position dragEofPosition(const Document& doc) {
     return Position{line, doc.lineLength(line)};
 }
 
-inline Position dragEdgePosition(int relRow, int relCol, const Viewport& vp, const Document& doc, int h, int totalW, int markerCols = 0) {
+inline Position dragEdgePosition(int relRow, int relCol, const Viewport& vp, const Document& doc, int h, int totalW, int markerCols = kGutterGitMarkerCols) {
     const int count = doc.lineCount();
     const int gutterW = gutterWidth(count, totalW, markerCols);
     const int clampedRow = std::min(std::max(relRow, 0), h - 1);

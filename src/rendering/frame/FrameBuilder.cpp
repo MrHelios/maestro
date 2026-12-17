@@ -761,8 +761,7 @@ Frame FrameBuilder::buildFrame(const Document& doc,
     const softwrap::Index* wrapIndex,
     const Layout& layout,
     const GitMarks* gitMarks) const {
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     // Layout desde dimensiones logicas completas (fuente unica: Editor).
     const EditorGeometry g =
         editorGeometry(doc, layout, wrapIndex, markerCols);

@@ -25,10 +25,11 @@ TEST(gutter_invariant_range) {
         for (int w : {0, 1, 2, 3, 4, 5, 6, 7, 10, 80}) {
             GutterMetrics m = gutterMetrics(total, w);
             
+            CHECK(m.markerField >= 0);
             CHECK(m.numberField >= 0);
             CHECK(m.gap >= 0);
             CHECK(m.total >= 0);
-            CHECK_EQ(m.total, m.numberField + m.gap);
+            CHECK_EQ(m.total, m.markerField + m.numberField + m.gap);
             CHECK(m.total <= w);
             
             CHECK_EQ(gutterWidth(total, w), m.total);
@@ -44,12 +45,13 @@ TEST(gutter_clamped_to_viewport) {
     CHECK_EQ(gutterWidth(9999, 2), 2);
 }
 
-// Se prioriza el campo numerico
+// Se prioriza el campo numerico, luego el marcador permanente y por último
 // el gap usa lo que sobra.
 TEST(gutter_narrow_prioritizes_number_field) {
     GutterMetrics m = gutterMetrics(1, 6);
     CHECK_EQ(m.numberField, 5);
-    CHECK_EQ(m.gap, 1);
+    CHECK_EQ(m.markerField, 1);
+    CHECK_EQ(m.gap, 0);
     CHECK_EQ(m.total, 6);
 
     m = gutterMetrics(1, 5);
@@ -64,12 +66,15 @@ TEST(gutter_narrow_prioritizes_number_field) {
 }
 
 // ---- Marcador Git (markerCols) ----
-// El default 0 conserva exactamente los valores históricos.
-TEST(gutter_git_marker_zero_keeps_historical_width) {
+// La política por defecto reserva siempre la columna; 0 queda disponible solo
+// para pruebas explícitas de la geometría sin marcador.
+TEST(gutter_git_marker_is_reserved_by_default) {
     for (int total : {1, 100, 100000}) {
         for (int w : {0, 4, 7, 10, 80}) {
-            CHECK_EQ(gutterMetrics(total, w, 0).total,
-                     gutterMetrics(total, w).total);
+            CHECK_EQ(gutterMetrics(total, w).total,
+                     gutterMetrics(total, w, kGutterGitMarkerCols).total);
+            CHECK_EQ(gutterMetrics(total, w).markerField,
+                     gutterMetrics(total, w, kGutterGitMarkerCols).markerField);
             CHECK_EQ(gutterMetrics(total, w, 0).markerField, 0);
         }
     }
@@ -181,13 +186,14 @@ TEST(gutter_git_frame_cursor_starts_after_marker_column) {
     CHECK_EQ(marked.cursor.cell.col,
              marked.layout.content.col + marked.gutterW + 2);
 
-    // Sin marcas el cursor se corre una columna a la izquierda: la columna
-    // del marcador no queda reservada.
+    // Sin marcas que pintar, la columna queda en blanco pero conserva exactamente
+    // la misma geometría y posición del cursor.
     Frame plain = fb.buildFrame(doc, cur, vp, "t", false,
                                 makeChromeRequest("", State::Navegacion),
                                 std::nullopt, std::nullopt, std::nullopt);
     CHECK(plain.cursor.visible);
-    CHECK_EQ(plain.gutter.markerField, 0);
-    CHECK_EQ(plain.cursor.cell.col, marked.cursor.cell.col - 1);
+    CHECK_EQ(plain.gutter.markerField, 1);
+    CHECK_EQ(plain.gutterW, marked.gutterW);
+    CHECK_EQ(plain.cursor.cell.col, marked.cursor.cell.col);
 }
 

@@ -27,9 +27,10 @@ struct GitMarks {
     std::vector<GitLineMark> lines;      // tamaño == lineCount
     std::vector<uint8_t> deletionBefore; // tamaño == lineCount + 1
 
-    // Decide SOLO si se reserva la columna del gutter. 
+    // Decide solo si hay indicadores que pintar; la columna del gutter se
+    // reserva siempre para mantener estable la posición del contenido.
     // No exige `tracked`: un archivo nuevo guardado pero todavía no trackeado también se pinta
-    // entero de verde (todas sus líneas Added) para que el usuario vea que existe y no está en Git. 
+    // entero de verde (todas sus líneas Added) para que el usuario vea que existe y no está en Git.
     // La rama se decide aparte, en el Editor.
     bool markersVisible() const { return hasChanges; }
 };

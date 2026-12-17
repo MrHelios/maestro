@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "rendering/gui/GuiRenderer.h"
+#include "layout/Gutter.h"
 #include "rendering/RenderUtil.h"
 #include "rendering/gui/GuiTitleBar.h"
 #include "base/utf8.h"
@@ -1537,8 +1538,7 @@ bool GuiRenderer::tryFastCursorMove(
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair,
     const Layout& layout, const GitMarks* gitMarks) {
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
         return false;
@@ -1803,7 +1803,7 @@ bool GuiRenderer::prepareFastVerticalScroll(
     const std::optional<Selection>& searchHighlight,
     const std::optional<BracketPair>& bracketPair, const Layout& layout,
     const GitMarks* gitMarks, FastVerticalScrollContext& out) const {
-    const int markerCols = (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     if (markerCols != contentMarkerCols_ || gitEpoch != contentGitEpoch_)
         return false;
@@ -2358,8 +2358,7 @@ void GuiRenderer::renderScreenDiff(
     const GitMarks* gitMarks) {
     (void)sink;  // la GUI pinta en el SDL_Renderer, no en el Sink de bytes.
 
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
 
     // Reserva horizontal del scrollbar: el track es un overlay en el borde

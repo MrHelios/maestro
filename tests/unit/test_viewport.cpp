@@ -947,7 +947,7 @@ TEST(viewport_utf8_rendered_cursor_stays_correct_while_scrolling) {
     vp.width = 17;
     vp.height = 1;
 
-    const int textWidth = 10;
+    const int textWidth = vp.width - gutterWidth(static_cast<int>(lines.size()), vp.width);
 
     for (int i = 0; i < 10; ++i) {
         cur.moveRight(doc);

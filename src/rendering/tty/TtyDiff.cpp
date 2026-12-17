@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 
+#include "layout/Gutter.h"
 #include "rendering/Style.h"
 #include "rendering/RenderUtil.h"
 #include "rendering/tty/TtyScroll.h"
@@ -157,8 +158,7 @@ void TtyDiff::rebuildCache(
     const softwrap::Index* wrapIndex, const Layout& layout,
     const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const FrameBuilder::EditorGeometry g =
         builder_.editorGeometry(doc, layout, wrapIndex, markerCols);
     const int contentH = g.layout.content.height;
@@ -248,8 +248,7 @@ std::string TtyDiff::buildCursorMoveFrame(
     const std::string& filename, bool modified, const ChromeRequest& chrome,
     const Layout& layout, const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t epoch = gitMarks ? gitMarks->epoch : 0;
     // Sin el mismo epoch/geometría no se reutilizan filas: el rebuild total
     // es el único camino seguro.
@@ -327,8 +326,7 @@ std::string TtyDiff::buildScrollFrame(
     const std::optional<BracketPair>& bracketPair, int deltaTop,
     const Layout& layout, const GitMarks* gitMarks) {
     builder_.updateSyntaxLanguage(filename);
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t epoch = gitMarks ? gitMarks->epoch : 0;
     if (markerCols != lastMarkerCols_ || epoch != lastGitEpoch_) return "";
     // Usa el layout completo recibido directamente, no reconstruye desde
@@ -439,8 +437,7 @@ std::string TtyDiff::buildDiffFrame(
     const softwrap::Index* wrapIndex, const Layout& layout,
     const GitMarks* gitMarks) {
     const bool langChanged = builder_.updateSyntaxLanguage(filename);
-    const int markerCols =
-        (gitMarks && gitMarks->markersVisible()) ? 1 : 0;
+    const int markerCols = kGutterGitMarkerCols;
     const uint64_t gitEpoch = gitMarks ? gitMarks->epoch : 0;
     const FrameBuilder::EditorGeometry geom =
         builder_.editorGeometry(doc, layout, wrapIndex, markerCols);

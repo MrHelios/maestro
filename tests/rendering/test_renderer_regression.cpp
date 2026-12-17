@@ -302,7 +302,9 @@ TEST(regression_gutter_clamped_at_narrow_width) {
 
             const int pad = std::max(0, gm.numberField - (int)num.size());
 
-            const std::string expected = std::string(pad, ' ') + num + std::string(gm.gap, ' ');
+            const std::string expected = std::string(gm.markerField, ' ') +
+                                         std::string(pad, ' ') + num +
+                                         std::string(gm.gap, ' ');
 
             const std::string actual = rows[row].substr(0, std::min(rows[row].size(),(size_t)gm.total));
 

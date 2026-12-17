@@ -103,7 +103,7 @@ TEST(rsel_empty_line_marks_crossed_line_break) {
     std::string out = frame({"a", "", "b"}, selAt({0, 0}, {2, 1}));
     CHECK(contains(out, std::string(ANSI_INV) + " "));
     CHECK(!contains(out, ANSI_INV + std::string("\xc2\xb6")));
-    CHECK_EQ(plainRow(out, 1).substr(0, 7), "    2  ");
+    CHECK_EQ(plainRow(out, 1).substr(0, 8), "     2  ");
     // Las filas con texto se seleccionan como siempre.
     CHECK(contains(out, std::string(ANSI_INV) + "a" + ANSI_RESET));
     CHECK(contains(out, std::string(ANSI_INV) + "b" + ANSI_RESET));
@@ -113,7 +113,7 @@ TEST(rsel_empty_line_not_in_selection_no_mark) {
     // La fila vacia no cae dentro de la seleccion: sin marca alguna.
     std::string out = frame({"a", "", "b"}, selAt({0, 0}, {0, 1}));
     CHECK(!contains(out, std::string(ANSI_INV) + " "));
-    CHECK_EQ(plainRow(out, 1), "    2  ");
+    CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
 TEST(rsel_empty_line_collapsed_no_mark) {
@@ -121,7 +121,7 @@ TEST(rsel_empty_line_collapsed_no_mark) {
     // la fila queda limpia.
     std::string out = frame({"a", "", "b"}, selAt({1, 0}, {1, 0}));
     CHECK(!contains(out, std::string(ANSI_INV) + " "));
-    CHECK_EQ(plainRow(out, 1), "    2  ");
+    CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
 TEST(rsel_empty_line_as_end_no_mark) {
@@ -129,7 +129,7 @@ TEST(rsel_empty_line_as_end_no_mark) {
     // incluido, asi que no se marca.
     std::string out = frame({"a", "", "b"}, selAt({0, 1}, {1, 0}));
     CHECK(!contains(out, std::string(ANSI_INV) + " "));
-    CHECK_EQ(plainRow(out, 1), "    2  ");
+    CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
 TEST(rsel_empty_line_as_start_marks) {
@@ -138,5 +138,5 @@ TEST(rsel_empty_line_as_start_marks) {
     std::string out = frame({"a", "", "b"}, selAt({1, 0}, {2, 1}));
     CHECK(contains(out, std::string(ANSI_INV) + " "));
     CHECK(!contains(out, ANSI_INV + std::string("\xc2\xb6")));
-    CHECK_EQ(plainRow(out, 1).substr(0, 7), "    2  ");
+    CHECK_EQ(plainRow(out, 1).substr(0, 8), "     2  ");
 }

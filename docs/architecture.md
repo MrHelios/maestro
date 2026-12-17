@@ -167,11 +167,11 @@ La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
   presupuesto de bytes por lado además de los límites de líneas/celdas; el
   Editor comprueba el documento antes de copiarlo para el diff.
 - `rendering/GitMarks`: DTO puro (`lines`, `deletionBefore`, `epoch`) que
-  `FrameBuilder` inyecta explícitamente en el frame. `markersVisible()` es la
-  única condición que reserva la columna del gutter y depende solo de
-  `hasChanges`: un archivo nuevo guardado pero todavía no trackeado también
-  la reserva, con todas sus líneas `Added` (verde), para que el usuario vea
-  que existe y no está en Git. Los ignorados, binarios, symlinks y filtros/LFS
+  `FrameBuilder` inyecta explícitamente en el frame. `markersVisible()` depende
+  solo de `hasChanges` y decide si hay indicadores que pintar, no la geometría:
+  un archivo nuevo guardado pero todavía no trackeado muestra todas sus líneas
+  `Added` (verde), para que el usuario vea que existe y no está en Git. Los
+  ignorados, binarios, symlinks y filtros/LFS
   no generan marcas. La ruta relativa canonicaliza solo los directorios padres
   (conserva el último componente) para inspeccionar el symlink y no su destino;
   si el blob de HEAD existe pero no se puede leer, el resultado es
@@ -181,11 +181,15 @@ La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
   de Git. La composición `nombre [*] - ruta - rama - ESTADO` es compartida por
   `ChromeLayout` para TTY y GUI.
 
-Geometría: `Editor::gitMarkerColsFor()` (0/1) es la fuente única; `gutterMetrics`
-reparte marcador, número y gap, y lo usan render, cursor, clicks, soft-wrap y
-scroll. La marca va antes del número. TTY dibuja `▏` (agregada/modificada) y
-`▼` (borrado) en una celda; GUI dibuja una barra de píxeles (3–6 px según la
-celda) y un triángulo en los límites de borrado.
+Geometría: `kGutterGitMarkerCols` fija una columna permanente para el marcador,
+haya o no cambios y aunque la inspección todavía no haya terminado. Así el borde
+del contenido no se desplaza al cambiar de buffer o actualizar las marcas.
+`Editor::gitMarkerColsFor()` expone esa política al Editor; `FrameBuilder` y los
+caminos rápidos TTY/GUI usan la misma constante. `gutterMetrics` reparte
+marcador, número y gap, y lo usan render, cursor, clicks, soft-wrap y scroll. La
+marca va antes del número. TTY dibuja `▏` (agregada/modificada) y `▼` (borrado)
+en una celda; GUI dibuja una barra de píxeles (3–6 px según la celda) y un
+triángulo en los límites de borrado.
 
 Frescura: debounce de 200 ms (máx. 800 ms con edición continua) para recalcular
 marcas contra el baseline ya inspeccionado, y polling cada 3 s del buffer

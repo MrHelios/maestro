@@ -129,13 +129,13 @@ TEST(scroll_gui_wheel_down_top_cursor_stays_in_content) {
 TEST(scroll_gui_softwrap_autoscroll_below_viewport_picks_nearest_line) {
     Editor ed;
     ed.active().filename = "notes.md";
-    // textWidth = 19 - gutter(7) = 12; cada línea de 30 chars -> 3 filas.
+    // textWidth = 20 - gutter(8) = 12; cada línea de 30 chars -> 3 filas.
     std::vector<std::string> lines;
     for (int i = 0; i < 3; ++i)
         lines.push_back(std::string(30, static_cast<char>('a' + i)));
     ed.active().document.restore(lines);
     ed.active().viewport.height = 5;
-    ed.active().viewport.width = 19;
+    ed.active().viewport.width = 20;
     ed.active().viewport.top = 0;
     NullSink null;
     ed.setSink(null);
@@ -156,7 +156,7 @@ TEST(scroll_gui_softwrap_topOffset_scrolls_inside_long_line) {
     ed.active().filename = "notes.md";
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().viewport.height = 2;   // 2 filas visibles
-    ed.active().viewport.width = 19;   // textWidth = 12 -> 3 filas por línea
+    ed.active().viewport.width = 20;   // textWidth = 12 -> 3 filas por línea
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0;
     // Línea 0 ocupa filas visuales 0,1,2. Cursor en fila visual 2 (col >= 24).
@@ -180,7 +180,7 @@ TEST(scroll_gui_softwrap_applyScroll_moves_topOffset_inside_long_line) {
     ed.setSink(null);
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().viewport.height = 2;   // 2 filas visibles
-    ed.active().viewport.width = 19;   // textWidth = 12 -> 3 filas por línea
+    ed.active().viewport.width = 20;   // textWidth = 12 -> 3 filas por línea
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0;
     ed.applyScroll(1);
@@ -208,7 +208,7 @@ TEST(scroll_gui_softwrap_applyScroll_restore_topOffset) {
     ed.setSink(null);
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().viewport.height = 2;
-    ed.active().viewport.width = 19;
+    ed.active().viewport.width = 20;
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 2;  // última fila de la línea
     ed.applyScroll(-1);
@@ -233,7 +233,7 @@ TEST(scroll_gui_softwrap_topOffset_clamped_on_resize) {
     ed.setSink(null);
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().viewport.height = 2;
-    ed.active().viewport.width = 19;    // textWidth=12 -> 3 filas
+    ed.active().viewport.width = 20;    // textWidth=12 -> 3 filas
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 1;
     ed.active().cursor.line = 0;
@@ -252,7 +252,7 @@ TEST(scroll_gui_softwrap_topOffset_clamped_on_edit_reducing_rows) {
     ed.setSink(null);
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().viewport.height = 2;
-    ed.active().viewport.width = 19;     // textWidth=12 -> 3 filas
+    ed.active().viewport.width = 20;     // textWidth=12 -> 3 filas
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 2;  // última fila de la línea
     ed.active().cursor.line = 0;
@@ -276,7 +276,7 @@ TEST(scroll_gui_softwrap_autoscroll_jump_to_long_line_calculates_offset) {
     lines.push_back(std::string(120, 'c'));            // 10 filas visuales (filas 2-11)
     ed.active().document.restore(lines);
     ed.active().viewport.height = 2;
-    ed.active().viewport.width = 19;                   // textWidth = 12
+    ed.active().viewport.width = 20;                   // textWidth = 12
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0;
     // Línea 2, columna 65 -> fila visual 5 de esa línea (fila 7 total).
@@ -306,7 +306,7 @@ TEST(scroll_gui_softwrap_autoscroll_shows_context_from_previous_long_line) {
     lines.push_back("c");                              // 1 fila visual (fila 11)
     ed.active().document.restore(lines);
     ed.active().viewport.height = 5;
-    ed.active().viewport.width = 19;                   // textWidth = 12
+    ed.active().viewport.width = 20;                   // textWidth = 12
     ed.active().viewport.top = 0;
     ed.active().viewport.topOffset = 0;
     // Línea 2, col 0 → fila visual 11 (primera fila de L2).
@@ -330,7 +330,7 @@ TEST(scroll_gui_editor_cursor_scrolls_when_reaching_reserved_scroll_col) {
     ed.active().filename = "t.txt";  // sin wrap (extension no markdown)
     // Dimensiones REALES de la ventana (currentRows_/Cols_):
     // el layout del frame sale de aca, no de escribir viewport.width a mano.
-    ed.resize(5 + kChromeRows, 20);
+    ed.resize(5 + kChromeRows, 21);
     ed.active().viewport.top = 0;
     ed.active().viewport.left = 0;
     ed.active().cursor.line = 0;
@@ -339,7 +339,7 @@ TEST(scroll_gui_editor_cursor_scrolls_when_reaching_reserved_scroll_col) {
     spy.contentReserveForTests = 2;
     NullSink null;
     ed.setSink(null);
-    // 0 -> 10: dentro del area utilizable (textWidth efectivo = 20 - 7 - 2 = 11).
+    // 0 -> 10: dentro del area utilizable (textWidth efectivo = 21 - 8 - 2 = 11).
     for (int i = 0; i < 10; ++i) 
         press(ed, InputEventType::MoveRight);
     ed.renderFrame();
@@ -353,7 +353,7 @@ TEST(scroll_gui_editor_cursor_scrolls_when_reaching_reserved_scroll_col) {
     CHECK_EQ(ed.active().cursor.col, 11);
     CHECK_EQ(ed.active().viewport.left, 1);
     // El cursor queda en la ULTIMA celda utilizable: ancho efectivo = 11
-    // (20 - gutter 7 - reserva 2), asi que la columna relativa maxima es 10.
+    // (21 - gutter 8 - reserva 2), asi que la columna relativa maxima es 10.
     // Comparacion observable (cursor - left), sin depender del helper interno.
     CHECK_EQ(ed.active().cursor.col - ed.active().viewport.left, 10);
 
@@ -374,7 +374,7 @@ TEST(scroll_gui_editor_cursor_no_scroll_without_reserve) {
         lines.push_back(std::string(60, 'x'));
     ed.active().document.restore(lines);
     ed.active().filename = "t.txt";  // sin wrap (extension no markdown)
-    ed.resize(5 + kChromeRows, 20);
+    ed.resize(5 + kChromeRows, 21);
     ed.active().viewport.top = 0;
     ed.active().viewport.left = 0;
     ed.active().cursor.line = 0;
@@ -388,7 +388,7 @@ TEST(scroll_gui_editor_cursor_no_scroll_without_reserve) {
         press(ed, InputEventType::MoveRight);
     ed.renderFrame();
     // Con reserve = 0 (sin rail) el ancho utilizable es el textWidth completo
-    // (20 - gutter 7 = 13): el cursor en col 12 sigue dentro del area pintable
+    // (21 - gutter 8 = 13): el cursor en col 12 sigue dentro del area pintable
     // y el viewport no se desplaza.
     CHECK_EQ(ed.active().cursor.col, 12);
     CHECK_EQ(ed.active().viewport.left, 0);

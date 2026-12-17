@@ -41,9 +41,9 @@ TEST(softwrap_frame_cursor_uses_visual_row) {
     softwrap::Index idx;
     
     doc.restore({"abcdefghij"});
-    CHECK(idx.ensure(doc, 7, true, 0, 5)); // textWidth = width(14) - gutter(7)
+    CHECK(idx.ensure(doc, 7, true, 0, 5)); // textWidth = width(15) - gutter(8)
 
-    Viewport vp = viewport(0, 5, 14);
+    Viewport vp = viewport(0, 5, 15);
     Cursor cursor;
     cursor.line = 0;
     cursor.col = 8; // segunda fila visual, columna relativa 1
@@ -55,7 +55,7 @@ TEST(softwrap_frame_cursor_uses_visual_row) {
 
     CHECK(f.cursor.visible);
     CHECK_EQ(f.cursor.cell.row, 1);
-    CHECK_EQ(f.cursor.cell.col, 8); // gutter 7 + columna relativa 1
+    CHECK_EQ(f.cursor.cell.col, 9); // gutter 8 + columna relativa 1
 }
 
 // El viewport comienza fuera del rango válido.
@@ -83,7 +83,7 @@ TEST(softwrap_frame_clamps_viewport_top_for_cursor) {
 
     CHECK(f.cursor.visible);
     CHECK_EQ(f.cursor.cell.row, 1);
-    CHECK_EQ(f.cursor.cell.col, 8);
+    CHECK_EQ(f.cursor.cell.col, 9);
 }
 
 // verificamos que en el limites empezamos en una nueva fila
@@ -94,7 +94,7 @@ TEST(softwrap_frame_cursor_at_boundary_starts_next_row) {
     doc.restore({"abcdefghij"});
     CHECK(idx.ensure(doc, 7, true, 0, 5));
 
-    Viewport vp = viewport(0, 5, 14);
+    Viewport vp = viewport(0, 5, 15);
     Cursor cursor;
     cursor.line = 0;
     cursor.col = 7; // límite exacto entre las dos filas visuales
@@ -106,7 +106,7 @@ TEST(softwrap_frame_cursor_at_boundary_starts_next_row) {
 
     CHECK(f.cursor.visible);
     CHECK_EQ(f.cursor.cell.row, 1);
-    CHECK_EQ(f.cursor.cell.col, 7); // inicio de la continuación
+    CHECK_EQ(f.cursor.cell.col, 8); // inicio de la continuación
 }
 
 // si movemos el cursor el frame no se regenera
@@ -119,9 +119,9 @@ TEST(softwrap_diff_reuses_cache_when_frame_unchanged) {
         lines.push_back(std::string(40, 'b'));
     doc.restore(lines);
 
-    Viewport vp = viewport(0, 5, 24); // gutter 7, textWidth 17
+    Viewport vp = viewport(0, 5, 24); // gutter 8, textWidth 16
     softwrap::Index idx;
-    CHECK(idx.ensure(doc, 17, true, 0, 5));
+    CHECK(idx.ensure(doc, 16, true, 0, 5));
     CHECK(idx.enabled());
 
     Cursor cursor;

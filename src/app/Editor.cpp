@@ -902,13 +902,10 @@ void Editor::enableGitIntegration() {
     gitInspector_ = std::make_unique<AsyncGitInspector>(makeCliGitService());
 }
 
-int Editor::gitMarkerColsFor(int token, const std::string& path) const {
-    const GitBufferState* st = gitStateFor(token);
-    // Fuente única: la misma condición que usan TTY, GUI y FrameBuilder.
-    // `markersVisible()` cubre trackeados con cambios y archivos nuevos
-    // (guardados pero todavía no trackeados, que se pintan verdes). La ruta
-    // debe coincidir: un estado de la ruta anterior nunca reserva columna.
-    return (st && st->inspectedPath == path && st->marks.markersVisible()) ? 1 : 0;
+int Editor::gitMarkerColsFor(int, const std::string&) const {
+    // La geometría no depende del estado Git: reservar siempre la columna
+    // evita que el contenido se desplace al cambiar de buffer o de marcas.
+    return kGutterGitMarkerCols;
 }
 
 int Editor::activeGitMarkerCols() const {

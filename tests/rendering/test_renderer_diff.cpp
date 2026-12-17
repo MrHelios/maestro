@@ -894,7 +894,7 @@ TEST(render_diff_mismo_texto_distinto_kind_repinta) {
 }
 
 // Regresion BUG VISUAL gutter: 
-// al cruzar 99999->100000 lineas el ancho del gutter pasa de 7 a 8 columnas. 
+// al cruzar 99999->100000 lineas el ancho del gutter pasa de 8 a 9 columnas.
 TEST(render_diff_gutter_crece_repinta_viewport_completo) {
     DiffHarness h(99999);
     Buffer& b = h.buf();
@@ -908,9 +908,9 @@ TEST(render_diff_gutter_crece_repinta_viewport_completo) {
     const std::string init = h.getDiffOutput();
     viaDiff.apply(init);
     viaFull.apply(init);
-    // Con 99999 lineas el gutter es el minimo de 7 columnas (campo 5 + gap 2).
+    // Con 99999 lineas el gutter es el minimo de 8 columnas (marcador 1 + campo 5 + gap 2).
     CHECK_EQ(b.document.lineCount(), 99999);
-    CHECK_EQ(h.r.lastGutterW(), 7);
+    CHECK_EQ(h.r.lastGutterW(), 8);
 
     h.ed.handleEvent(move(InputEventType::InsertNewline));
     b.viewport.scrollToCursor(b.cursor);
@@ -920,19 +920,21 @@ TEST(render_diff_gutter_crece_repinta_viewport_completo) {
     const std::string full = h.r.buildScreen(b.document, b.cursor, b.viewport, b.filename, b.modified,
                                             makeChromeRequest(Message(""), State::Navegacion), b.selection);
 
-    // 100000 lineas => gutter de 8 columnas y rebuild total (no scroll parcial).
-    CHECK_EQ(h.r.lastGutterW(), 8);
+    // 100000 lineas => gutter de 9 columnas y rebuild total (no scroll parcial).
+    CHECK_EQ(h.r.lastGutterW(), 9);
     CHECK(delta.find("\x1b[2J\x1b[H") != std::string::npos);
     checkDiffMatchesFull(viaDiff, viaFull, delta, full, /*allowFullClear=*/true);
 
     // Todas las filas visibles quedaron alineadas con el gutter nuevo.
-    // El prefijo incluye campo alineado a la derecha + gap; 99999 y 100000 viven en 8 columnas.
+    // El prefijo incluye marcador en blanco + campo alineado + gap.
     auto gutterPrefix = [](int lineNumber, const GutterMetrics& gm) {
         std::string num = std::to_string(lineNumber);
         if (static_cast<int>(num.size()) > gm.numberField)
             num = num.substr(num.size() - static_cast<size_t>(gm.numberField));
         int pad = std::max(0, gm.numberField - static_cast<int>(num.size()));
-        return std::string(static_cast<size_t>(pad), ' ') + num + std::string(static_cast<size_t>(gm.gap), ' ');
+        return std::string(static_cast<size_t>(gm.markerField), ' ') +
+               std::string(static_cast<size_t>(pad), ' ') + num +
+               std::string(static_cast<size_t>(gm.gap), ' ');
     };
     
     const GutterMetrics gm = gutterMetrics(b.document.lineCount(), b.viewport.width);
@@ -942,8 +944,8 @@ TEST(render_diff_gutter_crece_repinta_viewport_completo) {
             break;
         CHECK_EQ(viaDiff.screen[static_cast<size_t>(row)].substr(0, gm.total), gutterPrefix(lineNumber, gm));
     }
-    CHECK_EQ(viaDiff.screen[static_cast<size_t>(b.viewport.height - 2)].substr(0, 8)," 99999  ");
-    CHECK_EQ(viaDiff.screen[static_cast<size_t>(b.viewport.height - 1)].substr(0, 8),"100000  ");
+    CHECK_EQ(viaDiff.screen[static_cast<size_t>(b.viewport.height - 2)].substr(0, 9),"  99999  ");
+    CHECK_EQ(viaDiff.screen[static_cast<size_t>(b.viewport.height - 1)].substr(0, 9)," 100000  ");
 }
 
 // Regresión: al escribir /* ... */ en filas separadas (sin cambiar lineCount),

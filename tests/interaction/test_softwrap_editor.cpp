@@ -11,7 +11,7 @@
 
 namespace {
 
-void setupWrapEditor(Editor& ed, const std::vector<std::string>& lines,int cols = 19) {
+void setupWrapEditor(Editor& ed, const std::vector<std::string>& lines,int cols = 20) {
     ed.active().filename = "notes.md";
     ed.active().document.restore(lines);
     ed.active().cursor.line = 0;
@@ -65,7 +65,7 @@ static bool samePosition(const Position& p, const Cursor& c) {
 
 } // namespace
 
-// El test usa textWidth = 12 (19 columnas - gutter 7).
+// El test usa textWidth = 12 (20 columnas - gutter 8).
 // Una linea de 30 caracteres ocupa tres filas visuales (12 + 12 + 6).
 TEST(softwrap_vertical_keeps_preferred_column) {
     Editor ed;
@@ -225,21 +225,21 @@ TEST(softwrap_mouse_click_at_line_end_places_cursor_at_exclusive_end) {
     Editor ed;
     ed.active().filename = "notes.md";
     ed.active().document.restore({"hola mundo"}); // 10 chars, 1 visual row
-    ed.resize(7, 20); // gutter 7, content width 13
+    ed.resize(7, 20); // gutter 8, content width 12
     ed.active().viewport.top = 0;
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
 
     // Click en la celda después del último carácter (columna visual 10 = gutter + 10).
-    // gutter=7, text cols 0..9 ocupan celdas 7..16. 
-    // Click en celda 17 -> visualColInRow=10.
+    // gutter=8, text cols 0..9 ocupan celdas 8..17.
+    // Click en celda 18 -> visualColInRow=10.
     InputEvent press;
     press.type = InputEventType::MousePress;
-    press.cell = CellPos{17, 0}; // gutter 7 + textWidth 10 = 17
+    press.cell = CellPos{18, 0}; // gutter 8 + textWidth 10 = 18
     ed.handleEvent(press);
     InputEvent release;
     release.type = InputEventType::MouseRelease;
-    release.cell = CellPos{17, 0};
+    release.cell = CellPos{18, 0};
     ed.handleEvent(release);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 10); // final exclusivo
@@ -257,14 +257,14 @@ TEST(softwrap_mouse_drag_beyond_eof_selects_last_char) {
     ed.active().cursor.col = 0;
     InputEvent press;
     press.type = InputEventType::MousePress;
-    press.cell = CellPos{7, 0}; // gutter 7, primera celda de texto -> línea 0, col 0
+    press.cell = CellPos{8, 0}; // gutter 8, primera celda de texto -> línea 0, col 0
     ed.handleEvent(press);
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 0);
 
     InputEvent drag;
     drag.type = InputEventType::MouseDrag;
-    drag.cell = CellPos{7, 3};  // primera fila ~ después del EOF
+    drag.cell = CellPos{8, 3};  // primera fila ~ después del EOF
     ed.handleEvent(drag);
     CHECK(ed.hasSelection());
     CHECK(ed.active().selection.has_value());
@@ -285,7 +285,7 @@ TEST(softwrap_mouse_drag_below_content_at_bottom_selects_eof) {
     ed.active().cursor.col = 0;
     InputEvent press;
     press.type = InputEventType::MousePress;
-    press.cell = CellPos{7, 0};
+    press.cell = CellPos{8, 0};
     ed.handleEvent(press);
     InputEvent drag;
     drag.type = InputEventType::MouseDrag;
@@ -329,7 +329,7 @@ TEST(softwrap_nameless_buffer_applies_softwrap) {
     for (const std::string& fname : names) {
         ed.active().filename = fname;
         ed.active().document.restore(lines);
-        ed.resize(10, 19); // gutter 7, content width 12
+        ed.resize(10, 20); // gutter 8, content width 12
         ed.active().viewport.top = 0;
         ed.active().cursor.line = 0;
         ed.active().cursor.col = 0;
@@ -477,7 +477,7 @@ TEST(softwrap_page_selection_when_document_fits_viewport) {
 // Down debe avanzar a la siguiente linea logica (no permanecer en la misma).
 TEST(softwrap_editor_arrow_down_moves_to_next_logical_line) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 13); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;           // fila visual 0, col relativa 0
     press(ed, InputEventType::MoveDown);
@@ -487,7 +487,7 @@ TEST(softwrap_editor_arrow_down_moves_to_next_logical_line) {
 // Down al terminar las filas de la linea actual cruza a la primera fila de la siguiente linea logica
 TEST(softwrap_editor_arrow_down_crosses_logical_line) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 12);
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 13);
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 15;          // ultima fila visual de la linea 0 (fin exclusivo)
     press(ed, InputEventType::MoveDown);
@@ -498,7 +498,7 @@ TEST(softwrap_editor_arrow_down_crosses_logical_line) {
 // Up debe retroceder a la linea logica anterior (no permanecer en la misma).
 TEST(softwrap_editor_arrow_up_moves_to_previous_logical_line) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 13); // textWidth = 5
     ed.active().cursor.line = 1;
     ed.active().cursor.col = 0;           // unica fila de la linea corta
     press(ed, InputEventType::MoveUp);
@@ -509,7 +509,7 @@ TEST(softwrap_editor_arrow_up_moves_to_previous_logical_line) {
 // (preservando la columna preferida).
 TEST(softwrap_editor_arrow_up_crosses_logical_line) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 13); // textWidth = 5
     ed.active().cursor.line = 1;
     ed.active().cursor.col = 0;           // unica fila de la linea corta
     press(ed, InputEventType::MoveUp);
@@ -523,7 +523,7 @@ TEST(softwrap_editor_arrow_up_crosses_logical_line) {
 // Con el nuevo criterio, Down desde el limite debe intentar la siguiente linea logica.
 TEST(softwrap_editor_vertical_wrap_boundary) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 13); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 5; // limite: fin fila 0 / inicio fila 1 (misma linea)
     // El primer MoveDown ejecuta el comando -> wrapFor() -> ensure()
@@ -538,7 +538,7 @@ TEST(softwrap_editor_vertical_wrap_boundary) {
 // movimiento normal de flechas (hasta la siguiente linea logica).
 TEST(softwrap_editor_vertical_selection) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345"}, 13); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 2;
     enterSeleccion(ed);
@@ -556,7 +556,7 @@ TEST(softwrap_editor_vertical_selection) {
 // movimientos (cruce de lineas y vuelta).
 TEST(softwrap_editor_vertical_preserves_preferred_column) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 12);
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 13);
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 2;
 
@@ -577,7 +577,7 @@ TEST(softwrap_editor_vertical_preserves_preferred_column) {
 // (con wrap) conserva la columna y no pierde la fila correcta.
 TEST(softwrap_editor_vertical_short_line) {
     Editor ed;
-    setupWrapEditor(ed, {"short", "abcdefghijklmno"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"short", "abcdefghijklmno"}, 13); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 3; // linea corta: una sola fila
 
@@ -594,7 +594,7 @@ TEST(softwrap_editor_vertical_short_line) {
 // linea logica no deben mover el cursor (no-op en ambos extremos).
 TEST(softwrap_editor_vertical_at_document_limits) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "12345", "ABCDEFGHIJKLMNO"}, 13); // textWidth = 5
     ed.active().cursor.line = 2;
     ed.active().cursor.col = 0;
 
@@ -620,7 +620,7 @@ TEST(softwrap_editor_vertical_at_document_limits) {
 // (col 4), no en una fila de continuación.
 TEST(softwrap_editor_vertical_dest_long_pref_column) {
     Editor ed;
-    setupWrapEditor(ed, {"abcdefghijklmno", "ABCDEFGHIJKLMNO"}, 12); // textWidth = 5
+    setupWrapEditor(ed, {"abcdefghijklmno", "ABCDEFGHIJKLMNO"}, 13); // textWidth = 5
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 4; // pref 4 (< ancho util 5)
     press(ed, InputEventType::MoveDown);

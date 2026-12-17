@@ -178,8 +178,8 @@ public:
     void enableGitIntegration();
 
     // ---- Geometría Git (fuente única) ----
-    // Columnas reservadas al marcador (0 o 1) para un buffer concreto. Solo si
-    // el estado inspeccionado corresponde a `path`, nunca para una ruta vieja.
+    // Columna reservada permanentemente al marcador, independientemente del
+    // estado Git. Los parámetros identifican el buffer en la interfaz común.
     int gitMarkerColsFor(int token, const std::string& path) const;
     // Lo mismo para el buffer activo (frente de la MRU).
     int activeGitMarkerCols() const;

@@ -451,10 +451,10 @@ TEST(mouse_autoscroll_outside_top_at_limit) {
     ed.active().cursor.line = 2;
     ed.active().cursor.col = 0;
 
-    ed.handleEvent(mousePressAt(8, 3));    // gutter=7, texto col 0; relRow=2 -> linea doc 2
+    ed.handleEvent(mousePressAt(9, 3));    // gutter=8, texto col 0; relRow=2 -> linea doc 2
     CHECK_EQ(ed.active().cursor.line, 2);
 
-    ed.handleEvent(mouseDragAt(8, 0));     // fuera del contenido, por arriba
+    ed.handleEvent(mouseDragAt(9, 0));     // fuera del contenido, por arriba
     // Auto-scroll hacia arriba: entra en Seleccion y marca hasta el borde.
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
     CHECK(ed.active().selection.has_value());
@@ -482,10 +482,10 @@ TEST(mouse_autoscroll_outside_bottom_at_limit) {
     ed.active().viewport.left = 0;
     ed.active().cursor.line = 5;
     ed.active().cursor.col = 0;
-    ed.handleEvent(mousePressAt(8, 2));    // gutter=7, texto col 0; relRow=1 -> linea doc 5
+    ed.handleEvent(mousePressAt(9, 2));    // gutter=8, texto col 0; relRow=1 -> linea doc 5
     CHECK_EQ(ed.active().cursor.line, 5);
 
-    ed.handleEvent(mouseDragAt(8, 5));     // h=4 -> relRow=4: statusbar, fuera del contenido
+    ed.handleEvent(mouseDragAt(9, 5));     // h=4 -> relRow=4: statusbar, fuera del contenido
     // Auto-scroll hacia abajo: entra en Seleccion y marca hasta el borde.
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Seleccion));
     CHECK(ed.active().selection.has_value());

@@ -88,7 +88,7 @@ TEST(gui_sdl_end_key_reaches_line_end_in_markdown) {
     ed.active().document.restore({std::string(30, 'a')});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-    ed.resize(10, 19);  // gutter 7 -> textWidth 12
+    ed.resize(10, 20);  // gutter 8 -> textWidth 12
 
     // SDLK_END -> GuiKeyPress -> GuiKeymap -> InputEvent -> Editor.
     GuiKeyPress gp = guiKeyFromSdl(SDLK_END, 0, false);

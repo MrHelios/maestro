@@ -30,8 +30,8 @@ TEST(rline_no_selection_full_width) {
     std::string out = curRowFrame("hello", 20, 0);
     CHECK(contains(out, std::string(kCurrentLineStyle) + "hello"));
     // El relleno llega al ancho completo del AREA DE TEXTO (20 - gutter de
-    // 7 = 13) con el estilo aplicado.
-    CHECK_EQ(rowText(out, 1), "hello" + std::string(8, ' '));
+    // 8 = 12) con el estilo aplicado.
+    CHECK_EQ(rowText(out, 1), "hello" + std::string(7, ' '));
 }
 
 TEST(rline_selection_wins_over_row_style) {
@@ -51,8 +51,8 @@ TEST(rline_partial_selection_unselected_keeps_style) {
     std::string out = curRowFrame("hello world", 20, 0, selAt({0, 6}, {0, 11}));
     CHECK(contains(out, std::string(kCurrentLineStyle) + "hello "));
     CHECK(contains(out, ANSI_INV "world" ANSI_RESET));
-    // "world" son 5 cols; la fila se rellena hasta el area de texto (13).
-    CHECK_EQ(rowText(out, 1), "hello world" + std::string(2, ' '));
+    // "world" son 5 cols; la fila se rellena hasta el area de texto (12).
+    CHECK_EQ(rowText(out, 1), "hello world" + std::string(1, ' '));
 }
 
 TEST(rline_line_without_cursor_unaffected) {

@@ -4,7 +4,7 @@
 // Cubre:
 //   - agregada/modificada: barra fina `▏` en la primera columna del gutter;
 //   - borrado: triángulo `▼` en el límite correcto (inicio, medio, EOF);
-//   - archivo limpio/no trackeado: sin columna de marcador;
+//   - archivo limpio/no trackeado: columna de marcador reservada en blanco;
 //   - soft-wrap: la marca solo se emite en la primera fila visual de la línea
 //     lógica y el triángulo en el borde que corresponde;
 //   - cambio de epoch: el diff TTY no reutiliza filas del frame anterior.
@@ -96,7 +96,7 @@ TEST(rmark_deleted_at_start_middle_and_eof) {
     CHECK(plainRow(out, 2).rfind(kTriangle, 0) == 0); // antes de la línea 2
 }
 
-TEST(rmark_tracked_clean_has_no_marker_column) {
+TEST(rmark_tracked_clean_reserves_blank_marker_column) {
     Document doc;
     doc.restore({"one", "two"});
     Viewport vp;
@@ -120,13 +120,13 @@ TEST(rmark_tracked_clean_has_no_marker_column) {
         makeChromeRequest("", State::Navegacion), std::nullopt, std::nullopt,
         std::nullopt, &marks);
 
-    // Sin columna reservada: el gutter histórico (campo 5 + gap 2) sigue
-    // exactamente igual y no aparece ningún glifo de marca.
-    CHECK_EQ(plainRow(out, 0).substr(0, 7), std::string("    1  "));
+    // La primera celda queda en blanco y el contenido conserva la misma
+    // posición que cuando hay marcas; no aparece ningún glifo Git.
+    CHECK_EQ(plainRow(out, 0).substr(0, 8), std::string("     1  "));
     CHECK(stripAnsi(out).find(kBar) == std::string::npos);
 }
 
-TEST(rmark_untracked_has_no_marker_column) {
+TEST(rmark_untracked_reserves_blank_marker_column) {
     Document doc;
     doc.restore({"one"});
     Viewport vp;
@@ -148,7 +148,7 @@ TEST(rmark_untracked_has_no_marker_column) {
         makeChromeRequest("", State::Navegacion), std::nullopt, std::nullopt,
         std::nullopt, &marks);
 
-    CHECK_EQ(plainRow(out, 0).substr(0, 7), std::string("    1  "));
+    CHECK_EQ(plainRow(out, 0).substr(0, 8), std::string("     1  "));
     CHECK(stripAnsi(out).find(kBar) == std::string::npos);
 }
 
@@ -215,7 +215,7 @@ TEST(rmark_softwrap_marks_first_visual_row_only) {
     CHECK(plainRow(out, 1).rfind(kBar, 0) != 0);
 }
 
-TEST(rmark_marker_column_disappearing_forces_rebuild) {
+TEST(rmark_mark_changes_force_rebuild_with_stable_column) {
     Document doc;
     doc.restore({"one", "two"});
     Viewport vp;
@@ -238,9 +238,10 @@ TEST(rmark_marker_column_disappearing_forces_rebuild) {
         makeChromeRequest("", State::Navegacion), std::nullopt, std::nullopt,
         std::nullopt, &clean);
     CHECK(plainRow(out1, 0).rfind(kBar, 0) != 0);
+    CHECK_EQ(r.lastGutterW(), 8);
 
-    // Misma versión del documento, pero el archivo pasó a tener cambios:
-    // markerCols 0 -> 1 debe forzar rebuild (no reutilizar las filas).
+    // Misma versión del documento y misma columna reservada, pero el archivo
+    // pasó a tener cambios: el epoch debe forzar rebuild para pintar la marca.
     GitMarks dirty = clean;
     dirty.hasChanges = true;
     dirty.epoch = 31;

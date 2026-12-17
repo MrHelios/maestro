@@ -173,6 +173,11 @@ inline StyledRow buildContentRowReference(
 
     if (line.empty() && lineBreakSelected) {
         size_t s = row.arena.size();
+        if (gutter.markerField > 0) {
+            row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
+            emit.emitAt(s, StyleRole::GutterBlank);
+            s = row.arena.size();
+        }
         appendGutterCell(row.arena, vrow.docLine + 1, gutter);
         emit.emitAt(s, gutterRole);
         s = row.arena.size();
@@ -195,13 +200,20 @@ inline StyledRow buildContentRowReference(
             merged[mergedCount - 1].second = std::max(merged[mergedCount - 1].second, p.second);
     }
 
-    // Gutter: número de línea solo en primera fila visual de la línea
+    // Gutter: marcador reservado + número solo en la primera fila visual.
     {
         size_t s = row.arena.size();
+        if (gutter.markerField > 0) {
+            row.arena.append(static_cast<size_t>(gutter.markerField), ' ');
+            emit.emitAt(s, StyleRole::GutterBlank);
+        }
+        s = row.arena.size();
         if (vrow.firstOfLine) {
             appendGutterCell(row.arena, vrow.docLine + 1, gutter);
         } else {
-            row.arena.append(static_cast<size_t>(std::max(0, gutterW)), ' ');
+            row.arena.append(
+                static_cast<size_t>(std::max(0, gutter.numberField) +
+                                    std::max(0, gutter.gap)), ' ');
         }
         emit.emitAt(s, gutterRole);
     }

@@ -285,7 +285,7 @@ struct CwdGuard {
 };
 
 // Columna VISUAL (1-based de "\x1b[1;<col>H") donde Renderer dibujaría el cursor.
-// buildScreen emite gutter+visual+1; para viewport de 1 línea el gutter mide 7 (campo 5 + gap 2), se resta.
+// buildScreen emite gutter+visual+1; para viewport de 1 línea el gutter mide 8 (marcador 1 + campo 5 + gap 2), se resta.
 inline int cursorScreenCol(const std::string& line,int byteCol) { 
     Document doc; 
     doc.restore({line}); 
@@ -302,7 +302,7 @@ inline int cursorScreenCol(const std::string& line,int byteCol) {
     if(pos==std::string::npos) 
         return -1; 
     size_t end=f.find('H',pos); 
-    return std::stoi(f.substr(pos+4,end-pos-4))-7; 
+    return std::stoi(f.substr(pos+4,end-pos-4))-gutterWidth(1, vp.width);
 }
 
 // Verifica las invariantes globales del estado de Editor y del buffer activo.

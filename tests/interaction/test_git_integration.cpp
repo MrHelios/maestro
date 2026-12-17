@@ -169,7 +169,7 @@ struct Fixture {
 
 } // namespace
 
-TEST(gitint_tracked_clean_shows_branch_without_marker_column) {
+TEST(gitint_tracked_clean_shows_branch_with_reserved_blank_marker_column) {
     Fixture f;
     const std::string p = f.write("clean.txt", "one\ntwo\nthree\n");
     f.fake->byPath[p] = tracked("main", {"one", "two", "three"});
@@ -182,6 +182,38 @@ TEST(gitint_tracked_clean_shows_branch_without_marker_column) {
     const auto& st = f.state(f.ed.active().id);
     CHECK(st.tracked);
     CHECK(!st.hasChanges);
+    CHECK_EQ(f.ed.activeGitMarkerCols(), 1);
+    CHECK_EQ(f.ed.activeGutterMetrics(80).total, 8);
+}
+
+TEST(gitint_marker_column_stays_reserved_when_switching_buffers) {
+    Fixture f;
+    const std::string clean = f.write("stable-clean.txt", "one\ntwo\n");
+    const std::string dirty = f.write("stable-dirty.txt", "one\nTWO\n");
+    f.fake->byPath[clean] = tracked("main", {"one", "two"});
+    f.fake->byPath[dirty] = tracked("main", {"one", "two"});
+
+    f.ed.openFileInBuffer(clean);
+    f.settle(Clock::now());
+    const GutterMetrics cleanMetrics = f.ed.activeGutterMetrics(80);
+    CHECK(!f.spy->lastHadGitMarks);
+
+    f.ed.openFileInBuffer(dirty);
+    f.settle(Clock::now());
+    const GutterMetrics dirtyMetrics = f.ed.activeGutterMetrics(80);
+    CHECK(f.spy->lastHadGitMarks);
+
+    f.ed.openFileInBuffer(clean);
+    f.settle(Clock::now());
+    const GutterMetrics cleanAgainMetrics = f.ed.activeGutterMetrics(80);
+    CHECK(!f.spy->lastHadGitMarks);
+
+    CHECK_EQ(cleanMetrics.markerField, 1);
+    CHECK_EQ(cleanMetrics.total, 8);
+    CHECK_EQ(dirtyMetrics.markerField, cleanMetrics.markerField);
+    CHECK_EQ(dirtyMetrics.total, cleanMetrics.total);
+    CHECK_EQ(cleanAgainMetrics.markerField, cleanMetrics.markerField);
+    CHECK_EQ(cleanAgainMetrics.total, cleanMetrics.total);
 }
 
 TEST(gitint_tracked_modified_shows_branch_and_marks) {
@@ -230,7 +262,7 @@ TEST(gitint_tracked_unreadable_blob_does_not_mark_added) {
     CHECK(st.hasHeadBlob);
     CHECK(!st.hasChanges);
     CHECK(st.marks.lines.empty());
-    CHECK_EQ(f.ed.activeGitMarkerCols(), 0);
+    CHECK_EQ(f.ed.activeGitMarkerCols(), 1);
 }
 
 // El presupuesto de bytes se aplica antes de copiar las líneas del documento:
@@ -296,7 +328,7 @@ TEST(gitint_untracked_ignored_not_marked) {
     CHECK(!st.tracked);
     CHECK(!st.hasChanges);
     CHECK(!st.marks.markersVisible());
-    CHECK_EQ(f.ed.activeGitMarkerCols(), 0);
+    CHECK_EQ(f.ed.activeGitMarkerCols(), 1);
 }
 
 TEST(gitint_ignored_untracked_becomes_tracked_shows_branch) {
@@ -444,7 +476,7 @@ TEST(gitint_path_mismatch_hides_state_and_skips_debounce_recompute) {
     f.ed.renderFrame();
     CHECK(f.spy->lastChrome.branch.empty());
     CHECK(!f.spy->lastHadGitMarks);
-    CHECK_EQ(f.ed.activeGitMarkerCols(), 0);
+    CHECK_EQ(f.ed.activeGitMarkerCols(), 1);
 
     f.ed.active().document.insertText(0, 0, "X");
     const auto t0 = Clock::now();
@@ -492,7 +524,7 @@ TEST(gitint_path_change_request_clears_state_until_async_result) {
     f.ed.renderFrame();
     CHECK(f.spy->lastChrome.branch.empty());
     CHECK(!f.spy->lastHadGitMarks);
-    CHECK_EQ(f.ed.activeGitMarkerCols(), 0);
+    CHECK_EQ(f.ed.activeGitMarkerCols(), 1);
 
     // Ni siquiera un debounce vencido puede resucitar el baseline anterior.
     f.ed.active().document.insertText(0, 0, "X");

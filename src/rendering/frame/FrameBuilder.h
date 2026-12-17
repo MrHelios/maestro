@@ -127,7 +127,7 @@ public:
     EditorGeometry editorGeometry(const Document& doc,
                                    const Viewport& viewport,
                                    const softwrap::Index* wrapIndex = nullptr,
-                                   int markerCols = 0) const;
+                                   int markerCols = kGutterGitMarkerCols) const;
 
     // Variante con layout ya resuelto: usa el layout pasado directamente
     // (no lo recalcula desde viewport). Para fast paths de GuiRenderer que
@@ -135,7 +135,7 @@ public:
     EditorGeometry editorGeometry(const Document& doc,
                                    const Layout& layout,
                                    const softwrap::Index* wrapIndex = nullptr,
-                                   int markerCols = 0) const;
+                                   int markerCols = kGutterGitMarkerCols) const;
     // Resuelve el cursor lógico a CellPos 0-based (col=X, row=Y).
     // Contrato explícito (sin clamp silencioso):
     //   return true  -> `out` es la posición visual real (válida).
