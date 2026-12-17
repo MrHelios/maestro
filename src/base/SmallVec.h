@@ -3,16 +3,10 @@
 // ---------------------------------------------------------------------------
 // SmallVec<T, N>: vector con capacidad INLINE para N elementos.
 //
-// Existe por UN motivo: HistoryEntry guarda sus edits, y el caso dominante
-// es UNA sola edit por entrada (cada tecla). Con std::vector eso cuesta una
-// allocation de heap por tecla; aca el primer elemento vive dentro de la
-// propia HistoryEntry y solo las operaciones multi-edit (reemplazo de
-// seleccion, indentacion, pegado sobre seleccion, ...) piden memoria.
-//
-// API minima: SOLO lo que el sistema de historial usa (push_back, empty,
-// size, iteracion normal y reversa). No es un reemplazo general de vector:
-// si se necesita algo mas (insert, erase, resize), la respuesta correcta es
-// usar std::vector, no engordar esta clase.
+// API minima: 
+// SOLO lo que el sistema de historial usa (push_back, empty, size, iteracion normal y reversa). 
+// No es un reemplazo general de vector: si se necesita algo mas (insert, erase, resize)
+// la respuesta correcta es usar std::vector, no engordar esta clase.
 // ---------------------------------------------------------------------------
 
 #include <cstddef>
@@ -25,6 +19,9 @@ class SmallVec {
     static_assert(N >= 1, "SmallVec requiere capacidad inline >= 1");
 
 public:
+    using reverse_iterator = std::reverse_iterator<T*>;
+    using const_reverse_iterator = std::reverse_iterator<const T*>;
+
     SmallVec() = default;
 
     SmallVec(const SmallVec& other) {
@@ -54,7 +51,9 @@ public:
     }
 
     SmallVec& operator=(const SmallVec& other) {
-        if (this == &other) return *this;
+        if (this == &other) 
+            return *this;
+
         clearAndFree();
         size_ = other.size_;
         cap_ = other.cap_;
@@ -66,7 +65,9 @@ public:
     }
 
     SmallVec& operator=(SmallVec&& other) noexcept {
-        if (this == &other) return *this;
+        if (this == &other) 
+            return *this;
+
         clearAndFree();
         size_ = other.size_;
         if (other.heap_) {
@@ -102,27 +103,68 @@ public:
         ++size_;
     }
 
-    bool empty() const { return size_ == 0; }
-    std::size_t size() const { return size_; }
+    bool empty() const { 
+        return size_ == 0;
+    }
 
-    T* begin() { return data(); }
-    T* end() { return data() + size_; }
-    const T* begin() const { return data(); }
-    const T* end() const { return data() + size_; }
+    std::size_t size() const { 
+        return size_;
+    }
 
-    using reverse_iterator = std::reverse_iterator<T*>;
-    using const_reverse_iterator = std::reverse_iterator<const T*>;
+    T* begin() { 
+        return data(); 
+    }
+    
+    const T* begin() const { 
+        return data(); 
+    }
 
-    reverse_iterator rbegin() { return reverse_iterator(end()); }
-    reverse_iterator rend() { return reverse_iterator(begin()); }
-    const_reverse_iterator rbegin() const { return const_reverse_iterator(end()); }
-    const_reverse_iterator rend() const { return const_reverse_iterator(begin()); }
+    T* end() { 
+        return data() + size_; 
+    }
+
+    const T* end() const { 
+        return data() + size_;
+    }
+
+    reverse_iterator rbegin() { 
+        return reverse_iterator(end()); 
+    }
+
+    reverse_iterator rend() { 
+        return reverse_iterator(begin()); 
+    }
+
+    const_reverse_iterator rbegin() const { 
+        return const_reverse_iterator(end()); 
+    }
+
+    const_reverse_iterator rend() const { 
+        return const_reverse_iterator(begin()); 
+    }
 
 private:
-    T* inlineData() { return reinterpret_cast<T*>(inlineBuf_); }
-    const T* inlineData() const { return reinterpret_cast<const T*>(inlineBuf_); }
-    T* data() { return heap_ ? heap_ : inlineData(); }
-    const T* data() const { return heap_ ? heap_ : inlineData(); }
+    // alineacion de memoria
+    alignas(T) unsigned char inlineBuf_[sizeof(T) * N];
+    T* heap_ = nullptr;
+    std::size_t size_ = 0;
+    std::size_t cap_ = N;
+
+    T* inlineData() { 
+        return reinterpret_cast<T*>(inlineBuf_); 
+    }
+
+    const T* inlineData() const { 
+        return reinterpret_cast<const T*>(inlineBuf_); 
+    }
+
+    T* data() { 
+        return heap_ ? heap_ : inlineData(); 
+    }
+
+    const T* data() const { 
+        return heap_ ? heap_ : inlineData(); 
+    }
 
     static T* alloc(std::size_t n) {
         return static_cast<T*>(::operator new(sizeof(T) * n));
@@ -141,7 +183,8 @@ private:
     }
 
     void destroyAll() {
-        for (std::size_t i = 0; i < size_; ++i) data()[i].~T();
+        for (std::size_t i = 0; i < size_; ++i) 
+            data()[i].~T();
         size_ = 0;
     }
 
@@ -157,9 +200,4 @@ private:
         destroyAll();
         freeHeap();
     }
-
-    alignas(T) unsigned char inlineBuf_[sizeof(T) * N];
-    T* heap_ = nullptr;
-    std::size_t size_ = 0;
-    std::size_t cap_ = N;
 };
