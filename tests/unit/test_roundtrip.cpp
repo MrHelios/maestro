@@ -4,24 +4,10 @@
 #include <vector>
 
 #include "test_framework.h"
+
 #include "document/Document.h"
 
 namespace {
-
-using testfw::TempFile;
-
-// Lee un archivo como cadena de bytes cruda.
-static std::string readBytes(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)),
-                       std::istreambuf_iterator<char>());
-}
-
-// Escribe los bytes crudos tal cual (sin interpretar finales de linea).
-static void writeBytes(const std::string& path, const std::string& content) {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << content;
-}
 
 // Un caso de la tabla: nombre + bytes crudos iniciales.
 struct RtCase {
@@ -31,11 +17,13 @@ struct RtCase {
 
 static void assertRoundTripTable(const std::vector<RtCase>& cases) {
     for (const RtCase& c : cases) {
-        TempFile f;
+        testfw::TempFile f;
         Document d1, d2;
         
         // escribir el archivo tal cual.
-        writeBytes(f.path, c.content);
+        std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
+        out << c.content;
+        out.close();
         
         // d1
         // load del original.
@@ -49,14 +37,14 @@ static void assertRoundTripTable(const std::vector<RtCase>& cases) {
 
         // Propiedad: el archivo en disco quedo byte a byte como el original.
         const std::string original = c.content;
-        const std::string persisted = readBytes(f.path);
+        std::ifstream in(f.path, std::ios::binary);
+        const std::string persisted = std::string((std::istreambuf_iterator<char>(in)),
+                                                  std::istreambuf_iterator<char>());
         CHECK_EQ(persisted, original);
         if (persisted != original) {
             std::cout << "    [" << c.name << "] persist != original\n";
-            std::cout << "    original (" << original.size() << "): "
-                      << original.size() << " bytes\n";
-            std::cout << "    persist  (" << persisted.size() << "): "
-                      << persisted.size() << " bytes\n";
+            std::cout << "    original (" << original.size() << "): "  << original.size()  << " bytes\n";
+            std::cout << "    persist  (" << persisted.size() << "): " << persisted.size() << " bytes\n";
         }
 
         // ambos documentos cargados del mismo
@@ -148,10 +136,12 @@ TEST(roundtrip_emoticon_safety) {
 // El roundtrip preserva el contenido,
 // pero el byte stream puede crecer en un '\n' final extra.
 TEST(roundtrip_empty_final_line) {
-    TempFile f1, f2, f3, f4;
+    testfw::TempFile f1, f2, f3, f4;
     Document d1, d2, d3, d4, d5, d6, d7, d8;
 
-    writeBytes(f1.path, "a\nb\n");
+    std::ofstream out1(f1.path, std::ios::binary | std::ios::trunc);
+    out1 << "a\nb\n";
+    out1.close();
     
     // d1
     CHECK_EQ(d1.loadFromFile(f1.path), LoadResult::Success);
@@ -162,7 +152,9 @@ TEST(roundtrip_empty_final_line) {
     CHECK(d1.snapshot() == d2.snapshot());
     CHECK(d1.endsWithNewline() == d2.endsWithNewline());
     
-    writeBytes(f2.path, "a\n\n");
+    std::ofstream out2(f2.path, std::ios::binary | std::ios::trunc);
+    out2 << "a\n\n";
+    out2.close();
     
     // d3
     CHECK_EQ(d3.loadFromFile(f2.path), LoadResult::Success);
@@ -173,7 +165,9 @@ TEST(roundtrip_empty_final_line) {
     CHECK(d3.snapshot() == d4.snapshot());
     CHECK(d3.endsWithNewline() == d4.endsWithNewline());
 
-    writeBytes(f3.path, "\n\n\n");
+    std::ofstream out3(f3.path, std::ios::binary | std::ios::trunc);
+    out3 << "\n\n\n";
+    out3.close();
     
     // d5
     CHECK_EQ(d5.loadFromFile(f3.path), LoadResult::Success);
@@ -184,7 +178,9 @@ TEST(roundtrip_empty_final_line) {
     CHECK(d5.snapshot() == d6.snapshot());
     CHECK(d5.endsWithNewline() == d6.endsWithNewline());
     
-    writeBytes(f4.path, "a\r\n\r\n");
+    std::ofstream out4(f4.path, std::ios::binary | std::ios::trunc);
+    out4 << "a\r\n\r\n";
+    out4.close();
     
     // d7
     CHECK_EQ(d7.loadFromFile(f4.path), LoadResult::Success);
@@ -200,17 +196,21 @@ TEST(roundtrip_empty_final_line) {
 // el round-trip debe conservarse sin truncar nada,
 // incluyendo si termina (o no) en '\n'.
 TEST(roundtrip_huge_file) {
-    TempFile f1, f2;
+    testfw::TempFile f1, f2;
     std::string withNl, withoutNl;
 
     for (int i = 0; i < 20000; ++i)
         withNl += "linea " + std::to_string(i) + " de contenido\n";
     withoutNl = withNl + "ultima sin fin";
 
-    writeBytes(f1.path, withNl);
-    writeBytes(f2.path, withoutNl);
+    std::ofstream out1(f1.path, std::ios::binary | std::ios::trunc);
+    out1 << withNl;
+    out1.close();
+    std::ofstream out2(f2.path, std::ios::binary | std::ios::trunc);
+    out2 << withoutNl;
+    out2.close();
 
-    struct Case { TempFile* f; const std::string* expected; };
+    struct Case { testfw::TempFile* f; const std::string* expected; };
     for (Case c : {Case{&f1, &withNl}, Case{&f2, &withoutNl}}) {
         Document d1, d2;
 
@@ -218,7 +218,10 @@ TEST(roundtrip_huge_file) {
         CHECK(d1.saveToFile(c.f->path));
 
         CHECK_EQ(d2.loadFromFile(c.f->path), LoadResult::Success);
-        CHECK_EQ(readBytes(c.f->path), *c.expected);
+        std::ifstream in(c.f->path, std::ios::binary);
+        const std::string persisted = std::string((std::istreambuf_iterator<char>(in)),
+                                                  std::istreambuf_iterator<char>());
+        CHECK_EQ(persisted, *c.expected);
         CHECK(d1.snapshot() == d2.snapshot());
         CHECK(d1.endsWithNewline() == d2.endsWithNewline());
         CHECK_EQ(d1.lineEnding(), d2.lineEnding());

@@ -1,19 +1,19 @@
 #include <string>
 #include <vector>
 
+#include "test_framework.h"
+#include "helpers/test_tty_renderer.h"
+
 #include "app/Editor.h"
 #include "document/Cursor.h"
 #include "document/Document.h"
-#include "helpers/test_tty_renderer.h"
 #include "layout/Viewport.h"
 #include "rendering/Sink.h"
-#include "test_framework.h"
 
 namespace {
 
-using Lines = std::vector<std::string>;
-
 // Sink capturador: retiene lo escrito para assertar el primer frame
+// @TODO: esta funcion esta repetida
 struct CaptureSink : public Sink {
     std::string data;
     bool writeStdout(const std::string& s) override {
@@ -22,29 +22,18 @@ struct CaptureSink : public Sink {
     };
 };
 
-static Document docOf(const std::vector<const char*>& lines) {
-    Document d;
-    std::vector<std::string> v(lines.begin(), lines.end());
-    d.restore(v);
-    return d;
-}
-
-// Comprueba los invariantes del cursor siempre.
-static void assertCursorConsistent(const Cursor& c, const Document& d) {
+// el cursor trabaja en BYTES, por lo tanto los movimientos del cursor 
+// deben dejar el cursor siempre sobre el LEAD byte de un caracter o en el final de linea.
+// NUNCA en un byte de continuacion (dentro de un caracter multibyte).
+static void assertCursorValidUtf8(const Cursor& c, const Document& d) {
     CHECK(c.line >= 0);
     CHECK(c.col >= 0);
     CHECK(c.line < d.lineCount());
     CHECK(c.col <= d.lineLength(c.line));
-}
-
-// Invariante UTF-8: el cursor trabaja en BYTES; j/k (y lost movimientos)
-// deben dejar el cursor siempre sobre el LEAD byte de un caracter o en el
-// final de linea, NUNCA en un byte de continuacion (dentro de un caracter
-// multibyte).
-static void assertCursorValidUtf8(const Cursor& c, const Document& d) {
-    assertCursorConsistent(c, d);
     const int len = d.lineLength(c.line);
-    if (c.col == len) return; // final de linea: posicion valida
+    if (c.col == len) 
+        return;                // final de linea: posicion valida
+
     const std::string& ln = d.lineAt(c.line);
     const unsigned char b = static_cast<unsigned char>(ln[c.col]);
     CHECK((b & 0xC0) != 0x80); // no debe caer dentro de un caracter multibyte
@@ -57,18 +46,23 @@ static void assertCursorValidUtf8(const Cursor& c, const Document& d) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_left_mid_line) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.col = 1;
     c.moveLeft(d);
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_left_start_wraps_to_prev) {
-    Document d = docOf({"abcdef", "ghi"});
+    Document d;
+    d.restore({"abcdef", "ghi"});
     Cursor c;
     
     c.line = 1;
@@ -76,7 +70,10 @@ TEST(cursor_left_start_wraps_to_prev) {
     c.moveLeft(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 6);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_left_empty_doc) {
@@ -86,21 +83,29 @@ TEST(cursor_left_empty_doc) {
     c.moveLeft(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_left_first_position_noop) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.moveLeft(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_left_wraps_from_empty_line) {
-    Document d = docOf({"abc", ""});
+    Document d;
+    d.restore({"abc", ""});
     Cursor c;
 
     c.line = 1;
@@ -108,11 +113,15 @@ TEST(cursor_left_wraps_from_empty_line) {
     c.moveLeft(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_left_wraps_to_empty_line) {
-    Document d = docOf({"", "abc"});
+    Document d;
+    d.restore({"", "abc"});
     Cursor c;
 
     c.line = 1;
@@ -120,7 +129,10 @@ TEST(cursor_left_wraps_to_empty_line) {
     c.moveLeft(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -128,18 +140,23 @@ TEST(cursor_left_wraps_to_empty_line) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_right_mid_line) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.col = 1;
     c.moveRight(d);
     CHECK_EQ(c.col, 2);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_right_end_wraps_to_next) {
-    Document d = docOf({"abc", "xyz"});
+    Document d;
+    d.restore({"abc", "xyz"});
     Cursor c;
     
     c.line = 0;
@@ -147,11 +164,15 @@ TEST(cursor_right_end_wraps_to_next) {
     c.moveRight(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_right_wraps_to_empty_line) {
-    Document d = docOf({"abc", ""});
+    Document d;
+    d.restore({"abc", ""});
     Cursor c;
 
     c.line = 0;
@@ -159,11 +180,15 @@ TEST(cursor_right_wraps_to_empty_line) {
     c.moveRight(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_right_wraps_from_empty_line) {
-    Document d = docOf({"", "abc"});
+    Document d;
+    d.restore({"", "abc"});
     Cursor c;
 
     c.line = 0;
@@ -171,7 +196,10 @@ TEST(cursor_right_wraps_from_empty_line) {
     c.moveRight(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_right_empty_doc) {
@@ -181,11 +209,15 @@ TEST(cursor_right_empty_doc) {
     c.moveRight(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_right_last_char_noop) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.line = 0;
@@ -193,7 +225,10 @@ TEST(cursor_right_last_char_noop) {
     c.moveRight(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +236,8 @@ TEST(cursor_right_last_char_noop) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_up_middle) {
-    Document d = docOf({"aaaa", "bb", "cccc"});
+    Document d;
+    d.restore({"aaaa", "bb", "cccc"});
     Cursor c;
     
     c.line = 2;
@@ -209,17 +245,24 @@ TEST(cursor_up_middle) {
     c.moveUp(d);
     CHECK_EQ(c.line, 1);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_up_first_line_noop) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.moveUp(d);
     CHECK_EQ(c.line, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_up_empty_doc) {
@@ -229,11 +272,15 @@ TEST(cursor_up_empty_doc) {
     c.moveUp(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_up_shorter_line_clamps_and_remembers) {
-    Document d = docOf({"aaaaa", "bb", "aaaaa"});
+    Document d;
+    d.restore({"aaaaa", "bb", "aaaaa"});
     Cursor c;
     
     c.line = 2;
@@ -247,11 +294,15 @@ TEST(cursor_up_shorter_line_clamps_and_remembers) {
     c.moveUp(d); // -> linea 0, larga: recupera la columna preferida (4)
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_up_longer_line) {
-    Document d = docOf({"aaaa", "bb", "cccccc"});
+    Document d;
+    d.restore({"aaaa", "bb", "cccccc"});
     Cursor c;
     
     c.line = 2;
@@ -259,29 +310,40 @@ TEST(cursor_up_longer_line) {
     c.moveUp(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 1);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_down_middle) {
-    Document d = docOf({"aaaa", "bb", "cccc"});
+    Document d;
+    d.restore({"aaaa", "bb", "cccc"});
     Cursor c;
     
     c.col = 1;
     c.moveDown(d);
     CHECK_EQ(c.line, 1);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_down_last_line_noop) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.line = 0;
     c.moveDown(d);
     CHECK_EQ(c.line, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_down_empty_doc) {
@@ -291,7 +353,10 @@ TEST(cursor_down_empty_doc) {
     c.moveDown(d);
     CHECK_EQ(c.line, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -299,7 +364,8 @@ TEST(cursor_down_empty_doc) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_down_shorter_line_clamps_and_remembers) {
-    Document d = docOf({"aaaaa", "bb"});
+    Document d;
+    d.restore({"aaaaa", "bb"});
     Cursor c;
     
     for (int i = 0; i < 4; ++i)
@@ -310,14 +376,18 @@ TEST(cursor_down_shorter_line_clamps_and_remembers) {
     c.moveDown(d); // ya no hay mas
     CHECK_EQ(c.line, 1);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // Moverse horizontalmente debe actualizar la columna preferida, 
 // de modo que la siguiente navegacion vertical 
 // use la nueva posicion, no la anterior.
 TEST(cursor_horizontal_move_updates_preferred_column) {
-    Document d = docOf({"aaaaa", "bb", "ccccc"});
+    Document d;
+    d.restore({"aaaaa", "bb", "ccccc"});
     Cursor c;
 
     for (int i = 0; i < 4; ++i)
@@ -333,13 +403,17 @@ TEST(cursor_horizontal_move_updates_preferred_column) {
     c.moveDown(d); // linea 2 larga, usa la nueva preferredCol (1)
     CHECK_EQ(c.line, 2); CHECK_EQ(c.col, 1);
 
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // Home actualiza la columna preferida a 0: el movimiento vertical
 // siguiente apunta a principios de linea.
 TEST(cursor_home_updates_preferred_column) {
-    Document d = docOf({"abcdef", "123456"});
+    Document d;
+    d.restore({"abcdef", "123456"});
     Cursor c;
 
     c.col = 5;
@@ -349,13 +423,17 @@ TEST(cursor_home_updates_preferred_column) {
     c.moveDown(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 0);
 
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // End lleva la columna preferida al final de linea: la navegacion
 // vertical posterior busca ese final (clampandose si es mas corto).
 TEST(cursor_end_updates_preferred_column) {
-    Document d = docOf({"abcdef", "12"});
+    Document d;
+    d.restore({"abcdef", "12"});
     Cursor c;
 
     c.moveEnd(d);
@@ -364,7 +442,10 @@ TEST(cursor_end_updates_preferred_column) {
     c.moveDown(d); // linea mas corta: clampa a 2
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 2);
 
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -372,7 +453,8 @@ TEST(cursor_end_updates_preferred_column) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_home_empty_line) {
-    Document d = docOf({"", "abc"});
+    Document d;
+    d.restore({"", "abc"});
     Cursor c;
     
     c.line = 1;
@@ -380,39 +462,54 @@ TEST(cursor_home_empty_line) {
     c.moveHome();
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_home_normal) {
-    Document d = docOf({"hola mundo"});
+    Document d;
+    d.restore({"hola mundo"});
     Cursor c;
     
     c.col = 5;
     c.moveHome();
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_home_already_start) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.moveHome();
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_home_at_end_line) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.col = 3;
     c.moveHome();
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -420,7 +517,8 @@ TEST(cursor_home_at_end_line) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_end_empty_line) {
-    Document d = docOf({"", "abc"});
+    Document d;
+    d.restore({"", "abc"});
     Cursor c;
     
     c.line = 1;
@@ -428,39 +526,54 @@ TEST(cursor_end_empty_line) {
     c.moveEnd(d);
     CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_end_normal) {
-    Document d = docOf({"hola"});
+    Document d;
+    d.restore({"hola"});
     Cursor c;
     
     c.col = 2;
     c.moveEnd(d);
     CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_end_from_start) {
-    Document d = docOf({"abcd"});
+    Document d;
+    d.restore({"abcd"});
     Cursor c;
     
     c.moveEnd(d);
     CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_end_already_end) {
-    Document d = docOf({"abcd"});
+    Document d;
+    d.restore({"abcd"});
     Cursor c;
     
     c.col = 4;
     c.moveEnd(d);
     CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -468,7 +581,8 @@ TEST(cursor_end_already_end) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_consistent_after_navigation) {
-    Document d = docOf({"hola", "mundo", "cruel"});
+    Document d;
+    d.restore({"hola", "mundo", "cruel"});
     Cursor c;
     
     for (int i = 0; i < 200; ++i) {
@@ -478,13 +592,17 @@ TEST(cursor_consistent_after_navigation) {
             case 2: c.moveUp(d); break;
             case 3: c.moveDown(d); break;
         }
-        assertCursorConsistent(c, d);
+        CHECK(c.line >= 0);
+        CHECK(c.col >= 0);
+        CHECK(c.line < d.lineCount());
+        CHECK(c.col <= d.lineLength(c.line));
     }
 }
 
 // Movimientos inversos deben devolver el cursor a la posicion original.
 TEST(cursor_navigation_roundtrip) {
-    Document d = docOf({"abc", "def", "ghi"});
+    Document d;
+    d.restore({"abc", "def", "ghi"});
     Cursor c;
 
     c.col = 1;
@@ -500,13 +618,17 @@ TEST(cursor_navigation_roundtrip) {
     c.moveUp(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 1);
 
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // Simula el efecto de un backspace sobre el Document vía deleteCharAt directo (no vía Editor/Buffer)
 // lo relevante es el clamp posterior.
 TEST(cursor_clamp_after_backspace) {
-    Document d = docOf({"abcdef"});
+    Document d;
+    d.restore({"abcdef"});
     Cursor c;
     
     c.col = 6;
@@ -517,13 +639,17 @@ TEST(cursor_clamp_after_backspace) {
     c.clampToLine(d);
     CHECK(c.col <= d.lineLength(0));
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // clampToLine solo corrige col dentro de la linea actual
 // no toca line.
 TEST(cursor_clamp_after_line_becomes_empty) {
-    Document d = docOf({"abc", "abcdef"});
+    Document d;
+    d.restore({"abc", "abcdef"});
     Cursor c;
 
     c.line = 1;
@@ -532,13 +658,17 @@ TEST(cursor_clamp_after_line_becomes_empty) {
     c.clampToLine(d);
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // clampToLine no modifica line, aunque la linea actual desaparezca:
 // solo garantiza que col quede dentro de los limites de esa linea.
 TEST(cursor_clamp_shorter_than_current_col) {
-    Document d = docOf({"abcdefgh"});
+    Document d;
+    d.restore({"abcdefgh"});
     Cursor c;
 
     c.line = 0;
@@ -547,7 +677,10 @@ TEST(cursor_clamp_shorter_than_current_col) {
     c.clampToLine(d);
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 2);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -555,7 +688,8 @@ TEST(cursor_clamp_shorter_than_current_col) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_j_to_next_word_end) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -572,11 +706,15 @@ TEST(cursor_j_to_next_word_end) {
     c.moveToNextWord(d);    // ya no hay mas: se queda en EOF
     CHECK_EQ(c.col, 12);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_j_from_inside_word_to_its_end) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -584,11 +722,15 @@ TEST(cursor_j_from_inside_word_to_its_end) {
     c.moveToNextWord(d);
     CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_j_from_separator_to_next_word_end) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -596,11 +738,15 @@ TEST(cursor_j_from_separator_to_next_word_end) {
     c.moveToNextWord(d);
     CHECK_EQ(c.col, 7);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_j_crosses_line_break) {
-    Document d = docOf({"uno dos", "tres cuatro"});
+    Document d;
+    d.restore({"uno dos", "tres cuatro"});
     Cursor c;
     
     c.line = 0;
@@ -611,11 +757,15 @@ TEST(cursor_j_crosses_line_break) {
     c.moveToNextWord(d);    // cruza el salto de linea -> fin de "tres" (1,4)
     CHECK_EQ(c.line, 1); CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_j_empty_and_no_next_block) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.line = 0;
@@ -627,11 +777,15 @@ TEST(cursor_j_empty_and_no_next_block) {
     c.moveToNextWord(d);    // fin de "abc" -> 3
     CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_to_previous_word_start) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -648,11 +802,15 @@ TEST(cursor_k_to_previous_word_start) {
     c.moveToPreviousWord(d); // no hay mas: se queda en 0
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_from_inside_word_to_its_start) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -660,11 +818,15 @@ TEST(cursor_k_from_inside_word_to_its_start) {
     c.moveToPreviousWord(d); // inicio de "dos" -> col 4
     CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_from_separator_to_previous_word_start) {
-    Document d = docOf({"uno dos tres"});
+    Document d;
+    d.restore({"uno dos tres"});
     Cursor c;
     
     c.line = 0;
@@ -672,11 +834,15 @@ TEST(cursor_k_from_separator_to_previous_word_start) {
     c.moveToPreviousWord(d); // inicio de "uno" -> col 0
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_crosses_line_break) {
-    Document d = docOf({"uno dos", "tres cuatro"});
+    Document d;
+    d.restore({"uno dos", "tres cuatro"});
     Cursor c;
     
     c.line = 1;
@@ -684,11 +850,15 @@ TEST(cursor_k_crosses_line_break) {
     c.moveToPreviousWord(d); // inicio de "dos" en la linea 0 -> (0,4)
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_empty_and_no_previous_block) {
-    Document d = docOf({"abc"});
+    Document d;
+    d.restore({"abc"});
     Cursor c;
     
     c.line = 0;
@@ -696,14 +866,18 @@ TEST(cursor_k_empty_and_no_previous_block) {
     c.moveToPreviousWord(d);
     CHECK_EQ(c.col, 0);     // sin bloque anterior: se queda
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // Cruce de VARIAS lineas vacias
 // j para adelante y k para atras deben atravesar los huecos sin quedarse clavados
 // y sin aterrizar en una linea vacia.
 TEST(cursor_j_crosses_empty_lines_forward) {
-    Document d = docOf({"uno", "", "", "dos"});
+    Document d;
+    d.restore({"uno", "", "", "dos"});
     Cursor c;
     
     c.line = 0;
@@ -711,11 +885,15 @@ TEST(cursor_j_crosses_empty_lines_forward) {
     c.moveToNextWord(d);    // cruza 2 lineas vacias -> fin de "dos" (3,3)
     CHECK_EQ(c.line, 3); CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_crosses_empty_lines_backward) {
-    Document d = docOf({"uno", "", "", "dos"});
+    Document d;
+    d.restore({"uno", "", "", "dos"});
     Cursor c;
     
     c.line = 3;
@@ -723,13 +901,17 @@ TEST(cursor_k_crosses_empty_lines_backward) {
     c.moveToPreviousWord(d); // cruza 2 lineas vacias -> inicio de "uno" (0,0)
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // Partir desde DENTRO de una linea vacia (bof === eof de esa linea): 
 // no debe crashear y debe saltar al bloque adecuado de la linea vecina
 TEST(cursor_j_from_inside_empty_line_forward) {
-    Document d = docOf({"uno", "", "dos"});
+    Document d;
+    d.restore({"uno", "", "dos"});
     Cursor c;
     
     c.line = 1;             // la linea vacia intermedia
@@ -737,11 +919,15 @@ TEST(cursor_j_from_inside_empty_line_forward) {
     c.moveToNextWord(d);    // -> fin de "dos" (2,3)
     CHECK_EQ(c.line, 2); CHECK_EQ(c.col, 3);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_from_inside_empty_line_backward) {
-    Document d = docOf({"uno", "", "dos"});
+    Document d;
+    d.restore({"uno", "", "dos"});
     Cursor c;
     
     c.line = 1;
@@ -749,11 +935,15 @@ TEST(cursor_k_from_inside_empty_line_backward) {
     c.moveToPreviousWord(d); // -> inicio de "uno" (0,0)
     CHECK_EQ(c.line, 0); CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_jk_utf8_no_split) {
-    Document d = docOf({"hola café mundo"});
+    Document d;
+    d.restore({"hola café mundo"});
     Cursor c;
     
     c.line = 0;
@@ -773,11 +963,15 @@ TEST(cursor_jk_utf8_no_split) {
     c.moveToPreviousWord(d);
     CHECK_EQ(c.col, 5); // hola (incluye el espacio posterior)
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_jk_tab_is_separator) {
-    Document d = docOf({"uno\tdos"});
+    Document d;
+    d.restore({"uno\tdos"});
     Cursor c;
     
     c.line = 0;
@@ -791,7 +985,10 @@ TEST(cursor_jk_tab_is_separator) {
     c.moveToPreviousWord(d);// inicio de "dos" -> col 4
     CHECK_EQ(c.col, 4);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -799,7 +996,8 @@ TEST(cursor_jk_tab_is_separator) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_j_skips_groups_from_separator) {
-    Document d = docOf({"abc   def   ghi"});
+    Document d;
+    d.restore({"abc   def   ghi"});
     Cursor c;
     
     c.line = 0;
@@ -813,11 +1011,15 @@ TEST(cursor_j_skips_groups_from_separator) {
     c.moveToNextWord(d);    // EOF: se queda
     CHECK_EQ(c.col, 15);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_j_skips_groups_from_word_start) {
-    Document d = docOf({"abc   def   ghi"});
+    Document d;
+    d.restore({"abc   def   ghi"});
     Cursor c;
     
     c.line = 0;
@@ -825,11 +1027,15 @@ TEST(cursor_j_skips_groups_from_word_start) {
     c.moveToNextWord(d);
     CHECK_EQ(c.col, 9);     // fin de "def"
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 TEST(cursor_k_skips_groups_of_separators) {
-    Document d = docOf({"abc   def   ghi"});
+    Document d;
+    d.restore({"abc   def   ghi"});
     Cursor c;
     
     c.line = 0;
@@ -846,7 +1052,10 @@ TEST(cursor_k_skips_groups_of_separators) {
     c.moveToPreviousWord(d); // no hay previo: se queda
     CHECK_EQ(c.col, 0);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // j hacia delante y k hacia atras atraviesan los mismos grupos de
@@ -854,7 +1063,8 @@ TEST(cursor_k_skips_groups_of_separators) {
 // Desde el FIN de un bloque, k va al COMIENZO de ese mismo bloque 
 // desde el COMIENZO, k al bloque anterior.
 TEST(cursor_jk_groups_of_separators_jk_roundtrip) {    
-    Document d = docOf({"abc   def   ghi"});
+    Document d;
+    d.restore({"abc   def   ghi"});
     Cursor c;
     
     c.line = 0;
@@ -874,7 +1084,10 @@ TEST(cursor_jk_groups_of_separators_jk_roundtrip) {
     c.moveToNextWord(d);     // fin de "def" (9)
     CHECK_EQ(c.col, 9);
     
-    assertCursorConsistent(c, d);
+    CHECK(c.line >= 0);
+    CHECK(c.col >= 0);
+    CHECK(c.line < d.lineCount());
+    CHECK(c.col <= d.lineLength(c.line));
 }
 
 // ---------------------------------------------------------------------------
@@ -882,7 +1095,8 @@ TEST(cursor_jk_groups_of_separators_jk_roundtrip) {
 // ---------------------------------------------------------------------------
 
 TEST(cursor_jk_utf8_em_dash) {
-    Document d = docOf({"uno — dos"});
+    Document d;
+    d.restore({"uno — dos"});
     Cursor c;
     
     c.line = 0;
@@ -914,7 +1128,8 @@ TEST(cursor_jk_utf8_em_dash) {
 
 // "áéíóú": todo es multibyte y no hay separadores -> un unico bloque.
 TEST(cursor_jk_utf8_all_multibyte_single_block) {
-    Document d = docOf({"áéíóú"});
+    Document d;
+    d.restore({"áéíóú"});
     Cursor c;
     
     c.line = 0;
@@ -934,7 +1149,8 @@ TEST(cursor_jk_utf8_all_multibyte_single_block) {
 }
 
 TEST(cursor_jk_utf8_mixed_character_moves) {
-    Document d = docOf({"hola café mundo"});
+    Document d;
+    d.restore({"hola café mundo"});
     Cursor c;
     
     c.line = 0;

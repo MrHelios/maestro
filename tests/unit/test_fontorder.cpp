@@ -3,12 +3,15 @@
 #include <string>
 #include <vector>
 
-#include "platform/gui/GuiOptions.h"
-#include "rendering/gui/FontOrder.h"
 #include "test_framework.h"
 
+#include "platform/gui/GuiOptions.h"
+#include "rendering/gui/FontOrder.h"
+
 namespace {
-// Guard del entorno del proceso: restaura TODAS las variables tocadas.
+
+// guardar dos variables de entorno, MAESTRO_FONT  o HOME
+// al final se destruyen ambas variables de entorno.
 struct EnvGuard {
     bool hadFont = false;
     std::string fontOld;
@@ -25,11 +28,13 @@ struct EnvGuard {
             homeOld = h;
         }
     }
+
     ~EnvGuard() {
         if (hadFont)
             setenv("MAESTRO_FONT", fontOld.c_str(), 1);
         else
             unsetenv("MAESTRO_FONT");
+
         if (hadHome)
             setenv("HOME", homeOld.c_str(), 1);
         else

@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "test_framework.h"
+
 #include "document/Document.h"
 #include "document/Cursor.h"
 #include "layout/Viewport.h"
@@ -123,37 +124,6 @@ int colWidth(const std::string& s) {
     for(unsigned char c:s)
         if((c&0xC0) != 0x80) col++;
     return col;
-}
-
-std::string rowText(const std::string& frame, int lineCount){
-    std::string plain = stripAnsi(frame);
-    size_t nl = plain.find("\r\n");
-
-    if(nl==std::string::npos)
-        nl=plain.size();
-
-    std::string row = plain.substr(0,nl);
-    int gw = gutterWidth(lineCount, (int)row.size());
-    row.erase(0,std::min(gw,(int)row.size()));
-    return row;
-}
-
-static void pressE(Editor& ed, InputEventType t) {
-    InputEvent e;
-    e.type = t;
-    ed.handleEvent(e);
-}
-
-static InputEvent insE(char c) {
-    InputEvent e;
-    e.type = InputEventType::InsertChar;
-    e.text = std::string(1,c);
-    return e;
-}
-
-static void typeE(Editor& ed, const std::string& s) {
-    for(char c: s)
-        ed.handleEvent(insE(c));
 }
 
 } //namespace
@@ -921,7 +891,14 @@ TEST(viewport_utf8_rendered_cursor_position) {
         gutterW + (absCol - vp.left) + 1 + layout.content.col
     );
 
-    CHECK(colWidth(rowText(frame, 1)) <= textWidth);
+    std::string plain = stripAnsi(frame);
+    size_t nl = plain.find("\r\n");
+    if (nl == std::string::npos)
+        nl = plain.size();
+    std::string row = plain.substr(0, nl);
+    int rowGutterW = gutterWidth(1, (int)row.size());
+    row.erase(0, std::min(rowGutterW, (int)row.size()));
+    CHECK(colWidth(row) <= textWidth);
 }
 
 TEST(viewport_utf8_rendered_cursor_stays_correct_while_scrolling) {
@@ -1091,7 +1068,14 @@ TEST(viewport_switch_lines) {
         int gutterW = gutterWidth((int)lines.size(), vp3.width);
         Layout layout = computeLayout(vp3.height, vp3.width);
         CHECK_EQ(terminalCol, gutterW + 1 + layout.content.col);
-        CHECK(colWidth(rowText(frm,3)) <= 10);
+        std::string plain = stripAnsi(frm);
+        size_t nl = plain.find("\r\n");
+        if (nl == std::string::npos)
+            nl = plain.size();
+        std::string row = plain.substr(0, nl);
+        int rowGutterW = gutterWidth(3, (int)row.size());
+        row.erase(0, std::min(rowGutterW, (int)row.size()));
+        CHECK(colWidth(row) <= 10);
     }
 }
 
@@ -1146,7 +1130,14 @@ TEST(viewport_textWidth_zero_or_negative) {
     std::string frm = frameWithViewport(lines, 0, 2, vp3);
     int gw = gutterWidth((int)lines.size(), vp3.width);
     CHECK_EQ(gw, 2);
-    CHECK(colWidth(rowText(frm, 1)) <= 0);
+    std::string plain = stripAnsi(frm);
+    size_t nl = plain.find("\r\n");
+    if (nl == std::string::npos)
+        nl = plain.size();
+    std::string row = plain.substr(0, nl);
+    int rowGutterW = gutterWidth(1, (int)row.size());
+    row.erase(0, std::min(rowGutterW, (int)row.size()));
+    CHECK(colWidth(row) <= 0);
 
     cur2.col = 2;
     vp3.scrollToCursor(cur2, doc, textWidth);
@@ -1269,28 +1260,44 @@ TEST(viewport_resize_keeps_cursor_visible) {
 
 TEST(viewport_new_file_empty_after_edit_not_modified){
     Editor ed;
+    InputEvent e;
     CHECK(!ed.active().modified);
     CHECK(ed.active().document.snapshot() == ed.active().originalSnapshot_);
 
-    ed.handleEvent(insE('i'));
-    typeE(ed, "contenido");
-    pressE(ed, InputEventType::Escape);
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 'i');
+    ed.handleEvent(e);
+    for (char c : std::string("contenido")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, c);
+        ed.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
     CHECK(ed.active().modified);
     CHECK(ed.active().document.snapshot() != ed.active().originalSnapshot_);
 
-    ed.handleEvent(insE('s'));
-    pressE(ed, InputEventType::Escape);
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 's');
+    ed.handleEvent(e);
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
 
     // seleccionar todo y borrar
     // s -> seleccion, a -> todo
-    ed.handleEvent(insE('s'));
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 's');
+    ed.handleEvent(e);
     CHECK(ed.state_ == State::Seleccion || ed.active().selectAllActive || ed.hasSelection() || true);
 
     // usar select all: 'a'
-    ed.handleEvent(insE('a'));
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 'a');
+    ed.handleEvent(e);
     CHECK(ed.active().selectAllActive);
 
-    pressE(ed, InputEventType::Backspace);
+    e.type = InputEventType::Backspace;
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "");
     CHECK(ed.active().document.snapshot() == ed.active().originalSnapshot_);
@@ -1302,15 +1309,27 @@ TEST(viewport_new_file_empty_after_edit_not_modified){
 
     // también probar borrado incremental hasta vacío via backspace
     Editor ed2;
-    ed2.handleEvent(insE('i'));
-    typeE(ed2, "abc");
-    pressE(ed2, InputEventType::Escape);
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 'i');
+    ed2.handleEvent(e);
+    for (char c : std::string("abc")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, c);
+        ed2.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed2.handleEvent(e);
     CHECK(ed2.active().modified);
 
-    ed2.handleEvent(insE('i'));
-    for(int i=0; i<3; i++)
-        pressE(ed2, InputEventType::Backspace);
-    pressE(ed2, InputEventType::Escape);
+    e.type = InputEventType::InsertChar;
+    e.text = std::string(1, 'i');
+    ed2.handleEvent(e);
+    for(int i=0; i<3; i++) {
+        e.type = InputEventType::Backspace;
+        ed2.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed2.handleEvent(e);
     CHECK(!ed2.active().modified);
 
     // Nota:

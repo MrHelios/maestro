@@ -15,12 +15,9 @@ TEST(gui_titlebar_altura_de_una_celda) {
 TEST(gui_titlebar_botones_derecha_y_hit_test) {
     // tanto w, como h representan las dimesiones del titlebar
     const int w = 300, h = 28;
-    const GuiTitleBarRect min =
-        GuiTitleBar::buttonRect(GuiTitleBarButton::Minimize, w, h);
-    const GuiTitleBarRect max =
-        GuiTitleBar::buttonRect(GuiTitleBarButton::Maximize, w, h);
-    const GuiTitleBarRect close =
-        GuiTitleBar::buttonRect(GuiTitleBarButton::Close, w, h);
+    const GuiTitleBarRect min = GuiTitleBar::buttonRect(GuiTitleBarButton::Minimize, w, h);
+    const GuiTitleBarRect max = GuiTitleBar::buttonRect(GuiTitleBarButton::Maximize, w, h);
+    const GuiTitleBarRect close = GuiTitleBar::buttonRect(GuiTitleBarButton::Close, w, h);
 
     CHECK_EQ(min.x, w - 3 * h);
     CHECK_EQ(max.x, w - 2 * h);
@@ -118,9 +115,7 @@ TEST(gui_titlebar_presionar_marca_boton_correcto) {
     }
 }
 
-// GEOMETRY
-
-
+// --- GEOMETRY
 
 // Conversión de coordenadas HiDPI para la barra de título:
 // Escala 2×: winH=600, outH=1200

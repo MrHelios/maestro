@@ -31,6 +31,7 @@ struct GitTempRepo {
         fs::remove_all(path, ec);
         fs::create_directories(path, ec);
     }
+    
     ~GitTempRepo() {
         std::error_code ec;
         fs::remove_all(path, ec);

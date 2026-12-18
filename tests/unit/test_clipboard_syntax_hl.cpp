@@ -1,4 +1,8 @@
+#include <string>
+#include <vector>
+
 #include "test_framework.h"
+
 #include "document/Buffer.h"
 #include "document/Document.h"
 #include "syntax/SyntaxCache.h"
@@ -6,14 +10,13 @@
 #include "syntax/SyntaxSpan.h"
 #include "syntax/SyntaxToken.h"
 
-#include <string>
-#include <vector>
-
 namespace {
 
 // Compara spans elemento a elemento (SyntaxSpan no define operator==).
 bool spansEqual(const std::vector<SyntaxSpan>& a, const std::vector<SyntaxSpan>& b) {
-    if (a.size() != b.size()) return false;
+    if (a.size() != b.size()) 
+        return false;
+
     for (size_t i = 0; i < a.size(); ++i) {
         if (a[i].begin != b[i].begin || a[i].end != b[i].end || a[i].token != b[i].token)
             return false;
@@ -21,18 +24,11 @@ bool spansEqual(const std::vector<SyntaxSpan>& a, const std::vector<SyntaxSpan>&
     return true;
 }
 
-// Oráculo: caché independiente que se re-analiza completa, para comparar.
-SyntaxCache makeOracle(Document& doc, SyntaxLanguage lang) {
-    SyntaxCache c;
-    c.setLanguage(lang);
-    c.ensureValid(doc, static_cast<int>(doc.lineCount()));
-    return c;
-}
-
 } // namespace
 
-// Inserción multilínea. La primera línea modificada debe quedar dirty
-// inmediatamente después de insertBlock (sin esperar una edicion extra).
+// Inserción multilínea. 
+// La primera línea modificada debe quedar dirty inmediatamente después de insertBlock 
+// (sin esperar una edicion extra).
 TEST(syntax_hl_insert_block_marks_first_line_dirty) {
     Buffer b;
     b.filename = "archivo.cpp";
@@ -111,12 +107,14 @@ TEST(syntax_hl_insert_block_rehighlights_and_propagates_state) {
     // Estado antes de la línea 3 (después de cerrar en la línea 2): fuera de comentario.
     CHECK(!b.syntaxCache.stateBefore(3).inBlockComment);
 
-    // Comparar con el oráculo para asegurar paridad total de spans y estados.
-    SyntaxCache oracle = makeOracle(b.document, SyntaxLanguage::Cpp);
+    // Comparar con caché independiente para asegurar paridad total de spans y estados.
+    SyntaxCache sCache;
+    sCache.setLanguage(SyntaxLanguage::Cpp);
+    sCache.ensureValid(b.document, static_cast<int>(b.document.lineCount()));
     int stateMismatch = 0, spanMismatch = 0;
     for (int l = 0; l < b.document.lineCount(); ++l) {
-        if (b.syntaxCache.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
-        if (!spansEqual(b.syntaxCache.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+        if (b.syntaxCache.stateBefore(l) != sCache.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(b.syntaxCache.spansFor(l), sCache.spansFor(l))) ++spanMismatch;
     }
     CHECK_EQ(stateMismatch, 0);
     CHECK_EQ(spanMismatch, 0);
@@ -151,13 +149,15 @@ TEST(syntax_hl_delete_range_marks_first_line_dirty) {
     // cambio estructural) debe quedar dirty.
     CHECK(!b.syntaxCache.isValidThrough(2));
 
-    // Re-analizar y verificar paridad con el oráculo.
+    // Re-analizar y verificar paridad con caché independiente.
     b.syntaxCache.ensureValid(b.document, b.document.lineCount());
-    SyntaxCache oracle = makeOracle(b.document, SyntaxLanguage::Cpp);
+    SyntaxCache sCache;
+    sCache.setLanguage(SyntaxLanguage::Cpp);
+    sCache.ensureValid(b.document, static_cast<int>(b.document.lineCount()));
     int stateMismatch = 0, spanMismatch = 0;
     for (int l = 0; l < b.document.lineCount(); ++l) {
-        if (b.syntaxCache.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
-        if (!spansEqual(b.syntaxCache.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+        if (b.syntaxCache.stateBefore(l) != sCache.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(b.syntaxCache.spansFor(l), sCache.spansFor(l))) ++spanMismatch;
     }
     CHECK_EQ(stateMismatch, 0);
     CHECK_EQ(spanMismatch, 0);
@@ -190,11 +190,13 @@ TEST(syntax_hl_restore_same_line_count_does_not_leave_stale_suffix) {
     b.syntaxCache.ensureValid(b.document, 10);
     b.syntaxCache.ensureValid(b.document, b.document.lineCount());
 
-    SyntaxCache oracle = makeOracle(b.document, SyntaxLanguage::Cpp);
+    SyntaxCache sCache;
+    sCache.setLanguage(SyntaxLanguage::Cpp);
+    sCache.ensureValid(b.document, static_cast<int>(b.document.lineCount()));
     int stateMismatch = 0, spanMismatch = 0;
     for (int l = 0; l < b.document.lineCount(); ++l) {
-        if (b.syntaxCache.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
-        if (!spansEqual(b.syntaxCache.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+        if (b.syntaxCache.stateBefore(l) != sCache.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(b.syntaxCache.spansFor(l), sCache.spansFor(l))) ++spanMismatch;
     }
     CHECK_EQ(stateMismatch, 0);
     CHECK_EQ(spanMismatch, 0);
@@ -248,11 +250,13 @@ TEST(syntax_hl_manual_dirty_does_not_mask_later_silent_mutation) {
     doc.insertText(40, 0, "/* ");
     c.ensureValid(doc, doc.lineCount());
 
-    SyntaxCache oracle = makeOracle(doc, SyntaxLanguage::Cpp);
+    SyntaxCache sCache;
+    sCache.setLanguage(SyntaxLanguage::Cpp);
+    sCache.ensureValid(doc, static_cast<int>(doc.lineCount()));
     int stateMismatch = 0, spanMismatch = 0;
     for (int l = 0; l < doc.lineCount(); ++l) {
-        if (c.stateBefore(l) != oracle.stateBefore(l)) ++stateMismatch;
-        if (!spansEqual(c.spansFor(l), oracle.spansFor(l))) ++spanMismatch;
+        if (c.stateBefore(l) != sCache.stateBefore(l)) ++stateMismatch;
+        if (!spansEqual(c.spansFor(l), sCache.spansFor(l))) ++spanMismatch;
     }
     CHECK_EQ(stateMismatch, 0);
     CHECK_EQ(spanMismatch, 0);

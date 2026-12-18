@@ -1,7 +1,7 @@
-#include "test_framework.h"
-
 #include <cstdint>
 #include <vector>
+
+#include "test_framework.h"
 
 #include "platform/gui/GuiSdlMapper.h"
 #include "platform/InputEvent.h"

@@ -2,6 +2,7 @@
 #include <fcntl.h>
 
 #include "test_framework.h"
+
 #include "platform/InputEvent.h"
 #include "platform/tty/Terminal.h"
 #include "platform/tty/TtyMouse.h"

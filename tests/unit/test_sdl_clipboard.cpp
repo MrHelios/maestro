@@ -2,6 +2,7 @@
 #include <string>
 
 #include "test_framework.h"
+
 #include "platform/clipboard/ClipboardFactory.h"
 #include "platform/clipboard/SdlClipboard.h"
 #include "rendering/Sink.h"
@@ -12,36 +13,15 @@
 
 namespace {
 
-using testfw::TempFile;
-
-static void muteRender(Editor& ed) {
-    thread_local NullSink nullSink;
-    ed.setSink(nullSink);
-}
-
-// Parte un string UTF-8 en codepoints (cada elemento es un caracter completo).
-std::vector<std::string> utf8Chars(const std::string& s) {
-    std::vector<std::string> out;
-    for (size_t i = 0; i < s.size();) {
-        unsigned char b = static_cast<unsigned char>(s[i]);
-        size_t len = b < 0x80 ? 1 : (b >> 5) == 0x6 ? 2 : (b >> 4) == 0xE ? 3 : 4;
-        out.push_back(s.substr(i, len));
-        i += len;
-    }
-    return out;
-}
-
-std::unique_ptr<SdlClipboard> makeClipboard(SdlClipboard*& raw) {
-    auto sc = std::make_unique<SdlClipboard>();
-    raw = sc.get();
-    return sc;
-}
-
 struct ClipFixture {
     SdlClipboard* clip = nullptr;
     Editor ed;
 
-    ClipFixture() : ed(makeClipboard(clip)) { muteRender(ed); }
+    ClipFixture() : ed(std::make_unique<SdlClipboard>()) {
+        clip = static_cast<SdlClipboard*>(ed.clipboard_.get());
+        thread_local NullSink nullSink;
+        ed.setSink(nullSink);
+    }
 
     // Un evento simple (MoveRight, Escape, ...), repetible n veces.
     void press(InputEventType t, int times = 1) {
@@ -63,10 +43,20 @@ struct ClipFixture {
     // Entra en modo insercion, escribe (UTF-8 seguro) y vuelve a modo normal.
     void typeText(const std::string& s) {
         key("i");
-        for (const auto& ch : utf8Chars(s)) {
+        std::vector<std::string> out;
+        // Parte un string UTF-8 en codepoints (cada elemento es un caracter completo).
+        for (size_t i = 0; i < s.size();) {
+            unsigned char b = static_cast<unsigned char>(s[i]);
+            size_t len = b < 0x80 ? 1 : (b >> 5) == 0x6 ? 2 : (b >> 4) == 0xE ? 3 : 4;
+            out.push_back(s.substr(i, len));
+            i += len;
+        }
+        
+        for (const auto& ch : out) {
             if (ch == "\n") press(InputEventType::InsertNewline);
             else            key(ch);
         }
+        
         press(InputEventType::Escape);
     }
 

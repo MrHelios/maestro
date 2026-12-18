@@ -1,20 +1,8 @@
 #include <chrono>
 
-#include "app/ChromePresentation.h"
 #include "test_framework.h"
 
-namespace {
-
-struct Expected {
-    State state;
-    const char* label;
-    StyleRole accent;
-    FrameCursorShape shape;
-    bool visible;
-    bool inMessageBar;
-};
-
-} // namespace
+#include "app/ChromePresentation.h"
 
 /*
 *  El test crea un mensaje con expiracion de 30. 

@@ -10,116 +10,146 @@
 #include <string>
 
 #include "test_framework.h"
-#include "platform/InputEvent.h"  // usa InputEvent comun
 #include "helpers/FakeClipboard.h"
+
+#include "platform/InputEvent.h"  // usa InputEvent comun
 #include "platform/clipboard/SystemClipboard.h"
 
 #define private public
 #include "app/Editor.h"
 #undef private
 
-namespace {
-static InputEvent insertChar(const std::string& s) {
-    InputEvent e;
-    
-    e.type = InputEventType::InsertChar;
-    e.text = s;
-    return e;
-}
-
-static InputEvent esc() { 
-    InputEvent e;
-    
-    e.type = InputEventType::Escape;
-    return e;
-}
-
-static void press(Editor& ed, InputEventType t) { 
-    InputEvent e;
-    
-    e.type = t; 
-    ed.handleEvent(e); 
-}
-
-static void type(Editor& ed, const std::string& s) {
-    if (ed.state_ != State::Interaccion) {
-        if (ed.state_ == State::Seleccion) ed.handleEvent(esc());
-        ed.handleEvent(insertChar("i"));
-    }
-    for (unsigned char c : s) ed.handleEvent(insertChar(std::string(1, (char)c)));
-}
-} // namespace
-
 TEST(editor_clipboard_copy_paste_simple) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
 
     auto fc = std::make_unique<FakeClipboard>();
     FakeClipboard* raw = fc.get();
     Editor ed(std::move(fc));
 
-    type(ed, "hola");
-    press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveRight);
-    press(ed, InputEventType::MoveRight);
-    ed.handleEvent(insertChar("c"));
+    if (ed.state_ != State::Interaccion) {
+        if (ed.state_ == State::Seleccion) {
+            e.type = InputEventType::Escape;
+            ed.handleEvent(e);
+        }
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
+    }
+    for (unsigned char c : std::string("hola")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, (char)c);
+        ed.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
     CHECK_EQ(raw->paste().value(), "ho");
     CHECK(!ed.hasSelection());
 
-    press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineAt(0), "holaho");
 }
 
 TEST(editor_clipboard_paste_empty) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     Editor ed(std::move(fc));
 
-    type(ed, "abc");
-    press(ed, InputEventType::Escape);
+    if (ed.state_ != State::Interaccion) {
+        if (ed.state_ == State::Seleccion) {
+            e.type = InputEventType::Escape;
+            ed.handleEvent(e);
+        }
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
+    }
+    for (unsigned char c : std::string("abc")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, (char)c);
+        ed.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
 
     size_t undoBefore = ed.active().undoStack.size();
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().undoStack.size(), undoBefore);
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
 }
 
 TEST(editor_clipboard_utf8) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     Editor ed(std::move(fc));
 
     ed.active().document.restore({std::string("caf\xC3\xA9")});
     ed.active().cursor.col = 0;
-    press(ed, InputEventType::MoveHome);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
 
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveEnd);
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
 
-    ed.handleEvent(insertChar("c"));
-    press(ed, InputEventType::MoveEnd);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
 
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineAt(0), std::string("caf\xC3\xA9")+std::string("caf\xC3\xA9"));
 }
 
 TEST(editor_clipboard_multiline) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     Editor ed(std::move(fc));
 
     ed.active().document.restore({"linea 1", "linea 2", "linea 3"});
     ed.active().cursor.line = 0; 
     ed.active().cursor.col = 0;
-    press(ed, InputEventType::MoveHome);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
 
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveEnd);
-    press(ed, InputEventType::MoveDown);
-    press(ed, InputEventType::MoveDown);
-    ed.handleEvent(insertChar("c"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveDown;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveDown;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
 
     auto block = ed.getClipboardBlock();
     CHECK(block == (std::vector<std::string>{"linea 1","linea 2","linea 3"}));
@@ -127,26 +157,51 @@ TEST(editor_clipboard_multiline) {
     ed.active().document.restore({"X"});
     ed.active().cursor.line = 0; 
     ed.active().cursor.col = 1;
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK(ed.active().document.snapshot() == (std::vector<std::string>{"Xlinea 1","linea 2","linea 3"}));
 }
 
 TEST(editor_clipboard_cut_failure_aborts) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     FakeClipboard* raw = fc.get();
     Editor ed(std::move(fc));
 
-    type(ed, "hola");
-    press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);
+    if (ed.state_ != State::Interaccion) {
+        if (ed.state_ == State::Seleccion) {
+            e.type = InputEventType::Escape;
+            ed.handleEvent(e);
+        }
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
+    }
+    for (unsigned char c : std::string("hola")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, (char)c);
+        ed.handleEvent(e);
+    }
 
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveRight);
-    press(ed, InputEventType::MoveRight);
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
+
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
     raw->setFailCopy(true);
     size_t undoBefore = ed.active().undoStack.size();
-    ed.handleEvent(insertChar("x"));
+    e.type = InputEventType::InsertChar;
+    e.text = "x";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineAt(0), "hola");
     CHECK_EQ(ed.active().undoStack.size(), undoBefore);
     CHECK(ed.hasSelection());
@@ -154,43 +209,91 @@ TEST(editor_clipboard_cut_failure_aborts) {
 
 TEST(editor_clipboard_ownsClipboard) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     FakeClipboard* raw = fc.get();
     Editor ed(std::move(fc));
 
     CHECK(!raw->ownsClipboard());
-    type(ed, "ab");
-    press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insertChar("c"));
+    if (ed.state_ != State::Interaccion) {
+        if (ed.state_ == State::Seleccion) {
+            e.type = InputEventType::Escape;
+            ed.handleEvent(e);
+        }
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
+    }
+    for (unsigned char c : std::string("ab")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, (char)c);
+        ed.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
     CHECK(raw->ownsClipboard());
 
     raw->simulateExternalCopy("external");
     CHECK(!raw->ownsClipboard());
 
-    press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineAt(0), "abexternal");
 }
 
 TEST(editor_clipboard_external_is_source_of_truth) {
     FakeClipboard::resetGlobal();
+    InputEvent e;
     auto fc = std::make_unique<FakeClipboard>();
     FakeClipboard* raw = fc.get();
     Editor ed(std::move(fc));
 
-    type(ed, "A");
-    press(ed, InputEventType::Escape);
-    press(ed, InputEventType::MoveHome);
-    ed.handleEvent(insertChar("s"));
-    press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insertChar("c"));
+    if (ed.state_ != State::Interaccion) {
+        if (ed.state_ == State::Seleccion) {
+            e.type = InputEventType::Escape;
+            ed.handleEvent(e);
+        }
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
+    }
+    for (unsigned char c : std::string("A")) {
+        e.type = InputEventType::InsertChar;
+        e.text = std::string(1, (char)c);
+        ed.handleEvent(e);
+    }
+    e.type = InputEventType::Escape;
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveHome;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
     CHECK_EQ(raw->paste().value(), "A");
 
     raw->simulateExternalCopy("B");
-    press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insertChar("p"));
+    e.type = InputEventType::MoveEnd;
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "p";
+    ed.handleEvent(e);
     CHECK_EQ(ed.active().document.lineAt(0), "AB");
 }

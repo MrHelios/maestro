@@ -3,6 +3,7 @@
 #include <string>
 
 #include "test_framework.h"
+
 #include "platform/tty/Terminal.h"
 #include "rendering/tty/TtyTheme.h"
 #include "rendering/tty/TtyScroll.h"

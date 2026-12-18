@@ -3,6 +3,7 @@
 #include <string>
 
 #include "test_framework.h"
+
 #include "document/Cursor.h"
 #include "base/utf8.h"
 

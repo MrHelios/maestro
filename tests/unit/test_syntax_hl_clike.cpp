@@ -1,4 +1,5 @@
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cstring>
 #include <cctype>
@@ -18,6 +19,7 @@
 
 namespace {
 
+// @TODO esta funcion esta repetida varias veces
 struct CaptureSink : public Sink {
     std::string data;
     bool writeStdout(const std::string& s) override {
@@ -26,43 +28,7 @@ struct CaptureSink : public Sink {
     };
 };
 
-static bool hasSpan(const std::vector<SyntaxSpan>& spans, size_t b, size_t e, SyntaxToken tok) {
-    for (auto &s : spans) if (s.begin==b && s.end==e && s.token==tok) return true;
-    return false;
-}
-
-// Verifica invariantes básicos de integridad de spans
-static void checkSpanInvariants(const std::vector<SyntaxSpan>& spans,
-                                std::string_view line) {
-    size_t prevEnd = 0;
-    for (const auto& s : spans) {
-        CHECK(s.begin < s.end);
-        CHECK(s.end <= line.size());
-        // Asumimos contrato de no solapamiento y orden
-        CHECK(s.begin >= prevEnd);
-        prevEnd = s.end;
-    }
-}
-
-static bool hasAnyToken(const std::vector<SyntaxSpan>& spans, SyntaxToken tok) {
-    for (const auto& s : spans) {
-        if (s.token == tok) return true;
-    }
-    return false;
-}
-
-static bool hasSpanText(const std::vector<SyntaxSpan>& spans,
-                        std::string_view line,
-                        std::string_view text,
-                        SyntaxToken tok) {
-    for (const auto& s : spans) {
-        if (s.token == tok && line.substr(s.begin, s.end - s.begin) == text) {
-            return true;
-        }
-    }
-    return false;
-}
-
+// crea la cantidad de linea de codigo que le pasemos por parametros
 std::vector<std::string> makeCodeLines(int n) {
     std::vector<std::string> lines;
     lines.reserve(static_cast<size_t>(n));
@@ -70,15 +36,6 @@ std::vector<std::string> makeCodeLines(int n) {
         lines.push_back("int var" + std::to_string(i) + " = " + std::to_string(i) + ";");
     }
     return lines;
-}
-
-// SyntaxSpan no define operator==: comparación elemento a elemento.
-bool spansEqual(const std::vector<SyntaxSpan>& a, const std::vector<SyntaxSpan>& b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        if (a[i].begin != b[i].begin || a[i].end != b[i].end || a[i].token != b[i].token) return false;
-    }
-    return true;
 }
 
 } // namespace
@@ -103,10 +60,23 @@ TEST(Clike_SimpleKeywordsAndTypes) {
     std::string line = "int x = 0; return x;";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 3, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 8, 9, SyntaxToken::Number));
-    CHECK(hasSpan(spans, 11, 17, SyntaxToken::Keyword));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 8 && s.end == 9 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 11 && s.end == 17 && s.token == SyntaxToken::Keyword;
+    }));
 }
 
 TEST(Clike_BoolTrueFalse) {
@@ -116,11 +86,26 @@ TEST(Clike_BoolTrueFalse) {
     std::string line = "bool a = true; bool b = false;";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 4, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 9, 13, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 15, 19, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 24, 29, SyntaxToken::Keyword));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 9 && s.end == 13 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 15 && s.end == 19 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 24 && s.end == 29 && s.token == SyntaxToken::Keyword;
+    }));
 }
 
 TEST(Clike_StringWithEscapes) {
@@ -130,10 +115,23 @@ TEST(Clike_StringWithEscapes) {
     std::string line = "const char* s = \"hello \\\"world\\\"\";";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 5, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 6, 10, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 16, 33, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 6 && s.end == 10 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 16 && s.end == 33 && s.token == SyntaxToken::String;
+    }));
 }
 
 TEST(Clike_UnclosedString) {
@@ -143,10 +141,23 @@ TEST(Clike_UnclosedString) {
     std::string line = "const char* s = \"unclosed";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 5, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 6, 10, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 16, 25, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 6 && s.end == 10 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 16 && s.end == 25 && s.token == SyntaxToken::String;
+    }));
 }
 
 TEST(Clike_LineComment) {
@@ -156,9 +167,20 @@ TEST(Clike_LineComment) {
     std::string line = "int x; // comment";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(!hasSpan(spans, 0, 7, SyntaxToken::Comment));
-    CHECK(hasSpan(spans, 7, 17, SyntaxToken::Comment));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 7 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 7 && s.end == 17 && s.token == SyntaxToken::Comment;
+    }));
 }
 
 TEST(Clike_BlockCommentSingleLine) {
@@ -168,9 +190,20 @@ TEST(Clike_BlockCommentSingleLine) {
     std::string line = "/* comment */ int x;";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 13, SyntaxToken::Comment));
-    CHECK(hasSpan(spans, 14, 17, SyntaxToken::Type));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 13 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 14 && s.end == 17 && s.token == SyntaxToken::Type;
+    }));
 }
 
 TEST(Clike_Preprocessor) {
@@ -180,13 +213,31 @@ TEST(Clike_Preprocessor) {
     std::string line1 = "#include <iostream>";
     auto spans = hl.highlight(line1);
     
-    checkSpanInvariants(spans, line1);
-    CHECK(hasSpan(spans, 0, 8, SyntaxToken::Preprocessor));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 8 && s.token == SyntaxToken::Preprocessor;
+    }));
     
     std::string line2 = "  #define FOO 1";
     auto spans2 = hl.highlight(line2);
-    checkSpanInvariants(spans2, line2);
-    CHECK(hasSpan(spans2, 2, 9, SyntaxToken::Preprocessor));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 2 && s.end == 9 && s.token == SyntaxToken::Preprocessor;
+    }));
 }
 
 TEST(Clike_PreprocessorStopsAtFirstSpace) {
@@ -196,28 +247,70 @@ TEST(Clike_PreprocessorStopsAtFirstSpace) {
     // Solo la directiva se pinta; el resto sigue el highlight normal.
     std::string line1 = "#include \"data.cpp\"";
     auto spans1 = hl.highlight(line1);
-    checkSpanInvariants(spans1, line1);
-    CHECK(hasSpan(spans1, 0, 8, SyntaxToken::Preprocessor));
-    CHECK(hasSpan(spans1, 9, 19, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans1.begin(), spans1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 8 && s.token == SyntaxToken::Preprocessor;
+    }));
+    CHECK(std::any_of(spans1.begin(), spans1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 9 && s.end == 19 && s.token == SyntaxToken::String;
+    }));
 
     std::string line2 = "#define INFORMATION 42";
     auto spans2 = hl.highlight(line2);
-    checkSpanInvariants(spans2, line2);
-    CHECK(hasSpan(spans2, 0, 7, SyntaxToken::Preprocessor));
-    CHECK(!hasSpan(spans2, 0, line2.size(), SyntaxToken::Preprocessor));
-    CHECK(hasSpan(spans2, 20, 22, SyntaxToken::Number));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 7 && s.token == SyntaxToken::Preprocessor;
+    }));
+    CHECK(!std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line2.size() && s.token == SyntaxToken::Preprocessor;
+    }));
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 20 && s.end == 22 && s.token == SyntaxToken::Number;
+    }));
 
     // Con espacios tras '#', la directiva es solo '#'.
     std::string line3 = "#  include <x>";
     auto spans3 = hl.highlight(line3);
-    checkSpanInvariants(spans3, line3);
-    CHECK(hasSpan(spans3, 0, 1, SyntaxToken::Preprocessor));
+    prevEnd = 0;
+    for (const auto& s : spans3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 1 && s.token == SyntaxToken::Preprocessor;
+    }));
 
     // Sin espacio, se pinta hasta fin de línea.
     std::string line4 = "#endif";
     auto spans4 = hl.highlight(line4);
-    checkSpanInvariants(spans4, line4);
-    CHECK(hasSpan(spans4, 0, 6, SyntaxToken::Preprocessor));
+    prevEnd = 0;
+    for (const auto& s : spans4) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line4).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans4.begin(), spans4.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 6 && s.token == SyntaxToken::Preprocessor;
+    }));
 }
 
 TEST(Clike_PreprocessorAfterBlockComment) {
@@ -227,9 +320,20 @@ TEST(Clike_PreprocessorAfterBlockComment) {
     std::string line1 = "/* comment */ #define FOO";
     auto spans = hl.highlight(line1);
     
-    checkSpanInvariants(spans, line1);
-    CHECK(hasSpan(spans, 0, 13, SyntaxToken::Comment));
-    CHECK(hasSpan(spans, 14, 21, SyntaxToken::Preprocessor));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 13 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 14 && s.end == 21 && s.token == SyntaxToken::Preprocessor;
+    }));
 }
 
 TEST(Clike_PreprocessorWithCodeBefore) {
@@ -239,9 +343,20 @@ TEST(Clike_PreprocessorWithCodeBefore) {
     std::string line = "/* comment */ foo #define BAR";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 13, SyntaxToken::Comment));
-    CHECK(!hasSpan(spans, 14, 25, SyntaxToken::Preprocessor));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 13 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 14 && s.end == 25 && s.token == SyntaxToken::Preprocessor;
+    }));
     
     bool hasPP=false;
     for(auto &s:spans) 
@@ -256,10 +371,23 @@ TEST(Clike_PreprocessorMultipleLeadingComments) {
     std::string line = "/**/ /* */ #define X";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 4, SyntaxToken::Comment));
-    CHECK(hasSpan(spans, 5, 10, SyntaxToken::Comment));
-    CHECK(hasSpan(spans, 11, 18, SyntaxToken::Preprocessor));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 5 && s.end == 10 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 11 && s.end == 18 && s.token == SyntaxToken::Preprocessor;
+    }));
 }
 
 TEST(Clike_Numbers) {
@@ -269,12 +397,29 @@ TEST(Clike_Numbers) {
     std::string line = "42 0xFF 0b1010 3.14 1e10";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 2, SyntaxToken::Number));
-    CHECK(hasSpan(spans, 3, 7, SyntaxToken::Number));
-    CHECK(hasSpan(spans, 8, 14, SyntaxToken::Number));
-    CHECK(hasSpan(spans, 15, 19, SyntaxToken::Number));
-    CHECK(hasSpan(spans, 20, 24, SyntaxToken::Number));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 2 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 3 && s.end == 7 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 8 && s.end == 14 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 15 && s.end == 19 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 20 && s.end == 24 && s.token == SyntaxToken::Number;
+    }));
 }
 
 TEST(Clike_InvalidHexBin) {
@@ -284,19 +429,48 @@ TEST(Clike_InvalidHexBin) {
     std::string line1 = "0xG";
     auto spans = hl.highlight(line1);
     
-    checkSpanInvariants(spans, line1);
-    CHECK(hasSpan(spans, 0, 1, SyntaxToken::Number));
-    CHECK(!hasSpan(spans, 0, 3, SyntaxToken::Number));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 1 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Number;
+    }));
     
     std::string line2 = "0b2";
     auto spans2 = hl.highlight(line2);
-    checkSpanInvariants(spans2, line2);
-    CHECK(hasSpan(spans2, 0, 1, SyntaxToken::Number));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 1 && s.token == SyntaxToken::Number;
+    }));
     
     std::string line3 = "0xFFu";
     auto spans3 = hl.highlight(line3);
-    checkSpanInvariants(spans3, line3);
-    CHECK(hasSpan(spans3, 0, 5, SyntaxToken::Number));
+    prevEnd = 0;
+    for (const auto& s : spans3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Number;
+    }));
 }
 
 TEST(Clike_RawString) {
@@ -306,8 +480,17 @@ TEST(Clike_RawString) {
     std::string line = R"(auto s = R"(hello "world")";
     auto spans = hl.highlight(line);
 
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 9, line.size(), SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 9 && s.end == line.size() && s.token == SyntaxToken::String;
+    }));
 }
 
 TEST(Clike_RawString_CustomDelimiter) {
@@ -317,8 +500,17 @@ TEST(Clike_RawString_CustomDelimiter) {
     std::string line = R"(auto s = R"delim(Hello "world")delim";)";
     auto spans = hl.highlight(line);
 
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 9, line.size() - 1, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 9 && s.end == line.size() - 1 && s.token == SyntaxToken::String;
+    }));
 }
 
 TEST(Clike_StringVsComment_Interaction) {
@@ -328,8 +520,17 @@ TEST(Clike_StringVsComment_Interaction) {
     std::string line = "\"/* not a comment */\"";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 21, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 21 && s.token == SyntaxToken::String;
+    }));
     CHECK(spans.size()==1);
 }
 
@@ -340,24 +541,58 @@ TEST(Clike_CMode) {
     std::string line = "class template restrict _Bool int";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(!hasSpan(spans, 0, 5, SyntaxToken::Keyword));
-    CHECK(!hasSpan(spans, 6, 14, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 15, 23, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 24, 29, SyntaxToken::Keyword));
-    CHECK(hasSpan(spans, 30, 33, SyntaxToken::Type));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 6 && s.end == 14 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 15 && s.end == 23 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 24 && s.end == 29 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 30 && s.end == 33 && s.token == SyntaxToken::Type;
+    }));
     
     SyntaxHighlighter hlCpp; 
     hlCpp.setLanguage(SyntaxLanguage::Cpp);
     
     auto spansCpp = hlCpp.highlight(line);
     
-    checkSpanInvariants(spansCpp, line);
-    CHECK(hasSpan(spansCpp, 0, 5, SyntaxToken::Keyword));
-    CHECK(hasSpan(spansCpp, 6, 14, SyntaxToken::Keyword));
-    CHECK(hasSpan(spansCpp, 15, 23, SyntaxToken::Keyword));
-    CHECK(hasSpan(spansCpp, 24, 29, SyntaxToken::Keyword));
-    CHECK(hasSpan(spansCpp, 30, 33, SyntaxToken::Type));
+    prevEnd = 0;
+    for (const auto& s : spansCpp) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansCpp.begin(), spansCpp.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spansCpp.begin(), spansCpp.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 6 && s.end == 14 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spansCpp.begin(), spansCpp.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 15 && s.end == 23 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spansCpp.begin(), spansCpp.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 24 && s.end == 29 && s.token == SyntaxToken::Keyword;
+    }));
+    CHECK(std::any_of(spansCpp.begin(), spansCpp.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 30 && s.end == 33 && s.token == SyntaxToken::Type;
+    }));
 }
 
 TEST(Clike_CharacterLiteral) {
@@ -366,23 +601,59 @@ TEST(Clike_CharacterLiteral) {
     
     std::string l1 = "'a'";
     auto s1 = hl.highlight(l1);
-    checkSpanInvariants(s1, l1);
-    CHECK(hasSpan(s1, 0, 3, SyntaxToken::Character));
+    size_t prevEnd = 0;
+    for (const auto& s : s1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(s1.begin(), s1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Character;
+    }));
     
     std::string l2 = "'\\n'"; 
     auto s2 = hl.highlight(l2);
-    checkSpanInvariants(s2, l2);
-    CHECK(hasSpan(s2, 0, 4, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : s2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(s2.begin(), s2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
     
     std::string l3 = "'\\''";
     auto s3 = hl.highlight(l3);
-    checkSpanInvariants(s3, l3);
-    CHECK(hasSpan(s3, 0, 4, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : s3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(s3.begin(), s3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
     
     std::string l4 = "'\\\\'";
     auto s4 = hl.highlight(l4);
-    checkSpanInvariants(s4, l4);
-    CHECK(hasSpan(s4, 0, 4, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : s4) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l4).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(s4.begin(), s4.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
 }
 
 TEST(Clike_LineCommentWithKeyword) {
@@ -392,9 +663,20 @@ TEST(Clike_LineCommentWithKeyword) {
     std::string line = "int x; // int y; class foo";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 3, SyntaxToken::Type));
-    CHECK(hasSpan(spans, 7, line.size(), SyntaxToken::Comment));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Type;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 7 && s.end == line.size() && s.token == SyntaxToken::Comment;
+    }));
     for (auto &s : spans)
         if (s.token==SyntaxToken::Type || s.token==SyntaxToken::Keyword) 
             CHECK(s.end <= 7);
@@ -411,8 +693,17 @@ TEST(Clike_IdentifierBoundaries_NoPartialKeywords) {
     auto checkNoPartial = [&](const char* text, size_t badBegin, size_t badEnd, SyntaxToken tok) {
         std::string line = text;
         auto spans = hl.highlight(line);
-        checkSpanInvariants(spans, line);
-        CHECK(!hasSpan(spans, badBegin, badEnd, tok));
+        size_t prevEnd = 0;
+        for (const auto& s : spans) {
+            CHECK(s.begin < s.end);
+            CHECK(s.end <= std::string_view(line).size());
+            // Asumimos contrato de no solapamiento y orden
+            CHECK(s.begin >= prevEnd);
+            prevEnd = s.end;
+        }
+        CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+            return s.begin == badBegin && s.end == badEnd && s.token == tok;
+        }));
     };
 
     checkNoPartial("integer", 0, 3, SyntaxToken::Type);        // "int" dentro de "integer"
@@ -429,13 +720,19 @@ TEST(Clike_IdentifierBoundaries_StandaloneKeywordsStillWork) {
     hl.setLanguage(SyntaxLanguage::Cpp);
 
     auto spansInt = hl.highlight("int");
-    CHECK(hasSpan(spansInt, 0, 3, SyntaxToken::Type));
+    CHECK(std::any_of(spansInt.begin(), spansInt.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Type;
+    }));
 
     auto spansReturn = hl.highlight("return");
-    CHECK(hasSpan(spansReturn, 0, 6, SyntaxToken::Keyword));
+    CHECK(std::any_of(spansReturn.begin(), spansReturn.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 6 && s.token == SyntaxToken::Keyword;
+    }));
 
     auto spansClass = hl.highlight("class");
-    CHECK(hasSpan(spansClass, 0, 5, SyntaxToken::Keyword));
+    CHECK(std::any_of(spansClass.begin(), spansClass.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Keyword;
+    }));
 }
 
 // -----------------------------------------------------------------------------
@@ -449,8 +746,17 @@ TEST(Clike_NumberVariants_BasicFloatingAndHexFloat) {
     auto expectWholeNumber = [&](const char* text) {
         std::string line = text;
         auto spans = hl.highlight(line);
-        checkSpanInvariants(spans, line);
-        CHECK(hasSpan(spans, 0, line.size(), SyntaxToken::Number));
+        size_t prevEnd = 0;
+        for (const auto& s : spans) {
+            CHECK(s.begin < s.end);
+            CHECK(s.end <= std::string_view(line).size());
+            // Asumimos contrato de no solapamiento y orden
+            CHECK(s.begin >= prevEnd);
+            prevEnd = s.end;
+        }
+        CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 0 && s.end == line.size() && s.token == SyntaxToken::Number;
+        }));
     };
 
     expectWholeNumber(".5");
@@ -471,19 +777,52 @@ TEST(Clike_NumberVariants_DigitSeparators) {
     hl.setLanguage(SyntaxLanguage::Cpp);
 
     auto spans1 = hl.highlight("1'000");
-    checkSpanInvariants(spans1, "1'000");
-    CHECK(hasSpan(spans1, 0, 5, SyntaxToken::Number));
-    CHECK(!hasAnyToken(spans1, SyntaxToken::Character));
+    size_t prevEnd = 0;
+    for (const auto& s : spans1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view("1'000").size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans1.begin(), spans1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(!std::any_of(spans1.begin(), spans1.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::Character;
+    }));
 
     auto spans2 = hl.highlight("1'000'000");
-    checkSpanInvariants(spans2, "1'000'000");
-    CHECK(hasSpan(spans2, 0, 9, SyntaxToken::Number));
-    CHECK(!hasAnyToken(spans2, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view("1'000'000").size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 9 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(!std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::Character;
+    }));
 
     auto spans3 = hl.highlight("0x1F'FF");
-    checkSpanInvariants(spans3, "0x1F'FF");
-    CHECK(hasSpan(spans3, 0, 7, SyntaxToken::Number));
-    CHECK(!hasAnyToken(spans3, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : spans3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view("0x1F'FF").size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 7 && s.token == SyntaxToken::Number;
+    }));
+    CHECK(!std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::Character;
+    }));
 }
 
 // -----------------------------------------------------------------------------
@@ -496,23 +835,59 @@ TEST(Clike_OrdinaryStringPrefixes) {
 
     std::string l1 = "u8\"x\"";
     auto spansU8 = hl.highlight(l1);
-    checkSpanInvariants(spansU8, l1);
-    CHECK(hasSpan(spansU8, 0, 5, SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spansU8) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansU8.begin(), spansU8.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::String;
+    }));
 
     std::string l2 = "u\"x\"";
     auto spansu = hl.highlight(l2);
-    checkSpanInvariants(spansu, l2);
-    CHECK(hasSpan(spansu, 0, 4, SyntaxToken::String));
+    prevEnd = 0;
+    for (const auto& s : spansu) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansu.begin(), spansu.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::String;
+    }));
 
     std::string l3 = "U\"x\"";
     auto spansU = hl.highlight(l3);
-    checkSpanInvariants(spansU, l3);
-    CHECK(hasSpan(spansU, 0, 4, SyntaxToken::String));
+    prevEnd = 0;
+    for (const auto& s : spansU) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansU.begin(), spansU.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::String;
+    }));
 
     std::string l4 = "L\"x\"";
     auto spansL = hl.highlight(l4);
-    checkSpanInvariants(spansL, l4);
-    CHECK(hasSpan(spansL, 0, 4, SyntaxToken::String));
+    prevEnd = 0;
+    for (const auto& s : spansL) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l4).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansL.begin(), spansL.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::String;
+    }));
 }
 
 TEST(Clike_CharacterLiteralPrefixes) {
@@ -521,18 +896,45 @@ TEST(Clike_CharacterLiteralPrefixes) {
 
     std::string l1 = "u'x'";
     auto spansu = hl.highlight(l1);
-    checkSpanInvariants(spansu, l1);
-    CHECK(hasSpan(spansu, 0, 4, SyntaxToken::Character));
+    size_t prevEnd = 0;
+    for (const auto& s : spansu) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansu.begin(), spansu.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
 
     std::string l2 = "U'x'";
     auto spansU = hl.highlight(l2);
-    checkSpanInvariants(spansU, l2);
-    CHECK(hasSpan(spansU, 0, 4, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : spansU) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansU.begin(), spansU.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
 
     std::string l3 = "L'x'";
     auto spansL = hl.highlight(l3);
-    checkSpanInvariants(spansL, l3);
-    CHECK(hasSpan(spansL, 0, 4, SyntaxToken::Character));
+    prevEnd = 0;
+    for (const auto& s : spansL) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansL.begin(), spansL.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::Character;
+    }));
 }
 
 TEST(Clike_PrefixedStringDoesNotSwallowFollowingCode) {
@@ -541,9 +943,20 @@ TEST(Clike_PrefixedStringDoesNotSwallowFollowingCode) {
     
     std::string line = "L\"x\" int y;";
     auto spans = hl.highlight(line);
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 4, SyntaxToken::String));
-    CHECK(hasSpan(spans, 5, 8, SyntaxToken::Type));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 4 && s.token == SyntaxToken::String;
+    }));
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 5 && s.end == 8 && s.token == SyntaxToken::Type;
+    }));
 }
 
 // -----------------------------------------------------------------------------
@@ -573,10 +986,23 @@ TEST(Clike_BlockComment_CloseReopenSameLine) {
     std::string line = "*/ int x; /* y */";
     auto spans = hl.highlight(line, st, out);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, 2, SyntaxToken::Comment));   // Cierre previo
-    CHECK(hasSpan(spans, 3, 6, SyntaxToken::Type));      // Código normal
-    CHECK(hasSpan(spans, 10, 17, SyntaxToken::Comment)); // Nuevo comentario
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 2 && s.token == SyntaxToken::Comment;
+    }));   // Cierre previo
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 3 && s.end == 6 && s.token == SyntaxToken::Type;
+    }));      // Código normal
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 10 && s.end == 17 && s.token == SyntaxToken::Comment;
+    })); // Nuevo comentario
     CHECK(!out.inBlockComment);
 }
 
@@ -592,8 +1018,17 @@ TEST(Clike_RawString_WrongDelimiterDoesNotCloseEarly) {
     std::string line = "R\"foo(x)bar\")foo\"";
     auto spans = hl.highlight(line, st, out);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpan(spans, 0, line.size(), SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line.size() && s.token == SyntaxToken::String;
+    }));
     CHECK(!out.inRawString);
     CHECK(out.rawDelimLen == 0);
 }
@@ -609,8 +1044,17 @@ TEST(Clike_MarkersInsideStringAreNotTokens) {
     std::string line = "const char* url = \"http://example.com/*x*/\";";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpanText(spans, line, "\"http://example.com/*x*/\"", SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::String && line.substr(s.begin, s.end - s.begin) == "\"http://example.com/*x*/\"";
+    }));
     for (const auto& s : spans) {
         CHECK(s.token != SyntaxToken::Comment);
         CHECK(s.token != SyntaxToken::Preprocessor);
@@ -624,8 +1068,17 @@ TEST(Clike_StringMarkersInsideLineCommentAreNotStrings) {
     std::string line = "// \"esto no abre un string\"";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpanText(spans, line, line, SyntaxToken::Comment));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::Comment && line.substr(s.begin, s.end - s.begin) == line;
+    }));
     for (const auto& s : spans) {
         CHECK(s.token != SyntaxToken::String);
         CHECK(s.token != SyntaxToken::Character);
@@ -639,8 +1092,17 @@ TEST(Clike_PreprocessorMarkersInsideStringAreNotPreprocessor) {
     std::string line = "const char* directive = \"#include <x>\";";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpanText(spans, line, "\"#include <x>\"", SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::String && line.substr(s.begin, s.end - s.begin) == "\"#include <x>\"";
+    }));
     for (const auto& s : spans) 
         CHECK(s.token != SyntaxToken::Preprocessor);
 }
@@ -652,8 +1114,17 @@ TEST(Clike_MarkersInsideRawStringAreNotTokens) {
     std::string line = "auto raw = R\"(// /* #define FOO)\";";
     auto spans = hl.highlight(line);
     
-    checkSpanInvariants(spans, line);
-    CHECK(hasSpanText(spans, line, "R\"(// /* #define FOO)\"", SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.token == SyntaxToken::String && line.substr(s.begin, s.end - s.begin) == "R\"(// /* #define FOO)\"";
+    }));
     for (const auto& s : spans) {
         CHECK(s.token != SyntaxToken::Comment);
         CHECK(s.token != SyntaxToken::Preprocessor);
@@ -677,21 +1148,41 @@ TEST(Clike_RawStringOnlyCpp_Strong) {
     SyntaxState stCpp{}; SyntaxState outCpp;
     auto spansCpp1 = hlCpp.highlight(line1, stCpp, outCpp);
     
-    checkSpanInvariants(spansCpp1, line1);
-    CHECK(hasSpan(spansCpp1, 0, line1.size(), SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spansCpp1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansCpp1.begin(), spansCpp1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line1.size() && s.token == SyntaxToken::String;
+    }));
     CHECK(!outCpp.inRawString);
     
     // En C: No es raw string. Debe degradar.
     SyntaxState stC{}; SyntaxState outC;
     auto spansC1 = hlC.highlight(line1, stC, outC);
     
-    checkSpanInvariants(spansC1, line1);
+    prevEnd = 0;
+    for (const auto& s : spansC1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
     CHECK(!outC.inRawString);
     CHECK(outC.rawDelimLen==0);
     // No debe haber un span String que cubra todo (incluyendo la R inicial como parte del string raw)
-    CHECK(!hasSpan(spansC1, 0, line1.size(), SyntaxToken::String));
+    CHECK(!std::any_of(spansC1.begin(), spansC1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line1.size() && s.token == SyntaxToken::String;
+    }));
     // Debería haber un string que empiece en la comilla (pos 1)
-    CHECK(hasSpan(spansC1, 1, line1.size(), SyntaxToken::String));
+    CHECK(std::any_of(spansC1.begin(), spansC1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 1 && s.end == line1.size() && s.token == SyntaxToken::String;
+    }));
 
     std::string line2 = R"TEST(u8R"(x)")TEST";
     
@@ -699,17 +1190,37 @@ TEST(Clike_RawStringOnlyCpp_Strong) {
     SyntaxState stCpp2{}; SyntaxState outCpp2;
     auto spansCpp2 = hlCpp.highlight(line2, stCpp2, outCpp2);
     
-    checkSpanInvariants(spansCpp2, line2);
-    CHECK(hasSpan(spansCpp2, 0, line2.size(), SyntaxToken::String));
+    prevEnd = 0;
+    for (const auto& s : spansCpp2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spansCpp2.begin(), spansCpp2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line2.size() && s.token == SyntaxToken::String;
+    }));
     
     // En C: No raw. "u8R" es plano/ident, "(x)" es string.
     SyntaxState stC2{}; SyntaxState outC2;
     auto spansC2 = hlC.highlight(line2, stC2, outC2);
     
-    checkSpanInvariants(spansC2, line2);
+    prevEnd = 0;
+    for (const auto& s : spansC2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
     CHECK(!outC2.inRawString);
-    CHECK(!hasSpan(spansC2, 0, line2.size(), SyntaxToken::String));
-    CHECK(hasSpan(spansC2, 3, line2.size(), SyntaxToken::String));  // Empieza en la comilla tras u8R
+    CHECK(!std::any_of(spansC2.begin(), spansC2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line2.size() && s.token == SyntaxToken::String;
+    }));
+    CHECK(std::any_of(spansC2.begin(), spansC2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 3 && s.end == line2.size() && s.token == SyntaxToken::String;
+    }));  // Empieza en la comilla tras u8R
 }
 
 TEST(Clike_RawStringInvalidDelim_Strong) {
@@ -721,8 +1232,17 @@ TEST(Clike_RawStringInvalidDelim_Strong) {
         SyntaxState out;
         auto spans = hl.highlight(line, st, out);
         
-        checkSpanInvariants(spans, line);
-        CHECK(hasSpan(spans, 0, line.size(), SyntaxToken::String));
+        size_t prevEnd = 0;
+        for (const auto& s : spans) {
+            CHECK(s.begin < s.end);
+            CHECK(s.end <= std::string_view(line).size());
+            // Asumimos contrato de no solapamiento y orden
+            CHECK(s.begin >= prevEnd);
+            prevEnd = s.end;
+        }
+        CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 0 && s.end == line.size() && s.token == SyntaxToken::String;
+        }));
         CHECK(!out.inRawString);
         CHECK(out.rawDelimLen == 0);
     };
@@ -732,17 +1252,28 @@ TEST(Clike_RawStringInvalidDelim_Strong) {
         SyntaxState out;
         auto spans = hl.highlight(line, st, out);
         
-        checkSpanInvariants(spans, line);
+        size_t prevEnd = 0;
+        for (const auto& s : spans) {
+            CHECK(s.begin < s.end);
+            CHECK(s.end <= std::string_view(line).size());
+            // Asumimos contrato de no solapamiento y orden
+            CHECK(s.begin >= prevEnd);
+            prevEnd = s.end;
+        }
         
         // 1. No debe quedar estado raw
         CHECK(!out.inRawString);
         CHECK(out.rawDelimLen == 0);
         
         // 2. No debe ser un raw string que cubra toda la línea
-        CHECK(!hasSpan(spans, 0, line.size(), SyntaxToken::String));
+        CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 0 && s.end == line.size() && s.token == SyntaxToken::String;
+        }));
         
         // 3. El prefijo R no debe ser parte del string
-        CHECK(!hasSpan(spans, 0, 1, SyntaxToken::String));
+        CHECK(!std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 0 && s.end == 1 && s.token == SyntaxToken::String;
+        }));
         
         // 4. Contrato propuesto: degrada a string ordinario desde la primera comilla
         size_t quotePos = line.find('"');
@@ -822,16 +1353,24 @@ TEST(Clike_fase_c_late_setRenderer_matches_early_renderer_highlight) {
 
         // línea 0: "int main() {"  ->  int es Type en [0,3)
         auto s0 = hl.highlight(doc.lineAt(0));
-        CHECK(hasSpan(s0, 0, 3, SyntaxToken::Type));
+        CHECK(std::any_of(s0.begin(), s0.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 0 && s.end == 3 && s.token == SyntaxToken::Type;
+        }));
 
         // línea 1: "  int x = 1;"  ->  int es Type en [2,5), 1 es Number en [9,10)
         auto s1 = hl.highlight(doc.lineAt(1));
-        CHECK(hasSpan(s1, 2, 5, SyntaxToken::Type));
-        CHECK(hasSpan(s1, 10, 11, SyntaxToken::Number));
+        CHECK(std::any_of(s1.begin(), s1.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 2 && s.end == 5 && s.token == SyntaxToken::Type;
+        }));
+        CHECK(std::any_of(s1.begin(), s1.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 10 && s.end == 11 && s.token == SyntaxToken::Number;
+        }));
 
         // línea 2: "  return x;"  ->  return es Keyword en [2,8)
         auto s2 = hl.highlight(doc.lineAt(2));
-        CHECK(hasSpan(s2, 2, 8, SyntaxToken::Keyword));
+        CHECK(std::any_of(s2.begin(), s2.end(), [&](const SyntaxSpan& s) {
+            return s.begin == 2 && s.end == 8 && s.token == SyntaxToken::Keyword;
+        }));
     };
 
     // editor 1
@@ -882,8 +1421,17 @@ TEST(Clike_BlockCommentMultiLine_State) {
     auto spans1 = hl.highlight(l1, st, out); 
     st=out;
     
-    checkSpanInvariants(spans1, l1);
-    CHECK(hasSpan(spans1, 0, 8, SyntaxToken::Comment));
+    size_t prevEnd = 0;
+    for (const auto& s : spans1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans1.begin(), spans1.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 8 && s.token == SyntaxToken::Comment;
+    }));
     CHECK(st.inBlockComment);
     
     // fila 2
@@ -891,8 +1439,17 @@ TEST(Clike_BlockCommentMultiLine_State) {
     auto spans2 = hl.highlight(l2, st, out); 
     st=out;
     
-    checkSpanInvariants(spans2, l2);
-    CHECK(hasSpan(spans2, 0, 8, SyntaxToken::Comment));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 8 && s.token == SyntaxToken::Comment;
+    }));
     CHECK(st.inBlockComment);
     
     // fila 3
@@ -900,10 +1457,21 @@ TEST(Clike_BlockCommentMultiLine_State) {
     auto spans3 = hl.highlight(l3, st, out); 
     st=out;
     
-    checkSpanInvariants(spans3, l3);
-    CHECK(hasSpan(spans3, 0, 7, SyntaxToken::Comment));
+    prevEnd = 0;
+    for (const auto& s : spans3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 7 && s.token == SyntaxToken::Comment;
+    }));
     CHECK(!st.inBlockComment);
-    CHECK(hasSpan(spans3, 8, 11, SyntaxToken::Type));
+    CHECK(std::any_of(spans3.begin(), spans3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 8 && s.end == 11 && s.token == SyntaxToken::Type;
+    }));
 }
 
 TEST(Clike_Preprocessor_Miltiline_AfterBlockComment) {
@@ -914,8 +1482,17 @@ TEST(Clike_Preprocessor_Miltiline_AfterBlockComment) {
     std::string line1 = "/* comment";
     auto spans = hl.highlight(line1);
     
-    checkSpanInvariants(spans, line1);
-    CHECK(hasSpan(spans, 0, line1.size(), SyntaxToken::Comment));
+    size_t prevEnd = 0;
+    for (const auto& s : spans) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans.begin(), spans.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line1.size() && s.token == SyntaxToken::Comment;
+    }));
     
     SyntaxState st{};
     SyntaxState out;
@@ -925,9 +1502,20 @@ TEST(Clike_Preprocessor_Miltiline_AfterBlockComment) {
     std::string line2 = " still */ #define BAR";
     auto spans2 = hl.highlight(line2, st, out);
     
-    checkSpanInvariants(spans2, line2);
-    CHECK(hasSpan(spans2, 0, 9, SyntaxToken::Comment));
-    CHECK(hasSpan(spans2, 10, 17, SyntaxToken::Preprocessor));
+    prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 9 && s.token == SyntaxToken::Comment;
+    }));
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 10 && s.end == 17 && s.token == SyntaxToken::Preprocessor;
+    }));
 }
 
 TEST(Clike_RawStringMultiline) {
@@ -941,7 +1529,14 @@ TEST(Clike_RawStringMultiline) {
     auto s1 = hl.highlight(l1, st, out); 
     st=out;
     
-    checkSpanInvariants(s1, l1);
+    size_t prevEnd = 0;
+    for (const auto& s : s1) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l1).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
     CHECK(st.inRawString);
     CHECK(std::string_view(st.rawDelim, st.rawDelimLen)=="foo");
     
@@ -950,8 +1545,17 @@ TEST(Clike_RawStringMultiline) {
     auto s2 = hl.highlight(l2, st, out); 
     st=out;
     
-    checkSpanInvariants(s2, l2);
-    CHECK(hasSpan(s2, 0, l2.size(), SyntaxToken::String));
+    prevEnd = 0;
+    for (const auto& s : s2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(s2.begin(), s2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == l2.size() && s.token == SyntaxToken::String;
+    }));
     CHECK(st.inRawString);
     
     // fila 3
@@ -959,12 +1563,23 @@ TEST(Clike_RawStringMultiline) {
     auto s3 = hl.highlight(l3, st, out); 
     st=out;
     
-    checkSpanInvariants(s3, l3);
+    prevEnd = 0;
+    for (const auto& s : s3) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(l3).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
     CHECK(!st.inRawString);
     CHECK(st.rawDelimLen==0);
     CHECK(std::string_view(st.rawDelim, st.rawDelimLen).empty());
-    CHECK(hasSpan(s3, 0, 5, SyntaxToken::String));
-    CHECK(hasSpan(s3, 7, 10, SyntaxToken::Type));
+    CHECK(std::any_of(s3.begin(), s3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == 5 && s.token == SyntaxToken::String;
+    }));
+    CHECK(std::any_of(s3.begin(), s3.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 7 && s.end == 10 && s.token == SyntaxToken::Type;
+    }));
 }
 
 TEST(Clike_RawString_UnclosedAtEofPreservesState) {
@@ -983,8 +1598,17 @@ TEST(Clike_RawString_UnclosedAtEofPreservesState) {
     auto spans2 = hl.highlight(line2, st, out);
     st = out;
     
-    checkSpanInvariants(spans2, line2);
-    CHECK(hasSpan(spans2, 0, line2.size(), SyntaxToken::String));
+    size_t prevEnd = 0;
+    for (const auto& s : spans2) {
+        CHECK(s.begin < s.end);
+        CHECK(s.end <= std::string_view(line2).size());
+        // Asumimos contrato de no solapamiento y orden
+        CHECK(s.begin >= prevEnd);
+        prevEnd = s.end;
+    }
+    CHECK(std::any_of(spans2.begin(), spans2.end(), [&](const SyntaxSpan& s) {
+        return s.begin == 0 && s.end == line2.size() && s.token == SyntaxToken::String;
+    }));
     CHECK(st.inRawString);
     CHECK(st.rawDelimLen == 3);
 }
@@ -1016,7 +1640,11 @@ TEST(Clike_syntax_cache_two_dirty_regions_partial_ensure) {
 
     for (int l = 0; l < 200; ++l) {
         CHECK(c.stateBefore(l) == fresh.stateBefore(l));
-        CHECK(spansEqual(c.spansFor(l), fresh.spansFor(l)));
+        CHECK(std::equal(c.spansFor(l).begin(), c.spansFor(l).end(),
+                                   fresh.spansFor(l).begin(), fresh.spansFor(l).end(),
+                                   [](const SyntaxSpan& x, const SyntaxSpan& y) {
+                                       return x.begin == y.begin && x.end == y.end && x.token == y.token;
+                                   }));
     }
 }
 

@@ -1,22 +1,18 @@
-#include "layout/Gutter.h"
-#include "test_framework.h"
-
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "app/ChromePresentation.h"
-#include "document/Document.h"
+#include "test_framework.h"
+
+#include "layout/Gutter.h"
 #include "layout/Layout.h"
 #include "layout/ScreenToCursor.h"
 #include "layout/Viewport.h"
+#include "app/ChromePresentation.h"
+#include "document/Document.h"
 #include "platform/CellPos.h"
 #include "rendering/GitMarks.h"
 #include "rendering/frame/FrameBuilder.h"
-
-// Fuente unica: layout/Gutter.h. 
-// Cubre el minimo de 5 columnas para el campo numerico (hasta 10000), 
-// el separador de 2 columnas
 
 // casos de 0 lineas hasta 100k
 // mas los casos de un viewport con 0 hasta 80

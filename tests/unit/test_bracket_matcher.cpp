@@ -1,6 +1,10 @@
 #include <functional>
 #include <string>
 
+#include "test_framework.h"
+#include "helpers/test_tty_renderer.h"
+#include "helpers/spy_screen_renderer.h"
+
 #include "app/Editor.h"
 #include "document/Document.h"
 #include "document/Position.h"
@@ -8,18 +12,11 @@
 #include "rendering/Sink.h"
 #include "syntax/SyntaxCache.h"
 #include "syntax/SyntaxLanguage.h"
-#include "test_framework.h"
-#include "helpers/test_tty_renderer.h"
-#include "helpers/spy_screen_renderer.h"
 
-/*
-*  simulamos un cache caliente para poder comprobar los find, sin necesidad
-*  de traer toda la maquinaria de produccion.
-*  esto hace que sea mas de verificar test y mantenerlos
-*/
 namespace {
 
-// Sink capturador: retiene lo escrito para assertar el primer frame
+// Sobreescribimos el metodo writeStdout, para que podamos guarda la informacion
+// en vez de enviarla en consola.
 struct CaptureSink : public Sink {
     std::string data;
     bool writeStdout(const std::string& s) override {
@@ -28,12 +25,15 @@ struct CaptureSink : public Sink {
     };
 };
 
+// construye un BracketSpanSource listo para tests que lee los spans de sintaxis ya guardados en cache, 
+// sin recalcular nada y devolviendo un vector vacío si pides una línea fuera de rango
 BracketSpanSource makeWarmCacheSource(SyntaxCache& cache) {
     BracketSpanSource src;
     src.ensure = [](int) {};
     src.spans = [&cache](int line) -> const std::vector<SyntaxSpan>& {
         static const std::vector<SyntaxSpan> empty;
-        if (line < 0 || line >= (int)cache.size()) return empty;
+        if (line < 0 || line >= (int)cache.size()) 
+            return empty;
         return cache.spansFor(line);
     };
     return src;

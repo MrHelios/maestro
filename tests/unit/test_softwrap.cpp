@@ -12,12 +12,6 @@
 
 namespace {
 
-Document docOf(const std::vector<std::string>& lines) {
-    Document d;
-    d.restore(lines);
-    return d;
-}
-
 // Garantia que consume el render: byteBegin/byteEnd delimitan exactamente la
 // fila visual, empiezan/terminan en celdas UTF-8 validas, son contiguos entre
 // filas de la misma linea y columnBegin/columnEnd corresponden a esos bytes.
@@ -83,53 +77,11 @@ void checkVisualRowByteGuarantee(const Document& doc,
     }
 }
 
-// Referencia de la navegacion visual previa (loop que reconstruia la ventana
-// en cada avance parcial). Se usa solo para verificar equivalencia del nuevo
-// resolveVisualScroll().
-struct VisualAnchor {
-    int line = 0;
-    int offset = 0;
-};
-
-VisualAnchor legacyScrollVisual(const Document& doc, int width, int h,
-                                VisualAnchor cur, int delta) {
-    softwrap::Index idx;
-    int remaining = delta;
-    while (remaining != 0) {
-        idx.ensure(doc, width, true, cur.line, h);
-        int curRow = idx.firstRowOfViewport(cur.line, cur.offset);
-        if (curRow < 0) curRow = 0;
-        int maxRow = idx.rowCount() - h;
-        if (maxRow < 0) maxRow = 0;
-        int target = std::clamp(curRow + remaining, 0, maxRow);
-        if (remaining > 0) target = std::max(target, curRow);
-        else               target = std::min(target, curRow);
-        const int moved = target - curRow;
-        if (moved == 0) break;
-        int l = cur.line;
-        int first = idx.firstRowOfLine(l);
-        if (target < first) {
-            while (l > idx.firstLine() && idx.firstRowOfLine(l) > target)
-                --l;
-            first = idx.firstRowOfLine(l);
-        } else {
-            while (l + 1 < idx.endLine() &&
-                   target >= first + idx.rowsInLine(l)) {
-                ++l;
-                first = idx.firstRowOfLine(l);
-            }
-        }
-        cur.line = l;
-        cur.offset = target - first;
-        remaining -= moved;
-    }
-    return cur;
-}
-
 } // namespace
 
 TEST(softwrap_identity_without_wrap) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
 
     CHECK(!idx.ensure(d, 5, false, 0, 3));
@@ -141,7 +93,8 @@ TEST(softwrap_identity_without_wrap) {
 }
 
 TEST(softwrap_wrap_rows_are_relative_to_window) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
 
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -158,7 +111,8 @@ TEST(softwrap_wrap_rows_are_relative_to_window) {
 }
 
 TEST(softwrap_ensure_scrolls_window) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
 
     CHECK(idx.ensure(d, 5, true, 1, 3));
@@ -170,7 +124,8 @@ TEST(softwrap_ensure_scrolls_window) {
 }
 
 TEST(softwrap_rows_and_boundary_affinity) {
-    Document d = docOf({"abcdefghij"});
+    Document d;
+    d.restore({"abcdefghij"});
     softwrap::Index idx;
 
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -199,7 +154,8 @@ TEST(softwrap_rows_and_boundary_affinity) {
 }
 
 TEST(softwrap_ascii_breaks_on_spaces_fast_path) {
-    Document d = docOf({"aaaa bbbb cccc dddd"});
+    Document d;
+    d.restore({"aaaa bbbb cccc dddd"});
     softwrap::Index idx;
 
     CHECK(idx.ensure(d, 9, true, 0, 100));
@@ -227,7 +183,8 @@ TEST(softwrap_ascii_breaks_on_spaces_fast_path) {
 }
 
 TEST(softwrap_visual_row_byte_ranges_are_exact) {
-    Document d = docOf({
+    Document d;
+    d.restore({
         "int main() { return 42; }",
         "  return \u00e1\u00e9\tfin;",
         "",
@@ -253,7 +210,8 @@ TEST(softwrap_visual_row_byte_ranges_are_exact) {
 }
 
 TEST(softwrap_visual_row_byte_ranges_survive_incremental_update) {
-    Document d = docOf({"abc", "x"});
+    Document d;
+    d.restore({"abc", "x"});
     softwrap::Index idx;
     CHECK(idx.ensure(d, 5, true, 0, 1000));
 
@@ -275,7 +233,8 @@ TEST(softwrap_visual_row_byte_ranges_survive_incremental_update) {
 }
 
 TEST(softwrap_incremental_update_shifts_later_lines) {
-    Document d = docOf({"abcdefghij"});
+    Document d;
+    d.restore({"abcdefghij"});
     softwrap::Index idx;
     
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -294,7 +253,8 @@ TEST(softwrap_incremental_update_shifts_later_lines) {
 }
 
 TEST(softwrap_incremental_multiplelines_update_shifts_later_lines) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
     
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -316,7 +276,8 @@ TEST(softwrap_incremental_multiplelines_update_shifts_later_lines) {
 }
 
 TEST(softwrap_same_row_count_updates_in_place) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
     
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -337,7 +298,8 @@ TEST(softwrap_same_row_count_updates_in_place) {
 }
 
 TEST(softwrap_duplicate_dirty_marks_are_idempotent) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
     
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -355,7 +317,8 @@ TEST(softwrap_duplicate_dirty_marks_are_idempotent) {
 // Cambio de versión sin markLineDirty
 // debe reconstruirse, nunca devolver filas obsoletas.
 TEST(softwrap_unmarked_change_forces_rebuild) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
     
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -370,7 +333,8 @@ TEST(softwrap_unmarked_change_forces_rebuild) {
 }
 
 TEST(softwrap_zero_width_does_not_rebuild_forever) {
-    Document d = docOf({"abcdefghij", "xy"});
+    Document d;
+    d.restore({"abcdefghij", "xy"});
     softwrap::Index idx;
 
     CHECK(!idx.ensure(d, 0, true, 0, 3));
@@ -381,7 +345,8 @@ TEST(softwrap_zero_width_does_not_rebuild_forever) {
 // nunca las del documento completo. Para conocer el total real habría que recorrerlo.
 TEST(softwrap_no_total_global_de_filas) {
     // 100 líneas lógicas de una sola fila visual cada una.
-    Document d = docOf(std::vector<std::string>(100, "abc"));
+    Document d;
+    d.restore(std::vector<std::string>(100, "abc"));
     softwrap::Index idx;
 
     CHECK(idx.ensure(d, 5, true, 0, 3));
@@ -408,7 +373,8 @@ TEST(softwrap_no_total_global_de_filas) {
 // visibleLines() debe considerar topOffset: 
 // que son filas visuales de una fila logica arriba del viewport
 TEST(softwrap_visibleLines_respects_topOffset) {
-    Document d = docOf({
+    Document d;
+    d.restore({
         std::string(30, 'a'),  // 3 filas visuales con width=12 (12+12+6)
         "b",                   // 1 fila
         "c",                   // 1 fila
@@ -452,7 +418,8 @@ TEST(softwrap_visibleLines_respects_topOffset) {
 // navegación por filas visuales no puede depender de una ventana parcial.
 TEST(softwrap_last_row_contract_outside_window) {
     // 30 chars con width=12 => 3 filas visuales (12 + 12 + 6).
-    Document d = docOf(std::vector<std::string>(20, std::string(30, 'a')));
+    Document d;
+    d.restore(std::vector<std::string>(20, std::string(30, 'a')));
     softwrap::Index idx;
     CHECK(idx.ensure(d, 12, true, 0, 2));
 
@@ -481,7 +448,8 @@ TEST(softwrap_last_row_contract_outside_window) {
 
 // Resuelve un desplazamiento visual y verifica que no toca la ventana del indice.
 TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
-    Document d = docOf({
+    Document d;
+    d.restore({
         "abcdefghij",        // width 5 -> 2 filas (0..1)
         "xy",                // 1 fila (2)
         "",                  // 1 fila (3)
@@ -543,7 +511,8 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
     CHECK_EQ(line, 1);
     CHECK_EQ(off, 0);
 
-    Document wide = docOf(std::vector<std::string>(6, std::string(30, 'a')));
+    Document wide;
+    wide.restore(std::vector<std::string>(6, std::string(30, 'a')));
     softwrap::Index widx;
     CHECK(widx.ensure(wide, 12, true, 0, 5));
     CHECK(widx.resolveVisualScroll(wide, 2, 0, 2, 5, line, off));
@@ -554,7 +523,8 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
     CHECK_EQ(off, 0);
 
     // Documento mas chico que el viewport: el unico inicio valido es (0,0).
-    Document small = docOf({"abc", "def"});
+    Document small;
+    small.restore({"abc", "def"});
     softwrap::Index sidx;
     CHECK(sidx.ensure(small, width, true, 0, 10));
     // Origen exactamente en el maximo: sin cambio.
@@ -567,7 +537,8 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
     CHECK_EQ(off, 0);
 
     // Origen despues del maximo dentro de la misma linea.
-    Document longLine = docOf({std::string(10, 'a')}); // width 3 -> 4 filas
+    Document longLine;
+    longLine.restore({std::string(10, 'a')}); // width 3 -> 4 filas
     softwrap::Index lidx;
     CHECK(lidx.ensure(longLine, 3, true, 0, 2));
     CHECK(lidx.resolveVisualScroll(longLine, 0, 3, 1, 2, line, off));
@@ -580,7 +551,8 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
 
     // Retroceso desde un origen posterior al maximo: sin salir del rango.
     // 100 lineas, h=10 => ultimo inicio valido (90,0).
-    Document tall = docOf(std::vector<std::string>(100, "abc"));
+    Document tall;
+    tall.restore(std::vector<std::string>(100, "abc"));
     softwrap::Index tidx;
     CHECK(tidx.ensure(tall, width, true, 90, 10));
     CHECK(tidx.resolveVisualScroll(tall, 95, 0, -1, 10, line, off));
@@ -604,7 +576,8 @@ TEST(softwrap_resolve_visual_scroll_basics_and_limits) {
 // rebuilds; solo ensure() al destino reconstruye una vez.
 TEST(softwrap_resolve_visual_scroll_outside_window_does_not_rebuild) {
     std::vector<std::string> lines(100, "abc");
-    Document d = docOf(lines);
+    Document d;
+    d.restore(lines);
     softwrap::Index idx;
     const int h = 3;
     CHECK(idx.ensure(d, 5, true, 0, h));
@@ -634,8 +607,10 @@ TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
     for (int i = 0; i < 12; ++i) cjk += "\xe6\x97\xa5";
 
     std::vector<Document> docs;
-    docs.push_back(docOf(std::vector<std::string>(25, "abc")));
-    docs.push_back(docOf({
+    docs.emplace_back();
+    docs.back().restore(std::vector<std::string>(25, "abc"));
+    docs.emplace_back();
+    docs.back().restore({
         "abcdefghij",
         "xy",
         "",
@@ -643,10 +618,13 @@ TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
         "z",
         std::string(30, 'a'),
         "fin",
-    }));
-    docs.push_back(docOf(std::vector<std::string>(12, std::string(30, 'a'))));
-    docs.push_back(docOf(std::vector<std::string>(8, cjk)));
-    docs.push_back(docOf({"\t\tx", "abc\tdef", "1234567", "abcdefghijklm"}));
+    });
+    docs.emplace_back();
+    docs.back().restore(std::vector<std::string>(12, std::string(30, 'a')));
+    docs.emplace_back();
+    docs.back().restore(std::vector<std::string>(8, cjk));
+    docs.emplace_back();
+    docs.back().restore({"\t\tx", "abc\tdef", "1234567", "abcdefghijklm"});
 
     const int widths[] = {5, 8, 12};
     const int heights[] = {1, 2, 3, 5, 8};
@@ -663,23 +641,50 @@ TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
                 int globalRow = 0;
                 for (int l = 0; l < d.lineCount(); ++l) {
                     const int lineRows = full.rowsInLine(l);
-                    const int maxOff =
-                        std::min(lineRows - 1, maxStartRow - globalRow);
+                    const int maxOff = std::min(lineRows - 1, maxStartRow - globalRow);
                     for (int o = 0; o <= maxOff; ++o) {
                         // Asegura la ventana en la linea de origen (estado
                         // valido: el ancla no supera el ultimo inicio de pagina).
                         softwrap::Index idx;
                         idx.ensure(d, width, true, l, h);
                         for (int delta : deltas) {
-                            const VisualAnchor expected =
-                                legacyScrollVisual(d, width, h, {l, o}, delta);
+                            softwrap::Index legacyIdx;
+                            int expectedLine = l;
+                            int expectedOffset = o;
+                            int remaining = delta;
+                            while (remaining != 0) {
+                                legacyIdx.ensure(d, width, true, expectedLine, h);
+                                int curRow = legacyIdx.firstRowOfViewport(expectedLine, expectedOffset);
+                                if (curRow < 0) curRow = 0;
+                                int maxRow = legacyIdx.rowCount() - h;
+                                if (maxRow < 0) maxRow = 0;
+                                int target = std::clamp(curRow + remaining, 0, maxRow);
+                                if (remaining > 0) target = std::max(target, curRow);
+                                else               target = std::min(target, curRow);
+                                const int moved = target - curRow;
+                                if (moved == 0) break;
+                                int curLine = expectedLine;
+                                int first = legacyIdx.firstRowOfLine(curLine);
+                                if (target < first) {
+                                    while (curLine > legacyIdx.firstLine() && legacyIdx.firstRowOfLine(curLine) > target)
+                                        --curLine;
+                                    first = legacyIdx.firstRowOfLine(curLine);
+                                } else {
+                                    while (curLine + 1 < legacyIdx.endLine() &&
+                                           target >= first + legacyIdx.rowsInLine(curLine)) {
+                                        ++curLine;
+                                        first = legacyIdx.firstRowOfLine(curLine);
+                                    }
+                                }
+                                expectedLine = curLine;
+                                expectedOffset = target - first;
+                                remaining -= moved;
+                            }
                             int newLine = -1, newOff = -1;
-                            const bool changed = idx.resolveVisualScroll(
-                                d, l, o, delta, h, newLine, newOff);
-                            CHECK_EQ(newLine, expected.line);
-                            CHECK_EQ(newOff, expected.offset);
-                            CHECK_EQ(changed,
-                                     expected.line != l || expected.offset != o);
+                            const bool changed = idx.resolveVisualScroll(d, l, o, delta, h, newLine, newOff);
+                            CHECK_EQ(newLine, expectedLine);
+                            CHECK_EQ(newOff, expectedOffset);
+                            CHECK_EQ(changed, expectedLine != l || expectedOffset != o);
                         }
                     }
                     globalRow += lineRows;
@@ -690,7 +695,8 @@ TEST(softwrap_resolve_visual_scroll_equivale_al_loop_previo) {
 }
 
 TEST(softwrap_visual_distance_matches_global_rows_and_saturates) {
-    Document d = docOf({
+    Document d;
+    d.restore({
         "abcdefghij",        // width 5 -> 2 filas
         "xy",                // 1 fila
         "",                  // 1 fila
@@ -764,7 +770,8 @@ TEST(softwrap_visual_distance_matches_global_rows_and_saturates) {
 }
 
 TEST(softwrap_visual_distance_projects_outside_window_without_rebuild) {
-    Document d = docOf(std::vector<std::string>(100, std::string(30, 'a')));
+    Document d;
+    d.restore(std::vector<std::string>(100, std::string(30, 'a')));
     softwrap::Index idx;
     CHECK(idx.ensure(d, 12, true, 50, 3)); // 3 filas por línea
     const int first = idx.firstLine();
@@ -786,7 +793,8 @@ TEST(softwrap_visual_distance_projects_outside_window_without_rebuild) {
 // Con la ventana cubriendo la línea, los nuevos mapeos deben coincidir con
 // rowAt()/firstRowOfLine() (no introducen una segunda semántica).
 TEST(softwrap_last_row_contract_inside_window) {
-    Document d = docOf({std::string(30, 'a'), std::string(30, 'b')});
+    Document d;
+    d.restore({std::string(30, 'a'), std::string(30, 'b')});
     softwrap::Index idx;
     CHECK(idx.ensure(d, 12, true, 1, 4));
 

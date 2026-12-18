@@ -8,12 +8,13 @@
 #include <vector>
 #include <unistd.h>
 
+#include "test_framework.h"
+
 #include "platform/gui/GuiKeymap.h"
 #include "platform/gui/IGuiKeymap.h"
 #include "platform/gui/GuiRunLoop.h"
 #include "platform/InputEvent.h"
 #include "base/utf8.h"
-#include "test_framework.h"
 
 #define private public
 #include "app/Editor.h"
@@ -32,57 +33,6 @@ GuiKeyPress key(GuiKeySym s, bool ctrl = false, bool alt = false,
     return p;
 }
 
-void checkMaps(const GuiKeymap& km, GuiKeySym s, InputEventType expected,
-               bool ctrl = false, bool alt = false) {
-    const auto t = km.mapKey(key(s, ctrl, alt));
-    CHECK(t.has_value());
-    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(expected));
-}
-
-void checkUnmapped(const GuiKeymap& km, GuiKeySym s, bool ctrl = false,
-                   bool alt = false, bool shift = false) {
-    CHECK(!km.mapKey(key(s, ctrl, alt, shift)).has_value());
-}
-
-// Lleva un Editor a State::Prefix vía (Ctrl+K -> Prefix)
-void enterPrefix(Editor& ed, GuiKeymap& km) {
-    const auto t = km.mapKey(key(GuiKeySym::KeyK, true));
-    CHECK(t.has_value());
-    if (t) {
-        InputEvent e;
-        e.type = *t;
-        ed.handleEvent(e);
-    }
-    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
-}
-
-InputEvent insertStr(const std::string& s) {
-    InputEvent e;
-    e.type = InputEventType::InsertChar;
-    e.text = s;
-    return e;
-}
-
-InputEvent saveAsEvent() {
-    InputEvent e;
-    e.type = InputEventType::SaveAs;
-    return e;
-}
-
-// Basename único por proceso para el test de confirmación en /tmp
-// (sin colisiones entre corridas; el test elimina el archivo al final).
-std::string uniqueSaveAsName() {
-    static int n = 0;
-    return "maestro_saveas_" + std::to_string(static_cast<long>(::getpid())) +
-           "_" + std::to_string(n++) + ".txt";
-}
-
-std::string readFileBytes(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f),
-                       std::istreambuf_iterator<char>());
-}
-
 constexpr GuiKeySym kCtrlLetters[] = {
     GuiKeySym::KeyK, GuiKeySym::KeyS, GuiKeySym::KeyQ, GuiKeySym::KeyU,
     GuiKeySym::KeyY, GuiKeySym::KeyZ, GuiKeySym::KeyN
@@ -99,13 +49,12 @@ constexpr InputEventType kAllEventTypes[] = {
     InputEventType::Redo,          InputEventType::Quit,
     InputEventType::Prefix,        InputEventType::Save,
     InputEventType::SaveAs,        InputEventType::Suspend,
-    InputEventType::Escape,
+    InputEventType::Escape,        InputEventType::Unindent,
     InputEventType::ScrollUp,      InputEventType::ScrollDown,
     InputEventType::MousePress,    InputEventType::MouseDrag,
     InputEventType::MouseRelease,  InputEventType::Resize,
     InputEventType::Copy,          InputEventType::Cut,
     InputEventType::Paste,         InputEventType::Indent,
-    InputEventType::Unindent,
 };
 
 constexpr InputEventType kRepeatableEventTypes[] = {
@@ -118,30 +67,29 @@ constexpr InputEventType kRepeatableEventTypes[] = {
 };
 
 constexpr GuiKeySym kAllKeySyms[] = {
-    GuiKeySym::Unknown, GuiKeySym::Escape, GuiKeySym::Enter,
-    GuiKeySym::KeyPadEnter, GuiKeySym::Tab, GuiKeySym::Backspace,
-    GuiKeySym::Delete, GuiKeySym::Left, GuiKeySym::Right, GuiKeySym::Up,
-    GuiKeySym::Down, GuiKeySym::Home, GuiKeySym::End, GuiKeySym::PageUp,
-    GuiKeySym::PageDown, GuiKeySym::KeyA, GuiKeySym::KeyB, GuiKeySym::KeyC,
-    GuiKeySym::KeyD, GuiKeySym::KeyE, GuiKeySym::KeyF, GuiKeySym::KeyG,
-    GuiKeySym::KeyH, GuiKeySym::KeyI, GuiKeySym::KeyJ, GuiKeySym::KeyK,
-    GuiKeySym::KeyL, GuiKeySym::KeyM, GuiKeySym::KeyN, GuiKeySym::KeyO,
-    GuiKeySym::KeyP, GuiKeySym::KeyQ, GuiKeySym::KeyR, GuiKeySym::KeyS,
-    GuiKeySym::KeyT, GuiKeySym::KeyU, GuiKeySym::KeyV, GuiKeySym::KeyW,
-    GuiKeySym::KeyX, GuiKeySym::KeyY, GuiKeySym::KeyZ,
+    GuiKeySym::Unknown,     GuiKeySym::Escape, GuiKeySym::Enter,     GuiKeySym::KeyS,
+    GuiKeySym::KeyPadEnter, GuiKeySym::Tab,    GuiKeySym::Backspace, GuiKeySym::KeyW,
+    GuiKeySym::Delete,      GuiKeySym::Left,   GuiKeySym::Right,     GuiKeySym::Up,
+    GuiKeySym::Down,        GuiKeySym::Home,   GuiKeySym::End,       GuiKeySym::PageUp,
+    GuiKeySym::PageDown,    GuiKeySym::KeyA,   GuiKeySym::KeyB,      GuiKeySym::KeyC,
+    GuiKeySym::KeyD,        GuiKeySym::KeyE,   GuiKeySym::KeyF,      GuiKeySym::KeyG,
+    GuiKeySym::KeyH,        GuiKeySym::KeyI,   GuiKeySym::KeyJ,      GuiKeySym::KeyK,
+    GuiKeySym::KeyL,        GuiKeySym::KeyM,   GuiKeySym::KeyN,      GuiKeySym::KeyO,
+    GuiKeySym::KeyP,        GuiKeySym::KeyQ,   GuiKeySym::KeyR,      
+    GuiKeySym::KeyT,        GuiKeySym::KeyU,   GuiKeySym::KeyV,      
+    GuiKeySym::KeyX,        GuiKeySym::KeyY,   GuiKeySym::KeyZ,
 };
 
 constexpr GuiKeySym kNonTextKeySyms[] = {
-    GuiKeySym::Escape, GuiKeySym::Enter, GuiKeySym::KeyPadEnter,
-    GuiKeySym::Tab, GuiKeySym::Backspace, GuiKeySym::Delete,
-    GuiKeySym::Left, GuiKeySym::Right, GuiKeySym::Up, GuiKeySym::Down,
-    GuiKeySym::Home, GuiKeySym::End, GuiKeySym::PageUp, GuiKeySym::PageDown,
+    GuiKeySym::Escape, GuiKeySym::Enter,     GuiKeySym::KeyPadEnter, GuiKeySym::Down,
+    GuiKeySym::Tab,    GuiKeySym::Backspace, GuiKeySym::Delete,      GuiKeySym::PageDown,
+    GuiKeySym::Left,   GuiKeySym::Right,     GuiKeySym::Up,          GuiKeySym::PageUp,
+    GuiKeySym::Home,   GuiKeySym::End
 };
 
 template <typename T, std::size_t N>
 bool contains(const T (&values)[N], T value) {
-    return std::find(std::begin(values), std::end(values), value) !=
-           std::end(values);
+    return std::find(std::begin(values), std::end(values), value) != std::end(values);
 }
 
 }  // namespace
@@ -149,41 +97,76 @@ bool contains(const T (&values)[N], T value) {
 // --- Mapeo básico: flechas, Home/End, PgUp/PgDn ---
 TEST(gui_keymap_nav_arrows) {
     GuiKeymap km;
-    checkMaps(km, GuiKeySym::Left, InputEventType::MoveLeft);
-    checkMaps(km, GuiKeySym::Right, InputEventType::MoveRight);
-    checkMaps(km, GuiKeySym::Up, InputEventType::MoveUp);
-    checkMaps(km, GuiKeySym::Down, InputEventType::MoveDown);
+    auto t = km.mapKey(key(GuiKeySym::Left, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveLeft));
+
+    t = km.mapKey(key(GuiKeySym::Right, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveRight));
+
+    t = km.mapKey(key(GuiKeySym::Up, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveUp));
+
+    t = km.mapKey(key(GuiKeySym::Down, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveDown));
 }
 
 TEST(gui_keymap_nav_home_end) {
     GuiKeymap km;
-    checkMaps(km, GuiKeySym::Home, InputEventType::MoveHome);
-    checkMaps(km, GuiKeySym::End, InputEventType::MoveEnd);
+    auto t = km.mapKey(key(GuiKeySym::Home, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveHome));
+
+    t = km.mapKey(key(GuiKeySym::End, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::MoveEnd));
 }
 
 TEST(gui_keymap_nav_pages) {
     GuiKeymap km;
-    checkMaps(km, GuiKeySym::PageUp, InputEventType::PageUp);
-    checkMaps(km, GuiKeySym::PageDown, InputEventType::PageDown);
+    auto t = km.mapKey(key(GuiKeySym::PageUp, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::PageUp));
+
+    t = km.mapKey(key(GuiKeySym::PageDown, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::PageDown));
 }
 
 // --- Edición/ent control: Enter (incl. keypad), Backspace, Delete, Escape ---
 TEST(gui_keymap_edit_keys) {
     GuiKeymap km;
-    checkMaps(km, GuiKeySym::Enter, InputEventType::InsertNewline);
-    checkMaps(km, GuiKeySym::KeyPadEnter, InputEventType::InsertNewline);
-    checkMaps(km, GuiKeySym::Backspace, InputEventType::Backspace);
-    checkMaps(km, GuiKeySym::Delete, InputEventType::Delete);
-    checkMaps(km, GuiKeySym::Escape, InputEventType::Escape);
+    auto t = km.mapKey(key(GuiKeySym::Enter, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::InsertNewline));
+
+    t = km.mapKey(key(GuiKeySym::KeyPadEnter, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::InsertNewline));
+
+    t = km.mapKey(key(GuiKeySym::Backspace, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::Backspace));
+
+    t = km.mapKey(key(GuiKeySym::Delete, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::Delete));
+
+    t = km.mapKey(key(GuiKeySym::Escape, false, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::Escape));
 }
 
-// Regla 1 (no-textual: Escape/Enter/KeyPadEnter/Backspace/Delete/flechas/
-// Home/End/PgUp/PgDn): IGNORA ctrl/alt/shift en mapKey y boundKey (paridad
-// TTY simpleEscapeForm; un solo enlace por tecla, ver GuiKeymap::normalize).
+// (no-textual: Escape/Enter/KeyPadEnter/Backspace/Delete/flechas/Home/End/PgUp/PgDn):
+//  IGNORA ctrl/alt/shift en mapKey y boundKey
+// (paridad TTY simpleEscapeForm; un solo enlace por tecla, ver GuiKeymap::normalize).
 // Cubre las 13 teclas con normalización total y las ocho combinaciones de
 // (ctrl, alt, shift), comprobando AMBAS vías: mapKey y boundKey deben
-// resolver el mismo evento base (con mods y sin mods). Tab es la excepción
-// con mods exactos y se prueba aparte.
+// resolver el mismo evento base (con mods y sin mods). 
+// Tab es la excepción con mods exactos y se prueba aparte.
 TEST(gui_keymap_nontext_modifiers_normalized) {
     GuiKeymap km;
 
@@ -200,6 +183,7 @@ TEST(gui_keymap_nontext_modifiers_normalized) {
                     const auto t = km.mapKey(key(s, ctrl, alt, shift));
                     CHECK(t.has_value());
                     CHECK_EQ(static_cast<int>(*t), static_cast<int>(*base));
+
                     const auto b = km.boundKey({s, ctrl, alt, shift});
                     CHECK(b.has_value());
                     CHECK_EQ(static_cast<int>(*b), static_cast<int>(*base));
@@ -207,12 +191,12 @@ TEST(gui_keymap_nontext_modifiers_normalized) {
     }
 }
 
-// --- Letras: regla 2 (coincidencia EXACTA en (ctrl, alt, shift)) ---
-// Ctrl+letra sin Alt es el único combo que resuelve por KEYDOWN (Ctrl+letra
-// nunca genera SDL_TEXTINPUT). Shift distingue enlaces: Ctrl+S -> Save,
-// Ctrl+Shift+S -> SaveAs son enlaces distintos. Sin Ctrl (ni con Shift) o con
-// Alt (incl. Ctrl+Alt/AltGr) la pulsación no tiene enlace: el carácter llega
-// por SDL_TEXTINPUT y mapearlo en KEYDOWN duplicaría la acción.
+// --- Letras: (coincidencia EXACTA en (ctrl, alt, shift)) ---
+// Ctrl+letra sin Alt es el único combo que resuelve por KEYDOWN 
+// (Ctrl+letra nunca genera SDL_TEXTINPUT). 
+// Shift distingue enlaces: Ctrl+S -> Save, Ctrl+Shift+S -> SaveAs son enlaces distintos. 
+// Sin Ctrl (ni con Shift) o con Alt (incl. Ctrl+Alt/AltGr) la pulsación no tiene enlace: 
+// el carácter llega por SDL_TEXTINPUT y mapearlo en KEYDOWN duplicaría la acción.
 TEST(gui_keymap_letter_modifiers_exact_match) {
     GuiKeymap km;
 
@@ -229,8 +213,8 @@ TEST(gui_keymap_letter_modifiers_exact_match) {
              static_cast<int>(InputEventType::Redo));
     CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::KeyZ, true, false, false))),
              static_cast<int>(InputEventType::Undo));
-    // Ctrl+C/X/V se cubren en gui_keymap_clipboard_shortcuts.
 
+    // Ctrl+C/X/V se cubren en gui_keymap_clipboard_shortcuts.
     // Shift distingue enlaces: Ctrl+S -> Save, Ctrl+Shift+S -> SaveAs.
     // K/Q/U/Y/Z toleran Shift con el MISMO evento (enlaces explícitos, sin
     // fallback silencioso).
@@ -252,6 +236,7 @@ TEST(gui_keymap_letter_modifiers_exact_match) {
              static_cast<int>(InputEventType::Save));
     CHECK_EQ(static_cast<int>(*km.boundKey({GuiKeySym::KeyS, true, false, true})),
              static_cast<int>(InputEventType::SaveAs));
+ 
     CHECK(!km.boundKey({GuiKeySym::KeyS, false, false, false}).has_value());
     CHECK(!km.boundKey({GuiKeySym::KeyS, false, true, false}).has_value());
     CHECK(!km.boundKey({GuiKeySym::KeyS, true, true, false}).has_value());
@@ -261,17 +246,17 @@ TEST(gui_keymap_letter_modifiers_exact_match) {
     CHECK(!km.boundKey({GuiKeySym::KeyK, true, true, false}).has_value());
     CHECK(!km.boundKey({GuiKeySym::KeyK, true, true, true}).has_value());
 
-    // Sin Ctrl no hay combo: la letra (con o sin Shift) no resuelve por
-    // KEYDOWN; con Ctrl pero con Alt (AltGr incluido) tampoco: el texto
-    // llega por SDL_TEXTINPUT, nunca por KEYDOWN. Se cubren las seis
-    // combinaciones sin enlace (todas menos Ctrl y Ctrl+Shift).
+    // Sin Ctrl no hay combo: la letra (con o sin Shift) no resuelve por KEYDOWN
+    // con Ctrl pero con Alt (AltGr incluido) tampoco:
+    // el texto llega por SDL_TEXTINPUT, nunca por KEYDOWN. 
+    // Se cubren las seis combinaciones sin enlace (todas menos Ctrl y Ctrl+Shift).
     for (GuiKeySym s : kCtrlLetters) {
-        checkUnmapped(km, s);
-        checkUnmapped(km, s, false, false, true);
-        checkUnmapped(km, s, false, true);
-        checkUnmapped(km, s, false, true, true);
-        checkUnmapped(km, s, true, true);
-        checkUnmapped(km, s, true, true, true);
+        CHECK(!km.mapKey(key(s, false, false, false)).has_value());
+        CHECK(!km.mapKey(key(s, false, false, true)).has_value());
+        CHECK(!km.mapKey(key(s, false, true, false)).has_value());
+        CHECK(!km.mapKey(key(s, false, true, true)).has_value());
+        CHECK(!km.mapKey(key(s, true, true, false)).has_value());
+        CHECK(!km.mapKey(key(s, true, true, true)).has_value());
     }
 
     // Ninguna de las 8 combinaciones resuelve (KeyF).
@@ -283,8 +268,8 @@ TEST(gui_keymap_letter_modifiers_exact_match) {
             }
 
     // Un enlace nuevo de una sola variante NO habilita la otra (sin fallback
-    // silencioso). Se verifica en KeyJ y KeyA, sin default, y en KeyX, donde
-    // reemplaza el enlace existente Ctrl+X -> Cut.
+    // (sin fallback silencioso). 
+    // Se verifica en KeyJ y KeyA, sin default, y en KeyX, donde reemplaza el enlace existente Ctrl+X -> Cut.
     for (GuiKeySym s : {GuiKeySym::KeyJ, GuiKeySym::KeyA, GuiKeySym::KeyX}) {
         GuiKeymap fresh;
 
@@ -329,7 +314,6 @@ TEST(gui_keymap_ctrl_shift_s_editor_via_semantic_command) {
     GuiKeymap km;
     Editor viaKeys;
     const auto t = km.mapKey(key(GuiKeySym::KeyS, true, false, true));
-    
     CHECK(t.has_value());
     CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::SaveAs));
     
@@ -346,21 +330,30 @@ TEST(gui_keymap_ctrl_shift_s_editor_via_semantic_command) {
     CHECK_EQ(static_cast<int>(viaCmd.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
              
-    // Ctrl+S fuera de prefijo sigue siendo no-op (contraste deliberado:
-    // Save solo vale tras Prefix; SaveAs es directo).
+    // Ctrl+S fuera de prefijo sigue siendo no-op
+    // (contraste deliberado Save solo vale tras Prefix; SaveAs es directo).
     Editor plain;
     InputEvent s;
     s.type = *km.mapKey(key(GuiKeySym::KeyS, true, false, false));
     CHECK_EQ(static_cast<int>(s.type), static_cast<int>(InputEventType::Save));
+
     plain.handleEvent(s);
-    CHECK_EQ(static_cast<int>(plain.getStateForTesting()),
-             static_cast<int>(State::Navegacion));
+    CHECK_EQ(static_cast<int>(plain.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK(plain.isRunning());
     
     // Dentro del prefijo, SaveAs equivale a Save (Ctrl+K Ctrl+Shift+S abre
     // SaveAs igual que Ctrl+K Ctrl+S).
     Editor pre;
-    enterPrefix(pre, km);
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        pre.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(pre.state_), static_cast<int>(State::Prefix));
+
     InputEvent sa;
     sa.type = *km.mapKey(key(GuiKeySym::KeyS, true, false, true));
     pre.handleEvent(sa);
@@ -372,14 +365,19 @@ TEST(gui_keymap_ctrl_shift_s_editor_via_semantic_command) {
 // (conserva estado y datos). Cada test cubre un estado para que un fallo
 // identifique exactamente cuál no está rechazando el evento.
 TEST(gui_keymap_saveas_ignored_in_search) {
+    InputEvent e;
     Editor ed;
-
     ed.executeCommand("navegacion.buscar");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Busqueda));
-    ed.handleEvent(insertStr("x"));
+ 
+    e.type = InputEventType::InsertChar;
+    e.text = "x";
+    ed.handleEvent(e);
     CHECK_EQ(ed.searchQuery_, "x");
-    ed.handleEvent(saveAsEvent());
+
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Busqueda));
     CHECK_EQ(ed.searchQuery_, "x");
@@ -387,14 +385,16 @@ TEST(gui_keymap_saveas_ignored_in_search) {
 }
 
 TEST(gui_keymap_saveas_ignored_in_buffer_selector) {
+    InputEvent e;
     Editor ed;
-
     ed.executeCommand("buffer.nuevo");
     ed.executeCommand("buffer.selector");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::BufferSelector));
+ 
     const int idx = ed.bufferSelectorIndex_;
-    ed.handleEvent(saveAsEvent());
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::BufferSelector));
     CHECK_EQ(ed.bufferSelectorIndex_, idx);
@@ -402,14 +402,15 @@ TEST(gui_keymap_saveas_ignored_in_buffer_selector) {
 }
 
 TEST(gui_keymap_saveas_ignored_in_filebrowser) {
+    InputEvent e;
     Editor ed;
-
     ed.executeCommand("buffer.abrir");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::FileBrowser));
 
     const std::string path = ed.fileBrowser.path_;
-    ed.handleEvent(saveAsEvent());
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::FileBrowser));
     CHECK_EQ(ed.fileBrowser.path_, path);
@@ -417,14 +418,19 @@ TEST(gui_keymap_saveas_ignored_in_filebrowser) {
 }
 
 TEST(gui_keymap_saveas_ignored_in_goto_line) {
+    InputEvent e;
     Editor ed;
-
     ed.executeCommand("navegacion.ir_a_fila");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::IrAFila));
-    ed.handleEvent(insertStr("1"));
+ 
+    e.type = InputEventType::InsertChar;
+    e.text = "1";
+    ed.handleEvent(e);
     CHECK_EQ(ed.goToLineQuery_, "1");
-    ed.handleEvent(saveAsEvent());
+
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::IrAFila));
     CHECK_EQ(ed.goToLineQuery_, "1");
@@ -432,19 +438,24 @@ TEST(gui_keymap_saveas_ignored_in_goto_line) {
 }
 
 TEST(gui_keymap_saveas_ignored_in_rename) {
+    InputEvent e;
     testfw::TempFile tf;
     tf.write("base");
     Editor ed;
-
     CHECK(ed.loadIntoActiveBuffer(tf.path));
+
     ed.executeCommand("archivo.renombrar");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Renombrar));
 
     const std::string before = ed.renameQuery_;
-    ed.handleEvent(insertStr("X"));
+    e.type = InputEventType::InsertChar;
+    e.text = "X";
+    ed.handleEvent(e);
     CHECK_EQ(ed.renameQuery_, before + "X");
-    ed.handleEvent(saveAsEvent());
+
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Renombrar));
     CHECK_EQ(ed.renameQuery_, before + "X");
@@ -456,11 +467,11 @@ TEST(gui_keymap_saveas_ignored_in_rename) {
 // SaveAsFileBrowser).
 TEST(gui_keymap_saveas_empty_name_never_confirms) {
     Editor ed;  // sin nombre: el prompt arranca vacío
-
     ed.executeCommand("buffer.guardar.como");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
     CHECK(ed.saveAsFileName_.empty());
+
     InputEvent enter; enter.type = InputEventType::InsertNewline;
     ed.handleEvent(enter);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
@@ -480,24 +491,31 @@ TEST(gui_keymap_saveas_empty_name_never_confirms) {
 // Con nombre nuevo en /tmp: Enter confirma (escribe y sale del modal).
 TEST(gui_keymap_saveas_new_name_saved_on_enter) {
     Editor ed;
-
     ed.getActiveBufferForTesting().document.restore({"hola"});
     ed.executeCommand("buffer.guardar.como");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
+ 
     ed.fileBrowser.startAt("/tmp");
     CHECK(ed.fileBrowser.reload().empty());
-    const std::string name = uniqueSaveAsName();
+
+    static int n = 0;
+    const std::string name = "maestro_saveas_" + std::to_string(static_cast<long>(::getpid())) + "_" + std::to_string(n++) + ".txt";
     const std::string dest = std::string("/tmp/") + name;
     CHECK(!std::filesystem::exists(dest));
+
     ed.saveAsFileName_ = name;
     InputEvent enter; enter.type = InputEventType::InsertNewline;
     ed.handleEvent(enter);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.getActiveBufferForTesting().filename, dest);
-    CHECK_EQ(readFileBytes(dest), "hola");
+
+    std::ifstream f(dest, std::ios::binary);
+    const std::string content = std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK_EQ(content, "hola");
     CHECK(!ed.getActiveBufferForTesting().modified);
+
     std::remove(dest.c_str());
     CHECK(!std::filesystem::exists(dest));
 }
@@ -507,18 +525,21 @@ TEST(gui_keymap_saveas_new_name_saved_on_enter) {
 // ser una misma secuencia del contrato de confirmación.
 TEST(gui_keymap_saveas_valid_name_requires_enter) {
     Editor ed;
-
     ed.getActiveBufferForTesting().document.restore({"contenido valido"});
     ed.executeCommand("buffer.guardar.como");
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
+ 
     ed.fileBrowser.startAt("/tmp");
     CHECK(ed.fileBrowser.reload().empty());
-    const std::string name = uniqueSaveAsName();
+
+    static int n = 0;
+    const std::string name = "maestro_saveas_" + std::to_string(static_cast<long>(::getpid())) + 
+                             "_" + std::to_string(n++) + ".txt";
     const std::string dest = std::string("/tmp/") + name;
     CHECK(!std::filesystem::exists(dest));
-    ed.saveAsFileName_ = name;
 
+    ed.saveAsFileName_ = name;
     // Ctrl+S (Save) no hace nada: estado e input conservados.
     InputEvent saveEvt; saveEvt.type = InputEventType::Save;
     ed.handleEvent(saveEvt);
@@ -541,24 +562,32 @@ TEST(gui_keymap_saveas_valid_name_requires_enter) {
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.getActiveBufferForTesting().filename, dest);
-    CHECK_EQ(readFileBytes(dest), "contenido valido");
+
+    std::ifstream f(dest, std::ios::binary);
+    const std::string content = std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK_EQ(content, "contenido valido");
     CHECK(!ed.getActiveBufferForTesting().modified);
+
     std::remove(dest.c_str());
     CHECK(!std::filesystem::exists(dest));
 }
 
 // SaveAs directo desde los tres modos de edición (sin Prefix en el medio).
-// Navegacion ya está cubierto en ..._via_semantic_command; acá se fijan
-// Interaccion y Seleccion para cerrar la matriz de estados.
+// Navegacion ya está cubierto en ..._via_semantic_command;
+// aca se fijan Interaccion y Seleccion para cerrar la matriz de estados.
 TEST(gui_keymap_saveas_directo_desde_edicion) {
+    InputEvent e;
     // Interaccion: SaveAs abre el explorador sin pasar por Prefix.
     {
         Editor ed;
         
-        ed.handleEvent(insertStr("i"));
+        e.type = InputEventType::InsertChar;
+        e.text = "i";
+        ed.handleEvent(e);
         CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
                  static_cast<int>(State::Interaccion));
-        ed.handleEvent(saveAsEvent());
+        e.type = InputEventType::SaveAs;
+        ed.handleEvent(e);
         CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
                  static_cast<int>(State::SaveAsFileBrowser));
         CHECK(ed.getStateForTesting() != State::Prefix);
@@ -568,10 +597,13 @@ TEST(gui_keymap_saveas_directo_desde_edicion) {
     {
         Editor ed;
         
-        ed.handleEvent(insertStr("s"));
+        e.type = InputEventType::InsertChar;
+        e.text = "s";
+        ed.handleEvent(e);
         CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
                  static_cast<int>(State::Seleccion));
-        ed.handleEvent(saveAsEvent());
+        e.type = InputEventType::SaveAs;
+        ed.handleEvent(e);
         CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
                  static_cast<int>(State::SaveAsFileBrowser));
         CHECK(ed.getStateForTesting() != State::Prefix);
@@ -585,6 +617,7 @@ TEST(gui_keymap_saveas_directo_desde_edicion) {
 // Nombre inválido (".."): rechazo, estado e input conservados (no sale del
 // modal).
 TEST(gui_keymap_saveas_invalid_name_rejected) {
+    InputEvent e;
     Editor ed;
 
     ed.getActiveBufferForTesting().document.restore({"x"});
@@ -593,7 +626,8 @@ TEST(gui_keymap_saveas_invalid_name_rejected) {
     CHECK(ed.fileBrowser.reload().empty());
 
     ed.saveAsFileName_ = "..";
-    ed.handleEvent(saveAsEvent());
+    e.type = InputEventType::SaveAs;
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
     CHECK_EQ(ed.saveAsFileName_, "..");
@@ -603,14 +637,17 @@ TEST(gui_keymap_saveas_invalid_name_rejected) {
 // Destino existente: el primer Enter arma la confirmación (sin escribir) y
 // el segundo confirma y sobrescribe.
 TEST(gui_keymap_saveas_existing_destination_requires_confirmation) {
-    const std::string name = uniqueSaveAsName();
+    static int n = 0;
+    const std::string name = "maestro_saveas_" + std::to_string(static_cast<long>(::getpid())) + "_" + std::to_string(n++) + ".txt";
     const std::string dest = std::string("/tmp/") + name;
     {
         std::ofstream f(dest, std::ios::binary | std::ios::trunc);
         CHECK(f.good());
         f << "viejo";
     }
-    CHECK_EQ(readFileBytes(dest), "viejo");
+    std::ifstream f(dest, std::ios::binary);
+    const std::string content = std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK_EQ(content, "viejo");
 
     Editor ed;
     ed.getActiveBufferForTesting().document.restore({"nuevo"});
@@ -624,12 +661,16 @@ TEST(gui_keymap_saveas_existing_destination_requires_confirmation) {
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::SaveAsFileBrowser));
     CHECK_EQ(ed.saveAsConfirmPath_, dest);
-    CHECK_EQ(readFileBytes(dest), "viejo");  // aún sin escribir
+    std::ifstream f2(dest, std::ios::binary);
+    const std::string content2 = std::string(std::istreambuf_iterator<char>(f2), std::istreambuf_iterator<char>());
+    CHECK_EQ(content2, "viejo");  // aún sin escribir
     ed.handleEvent(enter);  // 2.º Enter: confirma y sobrescribe
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.getActiveBufferForTesting().filename, dest);
-    CHECK_EQ(readFileBytes(dest), "nuevo");
+    std::ifstream f3(dest, std::ios::binary);
+    const std::string content3 = std::string(std::istreambuf_iterator<char>(f3), std::istreambuf_iterator<char>());
+    CHECK_EQ(content3, "nuevo");
     std::remove(dest.c_str());
     CHECK(!std::filesystem::exists(dest));
 }
@@ -640,8 +681,8 @@ TEST(gui_keymap_printable_never_maps) {
     GuiKeymap km;
     for (int i = 0; i < 26; ++i) {
         GuiKeySym s = static_cast<GuiKeySym>(static_cast<int>(GuiKeySym::KeyA) + i);
-        checkUnmapped(km, s);
-        checkUnmapped(km, s, false, false, true);
+        CHECK(!km.mapKey(key(s, false, false, false)).has_value());
+        CHECK(!km.mapKey(key(s, false, false, true)).has_value());
     }
 }
 
@@ -711,9 +752,12 @@ TEST(gui_keymap_repeat_enter_solo_con_contexto) {
 }
 
 TEST(gui_keymap_enter_repetido_inserta_filas) {
+    InputEvent e;
     GuiKeymap km;
     Editor ed;
-    ed.handleEvent(insertStr("i"));  // Interaccion
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.handleEvent(e);  // Interaccion
 
     // Pulsación inicial y repetida (repeat=true) con el contexto real de
     // Interaccion: ambas resuelven a InsertNewline; sin contexto la repetida
@@ -746,15 +790,24 @@ TEST(gui_keymap_enter_repetido_inserta_filas) {
 // Hold Ctrl+Z: la pulsación inicial deshace un paso y cada KEYDOWN con
 // repeat=true deshace el siguiente, hasta vaciar el historial.
 TEST(gui_keymap_hold_ctrl_z_repite_undo) {
+    InputEvent e;
     GuiKeymap km;
     Editor ed;
 
     // 'i' entra en Interaccion; cada caracter posterior es una edicion
     // separada (sin reemplazo de seleccion), igual que en E2E-02.
-    ed.handleEvent(insertStr("i"));
-    ed.handleEvent(insertStr("a"));
-    ed.handleEvent(insertStr("b"));
-    ed.handleEvent(insertStr("c"));
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "a";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "b";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
 
     Buffer& b = ed.getActiveBufferForTesting();
     CHECK_EQ(b.document.lineAt(0), "abc");
@@ -768,7 +821,6 @@ TEST(gui_keymap_hold_ctrl_z_repite_undo) {
     CHECK_EQ(static_cast<int>(*initial),
              static_cast<int>(InputEventType::Undo));
 
-    InputEvent e;
     e.type = *initial;
     ed.handleEvent(e);
     CHECK_EQ(b.document.lineAt(0), "ab");
@@ -797,13 +849,22 @@ TEST(gui_keymap_hold_ctrl_z_repite_undo) {
 // Hold Ctrl+Y: la pulsación inicial rehace un paso y cada KEYDOWN con
 // repeat=true rehace el siguiente, hasta vaciar el redo pendiente.
 TEST(gui_keymap_hold_ctrl_y_repite_redo) {
+    InputEvent e;
     GuiKeymap km;
     Editor ed;
 
-    ed.handleEvent(insertStr("i"));
-    ed.handleEvent(insertStr("a"));
-    ed.handleEvent(insertStr("b"));
-    ed.handleEvent(insertStr("c"));
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "a";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "b";
+    ed.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "c";
+    ed.handleEvent(e);
 
     Buffer& b = ed.getActiveBufferForTesting();
 
@@ -823,7 +884,6 @@ TEST(gui_keymap_hold_ctrl_y_repite_redo) {
     CHECK_EQ(static_cast<int>(*initial),
              static_cast<int>(InputEventType::Redo));
 
-    InputEvent e;
     e.type = *initial;
     ed.handleEvent(e);
     CHECK_EQ(b.document.lineAt(0), "a");
@@ -978,121 +1038,257 @@ TEST(gui_keymap_iface_contexto_enter_repetido) {
 }
 
 TEST(gui_keymap_prefix_n_new_buffer) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     const size_t before = ed.buffers.buffers_.size();
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("n"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "n";
+    ed.handleEvent(e);
     CHECK_EQ(ed.buffers.buffers_.size(), before + 1);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
 TEST(gui_keymap_prefix_t_selector) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("n"));  // segundo buffer para que el selector abra
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "n";
+    ed.handleEvent(e);  // segundo buffer para que el selector abra
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("t"));
+    prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "t";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::BufferSelector));
 }
 
 TEST(gui_keymap_prefix_w_close_buffer) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("n"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "n";
+    ed.handleEvent(e);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(2));
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("w"));
+    prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "w";
+    ed.handleEvent(e);
     CHECK_EQ(ed.buffers.buffers_.size(), size_t(1));
     CHECK(ed.isRunning());
 }
 
 TEST(gui_keymap_prefix_o_filebrowser) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("o"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "o";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::FileBrowser));
 }
 
 TEST(gui_keymap_prefix_s_save_unnamed_opens_saveas) {
+    InputEvent e;
     Editor ed;  // sin nombre: Ctrl+K s abre el explorador SaveAs
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("s"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::SaveAsFileBrowser));
 }
 
 TEST(gui_keymap_prefix_q_safe_quit) {
+    InputEvent e;
     Editor ed;  // sin modificados: sale directo
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("q"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "q";
+    ed.handleEvent(e);
     CHECK(!ed.isRunning());
 }
 
 TEST(gui_keymap_prefix_b_previous_buffer) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
 
     const int firstBuffer = ed.buffers.active().id;
 
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("n"));  // nuevo buffer
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "n";
+    ed.handleEvent(e);  // nuevo buffer
     const int secondBuffer = ed.buffers.active().id;
     CHECK_EQ(ed.buffers.count(), 2);
     CHECK(secondBuffer != firstBuffer);
 
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("b"));
+    prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "b";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.buffers.active().id, firstBuffer);  // volvió al anterior
     CHECK(ed.isRunning());
 }
 
 TEST(gui_keymap_prefix_l_theme_toggle) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
 
     const bool initialDark = ed.renderer_->isDarkTheme();
 
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("l"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "l";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.isRunning());
     CHECK_EQ(ed.renderer_->isDarkTheme(), !initialDark);  // el tema cambió
 
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("L"));  // mayúscula también alterna
+    prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "L";
+    ed.handleEvent(e);  // mayúscula también alterna
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.renderer_->isDarkTheme(), initialDark);  // volvió al original
 }
 
 TEST(gui_keymap_prefix_m_bracket_no_bracket) {
+    InputEvent e;
     Editor ed;  // documento vacío: sin bracket -> cancela con aviso
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("m"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "m";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
 TEST(gui_keymap_prefix_r_rename_unnamed_cancels) {
+    InputEvent e;
     Editor ed;  // sin nombre: renombrar no aplica, vuelve al previo
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("r"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "r";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.isRunning());
 }
@@ -1102,7 +1298,14 @@ TEST(gui_keymap_prefix_ctrl_s_inside_prefix_saveas) {
     GuiKeymap km;
     InputEvent e;
     
-    enterPrefix(ed, km);
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     e.type = *km.mapKey(key(GuiKeySym::KeyS, true));  // Ctrl+K Ctrl+S
     CHECK_EQ(static_cast<int>(e.type), static_cast<int>(InputEventType::Save));
     ed.handleEvent(e);
@@ -1114,7 +1317,14 @@ TEST(gui_keymap_prefix_ctrl_q_inside_prefix_forced_quit) {
     GuiKeymap km;
     InputEvent e;
     
-    enterPrefix(ed, km);
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     e.type = *km.mapKey(key(GuiKeySym::KeyQ, true));  // Ctrl+K Ctrl+Q
     ed.handleEvent(e);
     CHECK(!ed.isRunning());
@@ -1147,21 +1357,41 @@ TEST(gui_keymap_prefix_ctrl_q_outside_prefix_noop) {
 
 // Cancelaciones del prefijo.
 TEST(gui_keymap_prefix_unknown_f_cancels) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("f"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "f";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK(ed.isRunning());
 }
 
 TEST(gui_keymap_prefix_unknown_letter_cancels) {
+    InputEvent e;
     Editor ed;
     GuiKeymap km;
     
-    enterPrefix(ed, km);
-    ed.handleEvent(insertStr("x"));
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
+    e.type = InputEventType::InsertChar;
+    e.text = "x";
+    ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
 }
 
@@ -1170,7 +1400,14 @@ TEST(gui_keymap_prefix_escape_cancels) {
     GuiKeymap km;
     InputEvent e;
     
-    enterPrefix(ed, km);
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     e.type = *km.mapKey(key(GuiKeySym::Escape));
     ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -1181,7 +1418,14 @@ TEST(gui_keymap_prefix_prefix_cancels) {
     GuiKeymap km;
     InputEvent e;
     
-    enterPrefix(ed, km);
+    auto prefixT = km.mapKey(key(GuiKeySym::KeyK, true));
+    CHECK(prefixT.has_value());
+    if (prefixT) {
+        InputEvent prefixEvent;
+        prefixEvent.type = *prefixT;
+        ed.handleEvent(prefixEvent);
+    }
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Prefix));
     e.type = *km.mapKey(key(GuiKeySym::KeyK, true));
     ed.handleEvent(e);
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
@@ -1365,8 +1609,12 @@ TEST(gui_keymap_tab_shift_tab_y_keypad_headless) {
              static_cast<int>(InputEventType::Indent));
 
     // KeyPadEnter con Ctrl/Alt/Shift sigue siendo InsertNewline por defecto.
-    checkMaps(km, GuiKeySym::KeyPadEnter, InputEventType::InsertNewline, true);
-    checkMaps(km, GuiKeySym::KeyPadEnter, InputEventType::InsertNewline, false, true);
+    auto t = km.mapKey(key(GuiKeySym::KeyPadEnter, true, false));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::InsertNewline));
+    t = km.mapKey(key(GuiKeySym::KeyPadEnter, false, true));
+    CHECK(t.has_value());
+    if (t) CHECK_EQ(static_cast<int>(*t), static_cast<int>(InputEventType::InsertNewline));
 
     GuiKeymap km2;
     CHECK(km2.bindKey({GuiKeySym::KeyPadEnter, true, false},
@@ -1375,7 +1623,7 @@ TEST(gui_keymap_tab_shift_tab_y_keypad_headless) {
              static_cast<int>(InputEventType::MoveDown));
 
     // Unknown nunca resuelve (sin enlace posible).
-    checkUnmapped(km, GuiKeySym::Unknown);
+    CHECK(!km.mapKey(key(GuiKeySym::Unknown, false, false, false)).has_value());
 }
 
 TEST(gui_keymap_tab_shift_tab_edit_current_line) {
@@ -1407,10 +1655,13 @@ TEST(gui_keymap_tab_shift_tab_edit_current_line) {
 }
 
 TEST(gui_keymap_tab_shift_tab_edit_selection_and_select_all) {
+    InputEvent e;
     GuiKeymap km;
     Editor ed;
     ed.active().document.restore(std::vector<std::string>{"abc", "def"});
-    ed.handleEvent(insertStr("s"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.handleEvent(e);
     InputEvent move;
     move.type = InputEventType::MoveDown;
     ed.handleEvent(move);
@@ -1439,8 +1690,12 @@ TEST(gui_keymap_tab_shift_tab_edit_selection_and_select_all) {
 
     Editor all;
     all.active().document.restore(std::vector<std::string>{"abc", "def"});
-    all.handleEvent(insertStr("s"));
-    all.handleEvent(insertStr("a"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    all.handleEvent(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "a";
+    all.handleEvent(e);
     CHECK(all.active().selectAllActive);
     press(all, false);
     CHECK_EQ(all.active().document.lineAt(0), "    abc");

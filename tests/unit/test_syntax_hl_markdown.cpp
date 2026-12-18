@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "test_framework.h"
+
 #include "syntax/SyntaxHighlighter.h"
 #include "syntax/SyntaxLanguage.h"
 #include "syntax/SyntaxSpan.h"

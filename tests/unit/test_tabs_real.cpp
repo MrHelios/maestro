@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "test_framework.h"
+
 #include "document/Cursor.h"
 #include "document/Document.h"
 #include "base/utf8.h"
@@ -15,14 +16,16 @@ static int expectedVisual(const std::string& line, int byteCol) {
     int i = 0;
     while (i < limit) {
         unsigned char c = (unsigned char)line[i];
-        if (c == '\t') { v = ((v / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH; i += 1; }
-        else { v += 1; i += utf8::cellLen(line, i, n); }
+        if (c == '\t') { 
+            v = ((v / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH; 
+            i += 1; 
+        }
+        else { 
+            v += 1; 
+            i += utf8::cellLen(line, i, n); 
+        }
     }
     return v;
-}
-
-static Document docOf(const std::vector<const char*>& lines) {
-    Document d; std::vector<std::string> v(lines.begin(), lines.end()); d.restore(v); return d;
 }
 
 } // namespace
@@ -130,7 +133,8 @@ TEST(tab_real_advances_to_next_tab_stop) {
 }
 
 TEST(tab_real_using_cursor_right_left) {
-    Document d = docOf({"A\tB"});
+    Document d;
+    d.restore({"A\tB"});
     
     Cursor c; 
     c.line = 0; 
@@ -179,7 +183,8 @@ TEST(tab_real_using_cursor_right_left) {
 }
 
 TEST(tab_real_using_cursor_right_left_multiline) {
-    Document d = docOf({
+    Document d;
+    d.restore({
         "\tAB",
         "A\tB",
         "AB\t"
@@ -222,7 +227,8 @@ TEST(tab_real_using_cursor_right_left_multiline) {
 }
 
 TEST(tab_real_home_end) {
-    Document d = docOf({"A\tB", "\tA", "ABC\tDEF"});
+    Document d;
+    d.restore({"A\tB", "\tA", "ABC\tDEF"});
     
     Cursor c;
     c.line = 0; 
@@ -257,7 +263,8 @@ TEST(tab_real_home_end) {
 }
 
 TEST(tab_real_up_down_visual) {
-    Document d = docOf({"A\tB", "0123456789", "\tA"});
+    Document d;
+    d.restore({"A\tB", "0123456789", "\tA"});
     
     Cursor c;
     c.line = 0;
@@ -289,7 +296,8 @@ TEST(tab_real_up_down_visual) {
 }
 
 TEST(tab_real_backspace) {
-    Document d = docOf({"A\tB"});
+    Document d;
+    d.restore({"A\tB"});
     
     Cursor c;
     c.line = 0;
@@ -303,7 +311,8 @@ TEST(tab_real_backspace) {
     CHECK_EQ(c.col, 1);
     CHECK_EQ(expectedVisual(d.lineAt(0), c.col), 1);
     
-    Document d2 = docOf({"\tA"});
+    Document d2;
+    d2.restore({"\tA"});
     
     c.line = 0; 
     c.col = 1;
@@ -316,7 +325,8 @@ TEST(tab_real_backspace) {
     CHECK_EQ(c.col, 0);
     CHECK_EQ(expectedVisual(d2.lineAt(0), c.col), 0);
     
-    Document d3 = docOf({"AB\t"});
+    Document d3;
+    d3.restore({"AB\t"});
     
     c.line = 0;
     c.col = 3;
@@ -332,7 +342,8 @@ TEST(tab_real_backspace) {
 
 TEST(tab_real_delete) {
     // Tabulador en medio.
-    Document d = docOf({"A\tB"});
+    Document d;
+    d.restore({"A\tB"});
 
     Cursor c;
     c.line = 0;
@@ -345,7 +356,8 @@ TEST(tab_real_delete) {
     CHECK_EQ(expectedVisual(d.lineAt(0), c.col), 1);
 
     // Tabulador al inicio.
-    Document d2 = docOf({"\tA"});
+    Document d2;
+    d2.restore({"\tA"});
 
     c.line = 0;
     c.col = 0;
@@ -357,7 +369,8 @@ TEST(tab_real_delete) {
     CHECK_EQ(expectedVisual(d2.lineAt(0), c.col), 0);
 
     // Tabulador al final.
-    Document d3 = docOf({"AB\t"});
+    Document d3;
+    d3.restore({"AB\t"});
 
     c.line = 0;
     c.col = 2;

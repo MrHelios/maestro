@@ -1,6 +1,7 @@
+#include "test_framework.h"
+
 #include "platform/tty/TtyKeymap.h"
 #include "platform/InputEvent.h"
-#include "test_framework.h"
 
 namespace {
 

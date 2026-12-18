@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "test_framework.h"
+
 #include "platform/InputEvent.h"
 #include "platform/tty/ITtyKeymap.h"
 #include "platform/MouseEvent.h"
@@ -18,60 +19,36 @@
 
 namespace {
 
-// --- Detección SFINAE de la futura API pública de comandos ---
+// Permite que los tests compilen tanto antes como después de añadir estos
+// métodos en Editor, sin acoplar el archivo de pruebas a una firma fija aún.
+
+// Caso base: si la especialización parcial falla por SFINAE 
+// (el método no existe o no acepta const std::string&), 
+// el compilador cae aquí -> ::value == false.
 template <typename T, typename = void>
 struct has_executeCommand : std::false_type {};
+
+// Especialización válida: 
+// std::declval<T&>() simula un objeto mutable sin instanciarlo. 
+// Si T::executeCommand(const std::string&) es invocable,
+// decltype(...) es válido, std::void_t colapsa a void y ::value == true.
+// Nota: no comprueba el tipo de retorno ni exige que el método sea const.
 template <typename T>
 struct has_executeCommand<
     T, std::void_t<decltype(std::declval<T&>().executeCommand(
            std::declval<const std::string&>()))>> : std::true_type {};
 
+// Caso base para hasCommand: por defecto se asume ausente (::value == false).
 template <typename T, typename = void>
 struct has_hasCommand : std::false_type {};
+
+// Especialización válida: a diferencia de executeCommand, aquí se usa
+// const T& para exigir que hasCommand(const std::string&) sea consultable
+// sobre una referencia constante (no muta el editor).
 template <typename T>
 struct has_hasCommand<
     T, std::void_t<decltype(std::declval<const T&>().hasCommand(
            std::declval<const std::string&>()))>> : std::true_type {};
-
-// Helper template: la rama descartada de if constexpr solo se descarta si
-// la condición depende de un parámetro template (en función no-template
-// ambas ramas deben compilar aunque el método futuro no exista).
-template <typename E>
-void checkPublicCommandApi(E& ed) {
-    if constexpr (has_executeCommand<E>::value && has_hasCommand<E>::value) {
-        CHECK(ed.hasCommand("buffer.nuevo"));
-        CHECK(!ed.hasCommand("no.existe.tal.comando"));
-        const int before = ed.buffers.count();
-        ed.executeCommand("buffer.nuevo");
-        CHECK_EQ(ed.buffers.count(), before + 1);
-        CHECK(ed.getStateForTesting() != State::Prefix);
-        // Desconocido -> no-op, sin cambiar estado ni tirar.
-        const State st = ed.getStateForTesting();
-        ed.executeCommand("no.existe.tal.comando");
-        CHECK(ed.getStateForTesting() == st);
-    }
-}
-
-static InputEvent inputcmdChar(const std::string& text) {
-    InputEvent e;
-    
-    e.type = InputEventType::InsertChar;
-    e.text = text;
-    return e;
-}
-
-static InputEvent inputcmdKey(InputEventType type) {
-    InputEvent e;
-    
-    e.type = type;
-    return e;
-}
-
-static std::string inputcmdFileContent(const std::string& path) {
-    std::ifstream f(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(f),
-                       std::istreambuf_iterator<char>());
-}
 
 } // namespace
 
@@ -255,7 +232,20 @@ TEST(inputcmd_editor_public_command_api) {
     CHECK(kHasHas);
     
     Editor ed;
-    checkPublicCommandApi(ed);
+    if constexpr (has_executeCommand<Editor>::value && has_hasCommand<Editor>::value) {
+        CHECK(ed.hasCommand("buffer.nuevo"));
+        CHECK(!ed.hasCommand("no.existe.tal.comando"));
+
+        const int before = ed.buffers.count();
+        ed.executeCommand("buffer.nuevo");
+        CHECK_EQ(ed.buffers.count(), before + 1);
+        CHECK(ed.getStateForTesting() != State::Prefix);
+
+        // Desconocido -> no-op, sin cambiar estado ni tirar.
+        const State st = ed.getStateForTesting();
+        ed.executeCommand("no.existe.tal.comando");
+        CHECK(ed.getStateForTesting() == st);
+    }
 }
  
 // el comando de movimiento es dueño de la semántica completa
@@ -263,17 +253,24 @@ TEST(inputcmd_editor_public_command_api) {
 // TTY (evento) y GUI (comando directo)
 TEST(inputcmd_movement_parity_seleccion) {
     Editor viaKeys, viaCmd;
+    InputEvent e;
     
     // Camino TTY: 's' + MoveRight vía eventos.
     viaKeys.getActiveBufferForTesting().document.restore({"hello world"});
-    viaKeys.processEventForTesting(inputcmdChar("s"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaKeys.processEventForTesting(e);
     CHECK(viaKeys.getStateForTesting() == State::Seleccion);
-    viaKeys.processEventForTesting(inputcmdKey(InputEventType::MoveRight));
-    viaKeys.processEventForTesting(inputcmdKey(InputEventType::MoveDown));
+    e.type = InputEventType::MoveRight;
+    viaKeys.processEventForTesting(e);
+    e.type = InputEventType::MoveDown;
+    viaKeys.processEventForTesting(e);
 
     // Camino GUI: 's' vía evento + comandos directos (botón GUI).
     viaCmd.getActiveBufferForTesting().document.restore({"hello world"});
-    viaCmd.processEventForTesting(inputcmdChar("s"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaCmd.processEventForTesting(e);
     CHECK(viaCmd.getStateForTesting() == State::Seleccion);
     viaCmd.commands_.execute("cursor.mover.derecha");
     viaCmd.commands_.execute("cursor.mover.abajo");
@@ -305,18 +302,28 @@ TEST(inputcmd_movement_parity_seleccion) {
 // TTY (evento) y GUI (comando directo)
 TEST(inputcmd_movement_parity_selectall) {
     Editor viaKeys, viaCmd;
+    InputEvent e;
     
     // Camino TTY: 's' + 'a' + MoveRight vía eventos.
     viaKeys.getActiveBufferForTesting().document.restore({"aaa", "bb"});
-    viaKeys.processEventForTesting(inputcmdChar("s"));
-    viaKeys.processEventForTesting(inputcmdChar("a"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaKeys.processEventForTesting(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "a";
+    viaKeys.processEventForTesting(e);
     CHECK(viaKeys.getActiveBufferForTesting().selectAllActive);
-    viaKeys.processEventForTesting(inputcmdKey(InputEventType::MoveRight));
+    e.type = InputEventType::MoveRight;
+    viaKeys.processEventForTesting(e);
 
     // Camino GUI: 's' + 'a' vía eventos + comando directo.
     viaCmd.getActiveBufferForTesting().document.restore({"aaa", "bb"});
-    viaCmd.processEventForTesting(inputcmdChar("s"));
-    viaCmd.processEventForTesting(inputcmdChar("a"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaCmd.processEventForTesting(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "a";
+    viaCmd.processEventForTesting(e);
     CHECK(viaCmd.getActiveBufferForTesting().selectAllActive);
     viaCmd.commands_.execute("cursor.mover.derecha");
 
@@ -334,21 +341,29 @@ TEST(inputcmd_movement_parity_selectall) {
 TEST(inputcmd_cmd_buffer_guardar_named_behavior) {
     testfw::TempFile tf;
     Editor ed;
+    InputEvent e;
     
     tf.write("hola");
     CHECK(ed.loadIntoActiveBuffer(tf.path));
     CHECK(!ed.getActiveBufferForTesting().modified);
     
     // Editar: 'i' (a Interaccion) + 'X' al inicio.
-    ed.processEventForTesting(inputcmdChar("i"));
-    ed.processEventForTesting(inputcmdChar("X"));
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.processEventForTesting(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "X";
+    ed.processEventForTesting(e);
     CHECK(ed.getActiveBufferForTesting().modified);
-    ed.processEventForTesting(inputcmdKey(InputEventType::Escape));
+    e.type = InputEventType::Escape;
+    ed.processEventForTesting(e);
     CHECK(ed.hasCommand("buffer.guardar"));
     ed.executeCommand("buffer.guardar");
     CHECK(!ed.getActiveBufferForTesting().modified);
     
-    CHECK_EQ(inputcmdFileContent(tf.path), "Xhola");
+    std::ifstream f(tf.path, std::ios::binary);
+    const std::string content = std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK_EQ(content, "Xhola");
     CHECK(ed.getStateForTesting() == State::Navegacion);
 }
 
@@ -371,7 +386,9 @@ TEST(inputcmd_cmd_buffer_guardar_como_prompt) {
     
     ed.executeCommand("buffer.guardar.como");
     CHECK(ed.getStateForTesting() == State::SaveAsFileBrowser);
-    CHECK_EQ(inputcmdFileContent(tf.path), "hola");
+    std::ifstream f(tf.path, std::ios::binary);
+    const std::string content = std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    CHECK_EQ(content, "hola");
 }
 
 // Salir sin modificados: salida segura
@@ -387,10 +404,16 @@ TEST(inputcmd_cmd_app_salir_safe) {
 // Salir con modificados: forzar cierre
 TEST(inputcmd_cmd_app_salir_safe_and_force) {
     Editor ed;
+    InputEvent e;
     
-    ed.processEventForTesting(inputcmdChar("i"));
-    ed.processEventForTesting(inputcmdChar("X"));
-    ed.processEventForTesting(inputcmdKey(InputEventType::Escape));
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.processEventForTesting(e);
+    e.type = InputEventType::InsertChar;
+    e.text = "X";
+    ed.processEventForTesting(e);
+    e.type = InputEventType::Escape;
+    ed.processEventForTesting(e);
     CHECK(ed.getActiveBufferForTesting().modified);
     ed.executeCommand("app.salir");
     CHECK(ed.running_);
@@ -404,15 +427,21 @@ TEST(inputcmd_cmd_app_salir_safe_and_force) {
 // idéntico al evento de teclado.
 TEST(inputcmd_cmd_cursor_mover_gui_seleccion) {
     Editor viaKeys, viaGui;
+    InputEvent e;
     
     // Camino TTY: 's' + MoveRight vía eventos.
     viaKeys.getActiveBufferForTesting().document.restore({"hello world"});
-    viaKeys.processEventForTesting(inputcmdChar("s"));
-    viaKeys.processEventForTesting(inputcmdKey(InputEventType::MoveRight));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaKeys.processEventForTesting(e);
+    e.type = InputEventType::MoveRight;
+    viaKeys.processEventForTesting(e);
 
     // Camino GUI: 's' vía evento + API pública (botón GUI).
     viaGui.getActiveBufferForTesting().document.restore({"hello world"});
-    viaGui.processEventForTesting(inputcmdChar("s"));
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    viaGui.processEventForTesting(e);
     CHECK(viaGui.hasCommand("cursor.mover.derecha"));
     viaGui.executeCommand("cursor.mover.derecha");
 

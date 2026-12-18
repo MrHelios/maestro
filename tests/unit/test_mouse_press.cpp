@@ -12,45 +12,6 @@
 #include "platform/MouseEvent.h"
 #include "platform/tty/Terminal.h"
 
-namespace {
-
-InputEvent mousePress(int col, int row) {
-    return makeMousePressEvent(CellPos{col - 1, row - 1});
-}
-
-InputEvent mouseDrag(int col, int row) {
-    return makeMouseDragEvent(CellPos{col - 1, row - 1});
-}
-
-InputEvent mouseRelease(int col, int row) {
-    return makeMouseReleaseEvent(CellPos{col - 1, row - 1});
-}
-
-InputEvent insertCh(char c) {
-    InputEvent e;
-    e.type = InputEventType::InsertChar;
-    e.text = std::string(1, c);
-    return e;
-}
-
-// Geometria de test: 
-// viewport chico, gutter 8 (docs chicos), content en (0,0).
-// CellPos 0-based: celda = (relCol, relRow).
-Layout testLayout(const Viewport& vp) {
-    return computeLayout(vp.height + kChromeRows, vp.width);
-}
-
-Viewport testViewport(int height = 10, int width = 20) {
-    Viewport vp;
-    vp.top = 0;
-    vp.left = 0;
-    vp.height = height;
-    vp.width = width;
-    return vp;
-}
-
-} // namespace
-
 // --- Parser SGR ---
 // Select Graphic Rendition
 
@@ -282,8 +243,12 @@ TEST(mouse_map_text_click) {
     Document d;
     d.restore({"hello", "world"});
     
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     auto p = screenToCursor(CellPos{9, 0}, lo, vp, d);
     CHECK(p.has_value());
@@ -297,8 +262,12 @@ TEST(mouse_map_gutter_goes_to_start) {
     Document d;
     d.restore({"hello"});
     
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     auto p = screenToCursor(CellPos{0, 0}, lo, vp, d);
     CHECK(p.has_value());
@@ -310,8 +279,12 @@ TEST(mouse_map_gutter_text_border) {
     Document d;
     d.restore({"hello"});
     
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     // teniendo en cuenta que el gutter mide 8
     // el cursor quedara en posicion (0,0)
@@ -328,8 +301,12 @@ TEST(mouse_map_past_eol_clamps) {
     Document d;
     d.restore({"hi"});
 
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
 
     const int textStart = 8;               // ancho del gutter
     const int eol = textStart + 2;         // primera celda después de "hi"
@@ -348,8 +325,12 @@ TEST(mouse_map_wide_char_both_cells) {
     Document d;
     d.restore({"abc\xF0\x9F\x98\x80" "def"}); // abc😀def, emoji = 2 celdas
     
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     // gutter=7: 'a'=7, 'b'=8, 'c'=9, 
     // emoji celdas=10,11, 
@@ -369,8 +350,12 @@ TEST(mouse_map_tab_cells) {
     Document d;
     d.restore({"\tx"});
     
-    Viewport vp = testViewport();
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     // TAB = 4 celdas visuales (relCol 8..11), 'x' en visual 4
     for (int c = 8; c <= 11; ++c) {
@@ -388,14 +373,18 @@ TEST(mouse_map_moving_viewport) {
     Document d;
     d.restore({"l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "abcdefghij"});
 
-    Viewport vp = testViewport();
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
     // movemos el viewport, no sale de (0,0)
     vp.top = 10;   // la fila de pantalla 0 muestra la línea 10 del documento
     vp.left = 2;   // scroll horizontal: la primera columna visible es el byte 2
-    Layout lo = testLayout(vp);
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
 
     // CellPos{8, 0}: fila 0 de pantalla, y col 7 = primera celda de texto
-    // (después del gutter de 7 columnas, si testLayout lo define así).
+    // (después del gutter de 7 columnas, si computeLayout lo define así).
     // Equivale a SGR (Cx=8, Cy=1) tras restar 1.
     auto p = screenToCursor(CellPos{8, 0}, lo, vp, d);
     CHECK(p.has_value());
@@ -408,8 +397,12 @@ TEST(mouse_map_first_last_visible_row) {
     d.restore({"a", "b", "c", "d", "e"});
     
     // movemos el viewport a la posicion 4, 20
-    Viewport vp = testViewport(4, 20);
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 4;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     auto first = screenToCursor(CellPos{8, 0}, lo, vp, d);
     CHECK(first.has_value());
@@ -424,8 +417,12 @@ TEST(mouse_map_outside_content_returns_nullopt) {
     Document d;
     d.restore({"a", "b"});
     
-    Viewport vp = testViewport(10, 20);
-    Layout lo = testLayout(vp);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);
     
     // fila visible 2 = docLine 2 >= lineCount => nullopt (fila `~`)
     auto below = screenToCursor(CellPos{9, 2}, lo, vp, d);
@@ -449,8 +446,12 @@ TEST(mouse_map_chrome_with_content_row_nonzero) {
     Document d;
     d.restore({"l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9"});
     
-    Viewport vp = testViewport(10, 20);
-    Layout lo = testLayout(vp);          // content = Rect{0,0,20,10}, chrome = Rect{10,0,20,2}
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 20;
+    Layout lo = computeLayout(vp.height + kChromeRows, vp.width);  // content = Rect{0,0,20,10}, chrome = Rect{10,0,20,2}
     lo.content.row = 5;                  // contenido empieza en la fila 5
     lo.chrome.row = 15;                  // chrome empieza en la fila 15 (5 + 10)
     lo.chrome.height = 2;
@@ -496,7 +497,7 @@ TEST(mouse_editor_navegacion_moves) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(10, 2)); // fila 1, visual 1
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1})); // fila 1, visual 1
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),static_cast<int>(State::Navegacion));
@@ -505,6 +506,7 @@ TEST(mouse_editor_navegacion_moves) {
 // este test prueba que si estas en seleccion y haces click, se rompe
 TEST(mouse_editor_seleccion_cancels_and_moves) {
     Editor ed;
+    InputEvent e;
     
     Buffer& b = ed.getActiveBufferForTesting();
     b.document.restore({"hello", "world"});
@@ -513,7 +515,9 @@ TEST(mouse_editor_seleccion_cancels_and_moves) {
     b.viewport.top = 0;
     b.viewport.left = 0;
     
-    ed.processEventForTesting(insertCh('s')); // entra a Seleccion
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.processEventForTesting(e); // entra a Seleccion
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),static_cast<int>(State::Seleccion));
     CHECK_EQ(b.cursor.line, 0);
     CHECK_EQ(b.cursor.col, 0);
@@ -521,7 +525,7 @@ TEST(mouse_editor_seleccion_cancels_and_moves) {
     CHECK(!b.selectAllActive);
              
     // Press en Seleccion: cancela el highlight EN EL PRESS
-    ed.processEventForTesting(mousePress(10, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),static_cast<int>(State::Navegacion));
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
@@ -529,7 +533,7 @@ TEST(mouse_editor_seleccion_cancels_and_moves) {
     CHECK(!b.selectAllActive);
     
     // Release sin drag: no-op, sigue en Navegacion sin rango.
-    ed.processEventForTesting(mouseRelease(10, 2));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
     CHECK(!b.selectAllActive);
@@ -555,7 +559,7 @@ TEST(mouse_editor_modal_ignored) {
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Prefix));
              
-    ed.processEventForTesting(mousePress(10, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Prefix));
     CHECK_EQ(b.cursor.line, 0);
@@ -576,7 +580,7 @@ TEST(mouse_press_arms_without_mode_change) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(10, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1}));
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
@@ -599,17 +603,17 @@ TEST(mouse_click_after_mouse_drag_clears_on_other_text) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(9, 1));        // anchor (0,0)
-    ed.processEventForTesting(mouseDrag(13, 2));        // (1,4)
-    ed.processEventForTesting(mouseRelease(13, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));        // anchor (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{12, 1}));        // (1,4)
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{12, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK(ed.hasSelection());
     CHECK(b.selection.has_value());
     
     // Click en otra parte: linea 2, visual 5 -> (2,5).
-    ed.processEventForTesting(mousePress(14, 3));
-    ed.processEventForTesting(mouseRelease(14, 3));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{13, 2}));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{13, 2}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
@@ -631,8 +635,8 @@ TEST(mouse_click_navegacion_preserves_historic_behavior) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(10, 2));      // fila 1, visual 1
-    ed.processEventForTesting(mouseRelease(10, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1}));      // fila 1, visual 1
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK_EQ(b.cursor.line, 1);
     CHECK_EQ(b.cursor.col, 1);
@@ -655,9 +659,9 @@ TEST(mouse_drag_one_column_does_not_start_selection) {
     b.cursor.line = 0;
     b.cursor.col = 0;
 
-    ed.processEventForTesting(mousePress(9, 1));   // (0,0)
-    ed.processEventForTesting(mouseDrag(10, 1));    // (0,1): una posicion
-    ed.processEventForTesting(mouseRelease(10, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{9, 0}));    // (0,1): una posicion
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 0}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
@@ -680,9 +684,9 @@ TEST(mouse_drag_two_columns_starts_selection) {
     b.cursor.line = 0;
     b.cursor.col = 0;
 
-    ed.processEventForTesting(mousePress(9, 1));   // (0,0)
-    ed.processEventForTesting(mouseDrag(11, 1));   // (0,2): dos posiciones
-    ed.processEventForTesting(mouseRelease(11, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 0}));   // (0,2): dos posiciones
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{10, 0}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK(b.selection.has_value());
@@ -709,9 +713,9 @@ TEST(mouse_drag_past_eol_does_not_start_selection) {
     b.cursor.col = 0;
 
     // gutter 7 + 5 chars: celdas 17 y 19 quedan mas alla del EOL.
-    ed.processEventForTesting(mousePress(17, 1));  // (0,5)
-    ed.processEventForTesting(mouseDrag(19, 1));   // sigue en (0,5)
-    ed.processEventForTesting(mouseRelease(19, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{16, 0}));  // (0,5)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{18, 0}));   // sigue en (0,5)
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{18, 0}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
@@ -734,8 +738,8 @@ TEST(mouse_drag_one_row_starts_selection) {
     b.cursor.line = 0;
     b.cursor.col = 0;
 
-    ed.processEventForTesting(mousePress(9, 1));   // (0,0)
-    ed.processEventForTesting(mouseDrag(9, 2));    // (1,0): una fila
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 1}));    // (1,0): una fila
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK(b.selection.has_value());
@@ -746,6 +750,7 @@ TEST(mouse_drag_one_row_starts_selection) {
 // Click en Interaccion conserva el modo (no vuelve a Navegacion).
 TEST(mouse_click_interaccion_preserves_mode) {
     Editor ed;
+    InputEvent e;
     Buffer& b = ed.getActiveBufferForTesting();
 
     b.document.restore({"hello", "world"});
@@ -757,11 +762,13 @@ TEST(mouse_click_interaccion_preserves_mode) {
     b.cursor.col = 0;
     
     // Navegacion -> Interaccion
-    ed.processEventForTesting(insertCh('i'));      
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.processEventForTesting(e);      
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
 
-    ed.processEventForTesting(mousePress(10, 2));   // fila 1, visual 1
-    ed.processEventForTesting(mouseRelease(10, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{9, 1}));   // fila 1, visual 1
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 1}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
     CHECK_EQ(b.cursor.line, 1);
@@ -772,6 +779,7 @@ TEST(mouse_click_interaccion_preserves_mode) {
 // Drag por debajo del umbral en Interaccion tambien se trata como click.
 TEST(mouse_drag_one_column_interaccion_preserves_mode) {
     Editor ed;
+    InputEvent e;
     Buffer& b = ed.getActiveBufferForTesting();
 
     b.document.restore({"hello", "world"});
@@ -783,12 +791,14 @@ TEST(mouse_drag_one_column_interaccion_preserves_mode) {
     b.cursor.col = 0;
     
     // Navegacion -> Interaccion
-    ed.processEventForTesting(insertCh('i'));      
+    e.type = InputEventType::InsertChar;
+    e.text = "i";
+    ed.processEventForTesting(e);      
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
 
-    ed.processEventForTesting(mousePress(9, 1));   // (0,0)
-    ed.processEventForTesting(mouseDrag(10, 1));    // una posicion
-    ed.processEventForTesting(mouseRelease(10, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{9, 0}));    // una posicion
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 0}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Interaccion));
     CHECK(!b.selection.has_value());
@@ -810,14 +820,14 @@ TEST(mouse_subthreshold_drag_in_seleccion_keeps_click_behavior) {
     b.cursor.line = 0;
     b.cursor.col = 0;
 
-    ed.processEventForTesting(mousePress(9, 1));   // (0,0)
-    ed.processEventForTesting(mouseDrag(13, 2));   // (1,4)
-    ed.processEventForTesting(mouseRelease(13, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{12, 1}));   // (1,4)
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{12, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
 
-    ed.processEventForTesting(mousePress(9, 1));   // cancela en el press
-    ed.processEventForTesting(mouseDrag(10, 1));    // una posicion: no reabre
-    ed.processEventForTesting(mouseRelease(10, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));   // cancela en el press
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{9, 0}));    // una posicion: no reabre
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 0}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
@@ -841,8 +851,8 @@ TEST(mouse_drag_from_navegacion_enters_seleccion) {
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
          static_cast<int>(State::Navegacion));
     
-    ed.processEventForTesting(mousePress(9, 1));     // fila 0, visual 0
-    ed.processEventForTesting(mouseDrag(11, 2));     // fila 1, visual 2
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));     // fila 0, visual 0
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));     // fila 1, visual 2
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK(b.selection.has_value());
@@ -868,8 +878,8 @@ TEST(mouse_drag_upwards_selects) {
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
         static_cast<int>(State::Navegacion));
     
-    ed.processEventForTesting(mousePress(9, 3)); // fila 2
-    ed.processEventForTesting(mouseDrag(9, 1));  // fila 0 (hacia arriba)
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 2})); // fila 2
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 0}));  // fila 0 (hacia arriba)
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
         static_cast<int>(State::Seleccion));
     auto sel = ed.selection();
@@ -880,6 +890,7 @@ TEST(mouse_drag_upwards_selects) {
 
 TEST(mouse_drag_resets_existing_selection) {
     Editor ed;
+    InputEvent e;
     Buffer& b = ed.getActiveBufferForTesting();
     
     b.document.restore({"hello", "world", "test"});
@@ -888,23 +899,25 @@ TEST(mouse_drag_resets_existing_selection) {
     b.viewport.top = 0;
     b.viewport.left = 0;
     
-    ed.processEventForTesting(insertCh('s'));           // modo Seleccion
-    ed.processEventForTesting(mousePress(9, 1));
-    ed.processEventForTesting(mouseDrag(11, 1));
-    ed.processEventForTesting(mouseRelease(11, 1));     // primera seleccion
+    e.type = InputEventType::InsertChar;
+    e.text = "s";
+    ed.processEventForTesting(e);           // modo Seleccion
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 0}));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{10, 0}));     // primera seleccion
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK(b.selection.has_value());
     
     // el press cancela el rango anterior de inmediato
-    ed.processEventForTesting(mousePress(9, 3));        // fila 2
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 2}));        // fila 2
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
     CHECK_EQ(b.cursor.line, 2);
     CHECK_EQ(b.cursor.col, 0);
     
-    ed.processEventForTesting(mouseDrag(11, 3));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 2}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 2);
@@ -925,9 +938,9 @@ TEST(mouse_release_after_drag_stays_in_seleccion) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(9, 1));
-    ed.processEventForTesting(mouseDrag(11, 2));
-    ed.processEventForTesting(mouseRelease(11, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{10, 1}));
     
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
@@ -947,7 +960,7 @@ TEST(mouse_drag_without_press_ignored) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mouseDrag(11, 2));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
@@ -969,17 +982,17 @@ TEST(mouse_drag_last_visible_row_is_exact_no_scroll) {
     b.cursor.col = 0;
     ed.resize(6, 20);
     
-    ed.processEventForTesting(mousePress(9, 1)); // fila 0
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0})); // fila 0
     CHECK_EQ(b.viewport.top, 0);
     
-    ed.processEventForTesting(mouseDrag(9, 4)); // ultima fila visible
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 3})); // ultima fila visible
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK_EQ(b.viewport.top, 0); // sin scroll: endpoint exacto
     CHECK_EQ(b.cursor.line, 3);
     
     // Continuidad del gesto: empujar al chrome si scrollea.
-    ed.processEventForTesting(mouseDrag(9, 5)); // statusbar (relRow=4)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 4})); // statusbar (relRow=4)
     CHECK_EQ(b.viewport.top, 1);
     CHECK_EQ(b.cursor.line, 4);
 }
@@ -997,10 +1010,10 @@ TEST(mouse_drag_autoscroll_up) {
     b.cursor.col = 0;
     ed.resize(6, 20);
 
-    ed.processEventForTesting(mousePress(9, 4));  // fila doc 7
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 3}));  // fila doc 7
     CHECK_EQ(b.viewport.top, 4);
     
-    ed.processEventForTesting(mouseDrag(9, 1));   // primera fila visible
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 0}));   // primera fila visible
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK_EQ(b.viewport.top, 3);                  // scrolleo 1 linea hacia arriba
@@ -1020,10 +1033,10 @@ TEST(mouse_drag_autoscroll_horizontal) {
     b.cursor.col = 0;
     ed.resize(12, 17);
     
-    ed.processEventForTesting(mousePress(9, 1)); // visual 0
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0})); // visual 0
     
     const int lastCol = 17; // ultima celda visible (1-based)
-    ed.processEventForTesting(mouseDrag(lastCol, 1));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{lastCol - 1, 0}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
     CHECK_EQ(b.viewport.left, 1); // 1 celda de scroll horizontal
@@ -1054,8 +1067,8 @@ TEST(mouse_drag_chrome_scrolls_down) {
     b.cursor.col = 0;
     ed.resize(6, 20);
     
-    ed.processEventForTesting(mousePress(9, 1));         // fila doc 0
-    ed.processEventForTesting(mouseDrag(9, 5));          // statusbar (relRow=4)
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));         // fila doc 0
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 4}));          // statusbar (relRow=4)
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.viewport.top, 1);                         // hubo scroll, no se ignoro
     CHECK_EQ(b.cursor.line, 4);                          // borde inferior revelado (1+3)
@@ -1080,12 +1093,12 @@ TEST(mouse_drag_chrome_at_maxTop_clamps_to_edge) {
     b.cursor.col = 0;
     ed.resize(6, 20);
     
-    ed.processEventForTesting(mousePress(9, 4));           // fila doc 7, arma
-    ed.processEventForTesting(mouseDrag(9, 3));            // fila doc 6, inicia rango
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 3}));           // fila doc 7, arma
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 2}));            // fila doc 6, inicia rango
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.cursor.line, 6);
     
-    ed.processEventForTesting(mouseDrag(9, 5));            // chrome: clamp al borde
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{8, 4}));            // chrome: clamp al borde
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.viewport.top, 4);                           // sin scroll: ya en el limite
     CHECK_EQ(b.cursor.line, 7);                            // marca la ultima fila
@@ -1114,15 +1127,15 @@ TEST(mouse_drag_multiple_anchor_fixed_position_follows) {
     ed.resize(12, 40);
     
     // gutter=7: celda col = 7 + visual (0-based).
-    ed.processEventForTesting(mousePress(9, 1)); // anchor (0,0)
-    ed.processEventForTesting(mouseDrag(11, 2));  // (1,2)
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0})); // anchor (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));  // (1,2)
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 0);
     CHECK_EQ(b.selection->anchor.col, 0);
     CHECK_EQ(b.selection->position.line, 1);
     CHECK_EQ(b.selection->position.col, 2);
     
-    ed.processEventForTesting(mouseDrag(13, 3)); // (2,4)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{12, 2})); // (2,4)
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 0);
     CHECK_EQ(b.selection->anchor.col, 0);
@@ -1136,7 +1149,7 @@ TEST(mouse_drag_multiple_anchor_fixed_position_follows) {
     CHECK_EQ(sel->end.line, 2);
     CHECK_EQ(sel->end.col, 4);
     
-    ed.processEventForTesting(mouseDrag(10, 1)); // vuelta a (0,1)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{9, 0})); // vuelta a (0,1)
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 0);
     CHECK_EQ(b.selection->anchor.col, 0);
@@ -1145,7 +1158,7 @@ TEST(mouse_drag_multiple_anchor_fixed_position_follows) {
     CHECK_EQ(b.cursor.line, 0);
     CHECK_EQ(b.cursor.col, 1);
     
-    ed.processEventForTesting(mouseRelease(10, 1));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{9, 0}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK_EQ(b.selection->anchor.line, 0);
     CHECK_EQ(b.selection->anchor.col, 0);
@@ -1168,15 +1181,15 @@ TEST(mouse_click_after_mouse_drag_clears_on_text) {
     b.cursor.line = 0;
     b.cursor.col = 0;
     
-    ed.processEventForTesting(mousePress(9, 1));      // (0,0)
-    ed.processEventForTesting(mouseDrag(11, 2));      // (1,2)
-    ed.processEventForTesting(mouseRelease(11, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));      // (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));      // (1,2)
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{10, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK(ed.hasSelection());
     
     // Click en otro texto valido: debe limpiar y volver a Navegacion.
-    ed.processEventForTesting(mousePress(9, 1));
-    ed.processEventForTesting(mouseRelease(9, 1));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{8, 0}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));
     CHECK(!b.selection.has_value());
     CHECK(!ed.hasSelection());
@@ -1198,9 +1211,9 @@ TEST(mouse_click_on_chrome_does_not_change_selection_or_state) {
     b.cursor.col = 0;
     ed.resize(12, 20);
 
-    ed.processEventForTesting(mousePress(9, 1));
-    ed.processEventForTesting(mouseDrag(11, 2));
-    ed.processEventForTesting(mouseRelease(11, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{10, 1}));
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{10, 1}));
 
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
              static_cast<int>(State::Seleccion));
@@ -1208,8 +1221,8 @@ TEST(mouse_click_on_chrome_does_not_change_selection_or_state) {
 
     // StatusBar (fila 11) y MessageBar (fila 12).
     for (int row : {11, 12}) {
-        ed.processEventForTesting(mousePress(14, row));
-        ed.processEventForTesting(mouseRelease(14, row));
+        ed.processEventForTesting(makeMousePressEvent(CellPos{13, row - 1}));
+        ed.processEventForTesting(makeMouseReleaseEvent(CellPos{13, row - 1}));
 
         CHECK_EQ(static_cast<int>(ed.getStateForTesting()),
                  static_cast<int>(State::Seleccion));
@@ -1236,15 +1249,15 @@ TEST(mouse_press_after_mouse_drag_clears_highlight_immediately) {
     b.cursor.col = 0;
     ed.resize(12, 40);
     
-    ed.processEventForTesting(mousePress(9, 1));    // anchor (0,0)
-    ed.processEventForTesting(mouseDrag(13, 2));    // (1,4)
-    ed.processEventForTesting(mouseRelease(13, 2));
+    ed.processEventForTesting(makeMousePressEvent(CellPos{8, 0}));    // anchor (0,0)
+    ed.processEventForTesting(makeMouseDragEvent(CellPos{12, 1}));    // (1,4)
+    ed.processEventForTesting(makeMouseReleaseEvent(CellPos{12, 1}));
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Seleccion));
     CHECK(ed.hasSelection());
     
     // Click en otra posicion: 
     // solo el press, todavia sin release.
-    ed.processEventForTesting(mousePress(14, 3));   // (2,5)
+    ed.processEventForTesting(makeMousePressEvent(CellPos{13, 2}));   // (2,5)
     CHECK_EQ(b.cursor.line, 2);
     CHECK_EQ(b.cursor.col, 5);
     CHECK_EQ(static_cast<int>(ed.getStateForTesting()), static_cast<int>(State::Navegacion));

@@ -1,12 +1,13 @@
 #include <pty.h>
 #include <unistd.h>
 
+#include "test_framework.h"
+#include "helpers/test_tty_renderer.h"
+
 #include "platform/WindowSize.h"
 #include "platform/tty/Terminal.h"
 #include "rendering/Sink.h"
 #include "layout/Layout.h"
-#include "helpers/test_tty_renderer.h"
-#include "test_framework.h"
 
 #define private public
 #include "app/Editor.h"
@@ -14,6 +15,7 @@
 
 namespace {
 // Sink capturador: retiene lo escrito para assertar el primer frame
+// @TODO: esto esta repetido varias veces
 struct CaptureSink : public Sink {
     std::string data;
     bool writeStdout(const std::string& s) override {

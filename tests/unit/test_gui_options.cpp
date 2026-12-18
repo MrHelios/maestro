@@ -1,16 +1,21 @@
 #include <vector>
 
-#include "app/CliArgs.h"
 #include "test_framework.h"
+
+#include "app/CliArgs.h"
 #include "platform/gui/GuiOptions.h"
 
 namespace {
+
+// Se parsea un string para obtener las opciones
 Args callParse(const std::vector<std::string>& parts) {
     std::vector<char*> argv;
     argv.reserve(parts.size());
-    for (const std::string& s : parts) argv.push_back(const_cast<char*>(s.c_str()));
+    for (const std::string& s : parts)
+        argv.push_back(const_cast<char*>(s.c_str()));
     return parseArgs(static_cast<int>(argv.size()), argv.data());
 }
+
 }  // namespace
 
 TEST(gui_options_defaults) {
