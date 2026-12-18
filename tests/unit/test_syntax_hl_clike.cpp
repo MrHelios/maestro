@@ -19,15 +19,6 @@
 
 namespace {
 
-// @TODO esta funcion esta repetida varias veces
-struct CaptureSink : public Sink {
-    std::string data;
-    bool writeStdout(const std::string& s) override {
-        data += s;
-        return true;
-    };
-};
-
 // crea la cantidad de linea de codigo que le pasemos por parametros
 std::vector<std::string> makeCodeLines(int n) {
     std::vector<std::string> lines;
@@ -1376,30 +1367,30 @@ TEST(Clike_fase_c_late_setRenderer_matches_early_renderer_highlight) {
     // editor 1
 
     Editor early;
-    CaptureSink ref;
+    StringSink ref;
     
     early.setRenderer(makeTtyTestRenderer());
     makeDoc(early);
     early.setSink(ref);
     early.renderFrame();
-    CHECK(!ref.data.empty());
+    CHECK(!ref.buf.empty());
     
     checkHighlight(early);
     
     // editor 2
 
     Editor late;
-    CaptureSink nullCap, got;
+    StringSink nullCap, got;
     
     makeDoc(late);
     late.setSink(nullCap);
     late.renderFrame();          // con Null: corre scroll/brackets pero no pinta
-    CHECK(nullCap.data.empty());
+    CHECK(nullCap.buf.empty());
     
     late.setRenderer(makeTtyTestRenderer());  // tardío (tests; main usa el ctor)
     late.setSink(got);
     late.renderFrame();
-    CHECK_EQ(got.data, ref.data);
+    CHECK_EQ(got.buf, ref.buf);
     
     checkHighlight(late);
 }

@@ -102,15 +102,6 @@ int countOccurrences(const std::string& hay, const std::string& needle) {
     return n;
 }
 
-class CaptureSink : public Sink {
-public:
-    bool writeStdout(const std::string& s) override {
-        out += s;
-        return true;
-    }
-    std::string out;
-};
-
 InputEvent insert(char c) {
     InputEvent e;
     e.type = InputEventType::InsertChar;
@@ -128,11 +119,11 @@ void typeBytes(Editor& ed, const std::string& s) {
     for (unsigned char c : s) ed.handleEvent(insert(c));
 }
 
-std::string fullFrame(Editor& ed, CaptureSink& sink) {
+std::string fullFrame(Editor& ed, StringSink& sink) {
     ed.invalidateScreen();
-    sink.out.clear();
+    sink.buf.clear();
     ed.renderFrame();
-    return sink.out;
+    return sink.buf;
 }
 
 std::string expectedDocSeq(Editor& ed) {
@@ -237,7 +228,7 @@ TEST(messagebar_saveas_render_cursor_en_messagebar_no_en_lista) {
 
 TEST(messagebar_busqueda_editor_escribir_mueve_cursor) {
     Editor ed;
-    CaptureSink sink;
+    StringSink sink;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(sink);
@@ -272,7 +263,7 @@ TEST(messagebar_busqueda_editor_escribir_mueve_cursor) {
 // el final del texto (21 cols) sería col 23.
 TEST(messagebar_busqueda_notfound_cursor_despues_de_query) {
     Editor ed;
-    CaptureSink sink;
+    StringSink sink;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(sink);
@@ -297,7 +288,7 @@ TEST(messagebar_busqueda_notfound_cursor_despues_de_query) {
 // el final (13 cols) sería col 15.
 TEST(messagebar_busqueda_contador_cursor_despues_de_query) {
     Editor ed;
-    CaptureSink sink;
+    StringSink sink;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(sink);
@@ -318,7 +309,7 @@ TEST(messagebar_busqueda_contador_cursor_despues_de_query) {
 
 TEST(messagebar_irafila_editor_escribir_mueve_cursor) {
     Editor ed;
-    CaptureSink sink;
+    StringSink sink;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(sink);
@@ -341,7 +332,7 @@ TEST(messagebar_renombrar_editor_cursor_no_en_documento) {
     f.write("hola");
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
-    CaptureSink sink;
+    StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));
     
@@ -361,7 +352,7 @@ TEST(messagebar_saveas_editor_cursor_no_en_lista) {
     f.write("hola");
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
-    CaptureSink sink;
+    StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));
     

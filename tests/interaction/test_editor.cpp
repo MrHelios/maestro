@@ -16,15 +16,6 @@
 
 namespace {
 
-class CaptureSink : public Sink {
-public:
-    bool writeStdout(const std::string& s) override {
-        out += s;
-        return true;
-    }
-    std::string out;
-};
-
 InputEvent evOf(InputEventType t) {
     InputEvent e;
     e.type = t;
@@ -1002,22 +993,22 @@ TEST(editor_invalidate_screen_repaints_full_frame) {
     Editor ed;
     // Bytes ANSI: el default del Editor es Null neutro, se inyecta el real.
     ed.setRenderer(makeTtyTestRenderer());
-    CaptureSink sink;
+    StringSink sink;
     ed.setSink(sink);
 
     ed.renderFrame();
-    const size_t full = sink.out.size();
+    const size_t full = sink.buf.size();
     CHECK(full > 1000);  // frame 24x80 completo, no vacío
 
     // Sin cambios: el diff no emite casi nada (fast path).
-    sink.out.clear();
+    sink.buf.clear();
     ed.renderFrame();
-    const size_t diff = sink.out.size();
+    const size_t diff = sink.buf.size();
     CHECK(diff < full);
 
     // Tras invalidar: frame completo otra vez, idéntico al primero.
     ed.invalidateScreen();
-    sink.out.clear();
+    sink.buf.clear();
     ed.renderFrame();
-    CHECK_EQ(sink.out.size(), full);
+    CHECK_EQ(sink.buf.size(), full);
 }

@@ -12,16 +12,6 @@
 
 namespace {
 
-// Sink capturador: retiene lo escrito para assertar el primer frame
-// @TODO: esta funcion esta repetida
-struct CaptureSink : public Sink {
-    std::string data;
-    bool writeStdout(const std::string& s) override {
-        data += s;
-        return true;
-    };
-};
-
 // el cursor trabaja en BYTES, por lo tanto los movimientos del cursor 
 // deben dejar el cursor siempre sobre el LEAD byte de un caracter o en el final de linea.
 // NUNCA en un byte de continuacion (dentro de un caracter multibyte).
@@ -1189,7 +1179,7 @@ TEST(cursor_jk_utf8_mixed_character_moves) {
 // verificamos que el viewport cambio via scroll
 TEST(cursor_fase_c_first_render_scrolls_cursor_into_view) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     std::vector<std::string> lines;
     
     ed.setRenderer(makeTtyTestRenderer());
@@ -1207,7 +1197,7 @@ TEST(cursor_fase_c_first_render_scrolls_cursor_into_view) {
     
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.top, 60 - 28); // el viewport hizo el scroll
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.line, 59);
-    CHECK(!cap.data.empty());
-    CHECK(cap.data.find("\x1b[2J") != std::string::npos);
+    CHECK(!cap.buf.empty());
+    CHECK(cap.buf.find("\x1b[2J") != std::string::npos);
     CHECK(ed.isRunning());
 }

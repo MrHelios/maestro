@@ -73,15 +73,6 @@ int countOccurrences(const std::string& hay, const std::string& needle) {
     return n;
 }
 
-class CaptureSink : public Sink {
-public:
-    bool writeStdout(const std::string& s) override {
-        out += s;
-        return true;
-    }
-    std::string out;
-};
-
 InputEvent insert(char c) {
     InputEvent e;
     e.type = InputEventType::InsertChar;
@@ -115,11 +106,11 @@ void clearRename(Editor& ed) {
 
 // Frame completo del Editor (invalidate + renderFrame)
 // para no depender del fast path del diff entre capturas.
-std::string fullFrame(Editor& ed, CaptureSink& sink) {
+std::string fullFrame(Editor& ed, StringSink& sink) {
     ed.invalidateScreen();
-    sink.out.clear();
+    sink.buf.clear();
     ed.renderFrame();
-    return sink.out;
+    return sink.buf;
 }
 
 std::string expectedCursorSeq(Editor& ed) {
@@ -180,7 +171,7 @@ TEST(rename_cursor_esc_saca_prompt_y_cursor_vuelve_al_archivo) {
     f.write("hola mundo");
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
-    CaptureSink sink;
+    StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));
 
@@ -211,7 +202,7 @@ TEST(rename_cursor_enter_saca_prompt_y_cursor_vuelve_al_archivo) {
 
     Editor ed;
     ed.setRenderer(makeTtyTestRenderer());
-    CaptureSink sink;
+    StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(fOrig.path));
 

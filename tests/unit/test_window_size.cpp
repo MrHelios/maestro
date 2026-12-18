@@ -13,18 +13,6 @@
 #include "app/Editor.h"
 #undef private
 
-namespace {
-// Sink capturador: retiene lo escrito para assertar el primer frame
-// @TODO: esto esta repetido varias veces
-struct CaptureSink : public Sink {
-    std::string data;
-    bool writeStdout(const std::string& s) override {
-        data += s;
-        return true;
-    }
-};
-} // namespace
-
 TEST(window_size_default_values) {
     platform::WindowSize s;
     
@@ -121,7 +109,7 @@ TEST(window_fase_c_initial_viewport_matches_fallback) {
 // frame completo, cursor en origen y loop sigue vivo.
 TEST(window_fase_c_render_without_resize_does_not_break) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     const Layout exp = computeLayout(24, 80);
     
     ed.setRenderer(makeTtyTestRenderer());
@@ -130,8 +118,8 @@ TEST(window_fase_c_render_without_resize_does_not_break) {
     
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.width, exp.content.width);
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.height, exp.content.height);
-    CHECK(!cap.data.empty());
-    CHECK(cap.data.find("\x1b[2J") != std::string::npos);
+    CHECK(!cap.buf.empty());
+    CHECK(cap.buf.find("\x1b[2J") != std::string::npos);
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.line, 0);
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.col, 0);
     CHECK(ed.getStateForTesting() == State::Navegacion);
@@ -143,7 +131,7 @@ TEST(window_fase_c_render_without_resize_does_not_break) {
 // el dueño aplica el tamaño y el editor lo refleja + renderiza.
 TEST(window_fase_c_resize_viewport_matches_real_size) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     const Layout exp = computeLayout(30, 100);
     
     ed.setRenderer(makeTtyTestRenderer());
@@ -153,8 +141,8 @@ TEST(window_fase_c_resize_viewport_matches_real_size) {
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.width, exp.content.width);
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.height, exp.content.height);
     ed.renderFrame();
-    CHECK(!cap.data.empty());
-    CHECK(cap.data.find("\x1b[2J") != std::string::npos);
+    CHECK(!cap.buf.empty());
+    CHECK(cap.buf.find("\x1b[2J") != std::string::npos);
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.line, 0);
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.col, 0);
     CHECK(ed.isRunning());
@@ -183,7 +171,7 @@ TEST(window_fase_c_resize_invalid_ignored) {
 // (rebuild con clear-screen), con la geometría aplicada y el cursor en origen.
 TEST(window_fase_c_first_render_after_resize) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(cap);
@@ -193,8 +181,8 @@ TEST(window_fase_c_first_render_after_resize) {
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.width, 100);
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.height, 28);
     
-    CHECK(!cap.data.empty());
-    CHECK(cap.data.find("\x1b[2J") != std::string::npos);
+    CHECK(!cap.buf.empty());
+    CHECK(cap.buf.find("\x1b[2J") != std::string::npos);
     
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.line, 0);
     CHECK_EQ(ed.getActiveBufferForTesting().cursor.col, 0);
@@ -206,21 +194,21 @@ TEST(window_fase_c_first_render_after_resize) {
 // pero un resize al mismo tamaño no lo fuerza
 TEST(window_fase_c_resize_rebuild_only_on_geometry_change) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     
     ed.setRenderer(makeTtyTestRenderer());
     ed.setSink(cap);
     ed.renderFrame(); // fallback 24x80, caché frío
-    cap.data.clear();
+    cap.buf.clear();
     
     ed.resize(30, 100);
     ed.renderFrame();
-    CHECK(cap.data.find("\x1b[2J") != std::string::npos);
+    CHECK(cap.buf.find("\x1b[2J") != std::string::npos);
     
-    cap.data.clear();
+    cap.buf.clear();
     ed.resize(30, 100); // mismo tamaño: fast path
     ed.renderFrame();
-    CHECK(cap.data.find("\x1b[2J") == std::string::npos);
+    CHECK(cap.buf.find("\x1b[2J") == std::string::npos);
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.width, 100);
     CHECK_EQ(ed.getActiveBufferForTesting().viewport.height, 28);
     CHECK(ed.isRunning());

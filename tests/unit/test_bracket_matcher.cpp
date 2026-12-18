@@ -15,16 +15,6 @@
 
 namespace {
 
-// Sobreescribimos el metodo writeStdout, para que podamos guarda la informacion
-// en vez de enviarla en consola.
-struct CaptureSink : public Sink {
-    std::string data;
-    bool writeStdout(const std::string& s) override {
-        data += s;
-        return true;
-    };
-};
-
 // construye un BracketSpanSource listo para tests que lee los spans de sintaxis ya guardados en cache, 
 // sin recalcular nada y devolviendo un vector vacío si pides una línea fuera de rango
 BracketSpanSource makeWarmCacheSource(SyntaxCache& cache) {
@@ -601,7 +591,7 @@ TEST(bracket_matcher_from_backward_forward_equivalence_contours) {
 // distingue "el camino de brackets corre" de "el par se pinta".
 TEST(bracket_matcher_fase_c_first_render_passes_bracket_pair_to_renderer) {
     Editor ed;
-    CaptureSink cap;
+    StringSink cap;
     SpyScreenRenderer& spy = injectSpy(ed);
     
     ed.setSink(cap);
