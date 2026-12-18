@@ -1,8 +1,3 @@
-#include "platform/tty/Terminal.h"
-
-#include "platform/tty/TtyMouse.h"
-#include "platform/tty/TtySignalState.h"
-
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +8,13 @@
 #include <signal.h>
 #include <errno.h>
 #include <sys/ioctl.h>
+
+#include "platform/tty/Terminal.h"
+#include "platform/tty/TtyMouse.h"
+#include "platform/tty/TtySignalState.h"
+#include "platform/tty/TtyWrite.h"
+
+
 
 // ---------------------------------------------------------------------------
 // Restauracion de la terminal ante senales (SIGSEGV, SIGTERM, abort, ...).
@@ -80,18 +82,20 @@ void sigwinchHandler(int) {
 // FUENTE ÚNICA para los tres caminos que la necesitan (fatal, suspend,
 // atexit). Solo usa write() + tcsetattr(), así que es apta para signal
 // handlers (la salvedad de tcsetattr ya está asumida en este archivo).
-// Acepta nullptr (sin terminal publicada: no-op). Los (void) silencian
-// warn_unused_result en toolchains que lo emiten para write().
+// Acepta nullptr (sin terminal publicada: no-op). writeTtyAllBestEffort
+// consume el resultado de write(), reintenta EINTR y completa escrituras
+// parciales sin introducir llamadas inseguras en los signal handlers.
 void restoreTerminalNow(TtySignalState* st) {
     if (!st) return;
     if (st->mouseActive) {
-        (void)write(STDOUT_FILENO, "\x1b[?1006l\x1b[?1002l\x1b[?1000l", sizeof("\x1b[?1006l\x1b[?1002l\x1b[?1000l") - 1);
+        writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1006l\x1b[?1002l\x1b[?1000l", 
+                              sizeof("\x1b[?1006l\x1b[?1002l\x1b[?1000l") - 1);
     }
     if (st->altActive) {
-        (void)write(STDOUT_FILENO, "\x1b[?1049l", sizeof("\x1b[?1049l") - 1);
+        writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1049l", sizeof("\x1b[?1049l") - 1);
     }
     if (st->rawActive) {
-        (void)write(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
+        writeTtyAllBestEffort(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
     }
     if (st->rawActive && st->orig) {
         tcsetattr(STDIN_FILENO, TCSAFLUSH, st->orig);
@@ -141,13 +145,14 @@ void continueSignalHandler(int) {
                 // no reconstruir la receta: fuente única.
                 tcsetattr(STDIN_FILENO, TCSAFLUSH, &st->rawApplied);
             }
-            write(STDOUT_FILENO, kCursorBlock, sizeof(kCursorBlock) - 1);
+            writeTtyAllBestEffort(STDOUT_FILENO, kCursorBlock, sizeof(kCursorBlock) - 1);
         }
         if (st->mouseActive) {
-            write(STDOUT_FILENO, "\x1b[?1000h\x1b[?1002h\x1b[?1006h", sizeof("\x1b[?1000h\x1b[?1002h\x1b[?1006h") - 1);
+            writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1000h\x1b[?1002h\x1b[?1006h", 
+                                  sizeof("\x1b[?1000h\x1b[?1002h\x1b[?1006h") - 1);
         }
         if (st->altActive) {
-            write(STDOUT_FILENO, "\x1b[?1049h", sizeof("\x1b[?1049h") - 1);
+            writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1049h", sizeof("\x1b[?1049h") - 1);
         }
         // Notificar resize para que el loop principal lo detecte, y marcar
         // re-entrada a alt screen: la pantalla física se perdió aunque el
@@ -271,7 +276,7 @@ void Terminal::enableRawMode() {
     // Cursor en bloque fijo (DECSCUSR). Se emite solo tras aplicar el raw
     // mode con exito: si tcsetattr fallo no estamos en raw mode y no tiene
     // sentido cambiar la forma del cursor.
-    write(STDOUT_FILENO, kCursorBlock, sizeof(kCursorBlock) - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, kCursorBlock, sizeof(kCursorBlock) - 1);
 
     // Raw mode activo: publicar el signalState_ miembro y luego instalar
     // los handlers. enable/disable deben llamarse en pares estrictos; guard
@@ -332,7 +337,7 @@ void Terminal::disableRawMode() {
 
     // Restaurar la forma por defecto del cursor antes de devolver la
     // terminal al shell (el raw mode la deja en bloque fijo).
-    write(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
 
     termios* orig = static_cast<termios*>(origTermios_);
     // Restaurar el estado original. Aunque falle (poco probable), dejamos de
@@ -349,7 +354,8 @@ void Terminal::enableMouseTracking() {
     // El flag se publica despues del write(); existe una ventana minima
     // en la que el signal handler aun no conoce este estado.
     if (mouseTrackingEnabled_) return;
-    write(STDOUT_FILENO, "\x1b[?1000h\x1b[?1002h\x1b[?1006h", sizeof("\x1b[?1000h\x1b[?1002h\x1b[?1006h") - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1000h\x1b[?1002h\x1b[?1006h", 
+                          sizeof("\x1b[?1000h\x1b[?1002h\x1b[?1006h") - 1);
     mouseTrackingEnabled_ = true;
     signalState_->mouseActive = 1;
     publishIfActive(signalState_.get());
@@ -357,7 +363,8 @@ void Terminal::enableMouseTracking() {
 
 void Terminal::disableMouseTracking() {
     if (!mouseTrackingEnabled_) return;
-    write(STDOUT_FILENO, "\x1b[?1006l\x1b[?1002l\x1b[?1000l", sizeof("\x1b[?1006l\x1b[?1002l\x1b[?1000l") - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1006l\x1b[?1002l\x1b[?1000l", 
+                          sizeof("\x1b[?1006l\x1b[?1002l\x1b[?1000l") - 1);
     mouseTrackingEnabled_ = false;
     signalState_->mouseActive = 0;
     publishIfActive(signalState_.get());
@@ -367,7 +374,7 @@ void Terminal::enterAlternateScreen() {
     // El flag se publica despues del write(); existe una ventana minima
     // en la que el signal handler aun no conoce este estado.
     if (altScreenActive_) return;
-    write(STDOUT_FILENO, "\x1b[?1049h", sizeof("\x1b[?1049h") - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1049h", sizeof("\x1b[?1049h") - 1);
     altScreenActive_ = true;
     signalState_->altActive = 1;
     publishIfActive(signalState_.get());
@@ -375,7 +382,7 @@ void Terminal::enterAlternateScreen() {
 
 void Terminal::leaveAlternateScreen() {
     if (!altScreenActive_) return;
-    write(STDOUT_FILENO, "\x1b[?1049l", sizeof("\x1b[?1049l") - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[?1049l", sizeof("\x1b[?1049l") - 1);
     altScreenActive_ = false;
     signalState_->altActive = 0;
     publishIfActive(signalState_.get());

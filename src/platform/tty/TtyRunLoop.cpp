@@ -1,5 +1,3 @@
-#include "platform/tty/TtyRunLoop.h"
-
 #include <poll.h>
 #include <signal.h>
 #include <cerrno>
@@ -7,8 +5,10 @@
 #include <climits>
 #include <unistd.h>
 
+#include "platform/tty/TtyRunLoop.h"
 #include "app/Editor.h"
 #include "platform/tty/Terminal.h"
+#include "platform/tty/TtyWrite.h"
 #include "platform/WindowSize.h"
 
 namespace {
@@ -230,6 +230,7 @@ void TtyRunLoop::run() {
     terminal.disableMouseTracking();
     terminal.leaveAlternateScreen();
     terminal.disableRawMode();
-    write(STDOUT_FILENO, "\x1b[0m\x1b[39m\x1b[49m\x1b[?25h\x1b[2J\x1b[H", sizeof("\x1b[0m\x1b[39m\x1b[49m\x1b[?25h\x1b[2J\x1b[H") - 1);
-    write(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, "\x1b[0m\x1b[39m\x1b[49m\x1b[?25h\x1b[2J\x1b[H", 
+                          sizeof("\x1b[0m\x1b[39m\x1b[49m\x1b[?25h\x1b[2J\x1b[H") - 1);
+    writeTtyAllBestEffort(STDOUT_FILENO, kCursorDefault, sizeof(kCursorDefault) - 1);
 }
