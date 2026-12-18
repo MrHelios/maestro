@@ -91,7 +91,8 @@ public:
     int previousMruPosition() const;
 
     // Nombres visibles de todos los buffers en orden MRU, para el
-    // selector. Los buffers modificados se marcan con " *" al final.
+    // selector. Si varios archivos comparten basename se muestra su ruta
+    // (con el home abreviado como "~"). Los modificados llevan " *".
     std::vector<std::string> mruNames() const;
 
     // Fija el viewport de un buffer con las dimensiones dadas de la

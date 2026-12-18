@@ -1595,8 +1595,10 @@ TEST(buffers_mru_selector_uses_id_not_display_name) {
     ed.openFileInBuffer(p2);              // activo p2
     CHECK_EQ(ed.active().displayName(), "same.txt");
     CHECK_EQ(ed.active().filename, p2);
+    CHECK(ed.bufferNames() == (std::vector<std::string>{p2, p1, "SinNombre"}));
 
-    // Dos nombres visibles iguales: el selector debe activar por ID/posicion, no buscar por texto.
+    // Aunque el basename coincida, las rutas distinguen las entradas y el
+    // selector sigue activando por ID/posicion, no por texto.
     openSelector(ed);
     CHECK_EQ(ed.bufferSelectorIndex_, 1);
 
@@ -1604,6 +1606,21 @@ TEST(buffers_mru_selector_uses_id_not_display_name) {
     CHECK_EQ(ed.active().filename, p1);
 
     assertBuffersConsistent(ed);
+}
+
+TEST(buffers_duplicate_names_collapse_home_in_paths) {
+    const char* rawHome = std::getenv("HOME");
+    CHECK(rawHome != nullptr && *rawHome != '\0');
+    if (!rawHome || !*rawHome) return;
+    const std::string home(rawHome);
+
+    Editor ed;
+    ed.active().filename = home + "/docs/data.txt";
+    newBuffer(ed);
+    ed.active().filename = home + "/work/data.txt";
+
+    CHECK(ed.bufferNames() == (std::vector<std::string>{
+        "~/work/data.txt", "~/docs/data.txt"}));
 }
 
 TEST(buffers_mru_close_active_activates_previous) {

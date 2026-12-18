@@ -1,5 +1,6 @@
 #include "document/BufferManager.h"
 #include "layout/Layout.h"
+#include "rendering/RenderUtil.h"
 
 #include <algorithm>
 #include <cassert>
@@ -179,9 +180,13 @@ std::vector<std::string> BufferManager::mruNames() const {
     // Indice id -> posicion fisica construido una sola vez: recorrer la
     // MRU y buscar cada ID con indexOfId() seria O(n^2).
     std::unordered_map<int, int> indexById;
+    std::unordered_map<std::string, int> displayNameCounts;
     indexById.reserve(buffers_.size());
+    displayNameCounts.reserve(buffers_.size());
     for (int i = 0; i < count(); ++i) {
-        indexById.emplace(buffers_[static_cast<size_t>(i)].id, i);
+        const Buffer& b = buffers_[static_cast<size_t>(i)];
+        indexById.emplace(b.id, i);
+        ++displayNameCounts[b.displayName()];
     }
 
     std::vector<std::string> names;
@@ -190,8 +195,12 @@ std::vector<std::string> BufferManager::mruNames() const {
         const auto it = indexById.find(id);
         assert(it != indexById.end());
         const Buffer& b = buffers_[static_cast<size_t>(it->second)];
-        names.push_back(b.modified ? b.displayName() + " *"
-                                   : b.displayName());
+        std::string name = b.displayName();
+        if (displayNameCounts[name] > 1 && !b.filename.empty()) {
+            name = chrome::collapseHome(b.filename);
+        }
+        if (b.modified) name += " *";
+        names.push_back(std::move(name));
     }
     return names;
 }
