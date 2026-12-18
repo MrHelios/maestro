@@ -17,15 +17,16 @@
 //   adaptador SDL los pela (KMOD_CAPS/KMOD_NUM) antes de construir el press,
 //   así que nunca rompen una coincidencia.
 // - Shift es SIGNIFICATIVO en letras con Ctrl (Ctrl+S vs Ctrl+Shift+S son
-//   enlaces distintos: Guardar vs Guardar como) y se IGNORA en lo
-//   no-textual (paridad v0.5 TTY: la selección se entra con 's', no con
-//   Shift; ver Terminal.cpp simpleEscapeForm). Shift+Flecha == Flecha,
-//   pero Shift+letra-Ctrl == enlace propio. Más aún: en lo no-textual
-//   NINGÚN modificador extra bloquea la acción (Ctrl+Alt+Escape sigue
-//   siendo Escape, Ctrl+Left sigue siendo MoveLeft): paridad TTY
-//   deliberada (el TTY no distingue esas combinaciones), en contraste con
-//   las letras, donde Alt siempre deja la pulsación sin enlace para que los
-//   layouts con AltGr no disparen comandos accidentales.
+//   enlaces distintos: Guardar vs Guardar como) y en Tab (Tab indenta;
+//   Shift+Tab desindenta). En el resto de lo no-textual se IGNORA (paridad
+//   v0.5 TTY: la selección se entra con 's', no con Shift; ver Terminal.cpp
+//   simpleEscapeForm). Shift+Flecha == Flecha, pero Shift+letra-Ctrl ==
+//   enlace propio. Más aún: fuera de Tab, en lo no-textual NINGÚN
+//   modificador extra bloquea la acción (Ctrl+Alt+Escape sigue siendo
+//   Escape, Ctrl+Left sigue siendo MoveLeft): paridad TTY deliberada (el TTY
+//   no distingue esas combinaciones), en contraste con las letras, donde Alt
+//   siempre deja la pulsación sin enlace para que los layouts con AltGr no
+//   disparen comandos accidentales.
 // - AltGr: comportamiento ACTUAL (no garantía universal de layouts). En X11
 //   el adaptador ve KMOD_MODE y lo cuenta como Alt: el KEYDOWN de la letra
 //   queda sin enlace y el carácter (@/|/\/{ según layout) llega por
@@ -101,8 +102,9 @@ struct GuiKeyPress {
 // Enlace remapeable (sym + ctrl/alt/shift).
 // Vive aquí —y no en el keymap concreto— para que la interfaz IGuiKeymap
 // pueda ofrecer bindKey/unbindKey/boundKey sin exponer el tipo concreto.
-// Shift solo decide en letras con Ctrl (Ctrl+S vs Ctrl+Shift+S); en lo
-// no-textual se normaliza al guardar y no distingue enlaces.
+// Shift decide en letras con Ctrl (Ctrl+S vs Ctrl+Shift+S) y en Tab
+// (Indent vs Unindent); en el resto de lo no-textual se normaliza al
+// guardar y no distingue enlaces.
 struct GuiKeyBinding {
     GuiKeySym sym = GuiKeySym::Unknown;
     bool ctrl = false;

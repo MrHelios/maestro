@@ -3,8 +3,7 @@
 namespace {
 // Familia navegación/edición: teclas de control que nunca producen
 // SDL_TEXTINPUT en ninguna plataforma (no generan texto). Incluye Tab:
-// enlazarlo es seguro por la misma razón (por defecto va sin enlazar,
-// paridad TTY).
+// enlazar Tab y Shift+Tab a comandos es seguro por la misma razón.
 bool isNonText(GuiKeySym sym) {
     switch (sym) {
         case GuiKeySym::Escape:
@@ -32,18 +31,20 @@ bool isLetter(GuiKeySym sym) {
 }
 
 // Normalización única de resolución: lo no-textual ignora mods (paridad
-// TTY simpleEscapeForm, shift incluido); las letras exigen coincidencia
-// exacta en (ctrl, alt, shift): Ctrl+S y Ctrl+Shift+S son enlaces
-// distintos y deben probarse por separado.
+// TTY simpleEscapeForm, shift incluido), salvo Tab, que necesita mods
+// exactos para distinguir Tab de Shift+Tab; las letras también exigen
+// coincidencia exacta en (ctrl, alt, shift): Ctrl+S y Ctrl+Shift+S son
+// enlaces distintos y deben probarse por separado.
 //
-// CONTRASTE DELIBERADO (P1): un modificador adicional NUNCA bloquea la
-// acción no-textual (Ctrl+Alt+Escape sigue siendo Escape, Ctrl+Left sigue
-// siendo MoveLeft): el TTY no distingue esas combinaciones y la GUI las
-// acepta igual por paridad. En letras, en cambio, la coincidencia es
-// exacta y Alt siempre rechaza: los layouts entregan Ctrl+Alt/AltGr que
-// además producen SDL_TEXTINPUT, y resolverlos como comando sería una
-// acción accidental (doble efecto KEYDOWN + texto).
+// CONTRASTE DELIBERADO (P1): salvo Tab, un modificador adicional NUNCA
+// bloquea la acción no-textual (Ctrl+Alt+Escape sigue siendo Escape,
+// Ctrl+Left sigue siendo MoveLeft): el TTY no distingue esas combinaciones
+// y la GUI las acepta igual por paridad. En letras, en cambio, la
+// coincidencia es exacta y Alt siempre rechaza: los layouts entregan
+// Ctrl+Alt/AltGr que además producen SDL_TEXTINPUT, y resolverlos como
+// comando sería una acción accidental (doble efecto KEYDOWN + texto).
 GuiKeyBinding normalize(GuiKeySym sym, bool ctrl, bool alt, bool shift) {
+    if (sym == GuiKeySym::Tab) return GuiKeyBinding{sym, ctrl, alt, shift};
     if (isNonText(sym)) return GuiKeyBinding{sym, false, false, false};
     return GuiKeyBinding{sym, ctrl, alt, shift};
 }
@@ -52,7 +53,8 @@ GuiKeyBinding normalize(GuiKeySym sym, bool ctrl, bool alt, bool shift) {
 // puede resolver a una acción para una pulsación que además produzca
 // SDL_TEXTINPUT (el commit de texto no trae identidad de tecla: suprimirlo
 // de forma selectiva sería frágil ante layouts/IME). Por eso:
-//   - lo no-textual se enlaza con cualquier mods (se normaliza al guardar);
+//   - lo no-textual se enlaza con cualquier mods (se normaliza al guardar;
+//     Tab conserva los mods para poder distinguir Shift+Tab);
 //   - las letras exigen Ctrl SIN Alt, con o sin Shift (Ctrl+letra nunca
 //     genera TEXTINPUT en SDL; Alt/AltGr y Ctrl+Alt —alias de AltGr en
 //     algunas plataformas— SÍ pueden coincidir con commits de texto como
@@ -73,9 +75,9 @@ bool bindable(GuiKeySym sym, bool ctrl, bool alt) {
 //     que la GUI nunca produce: no hay nada que suspender).
 //   - Ctrl+Shift+S = SaveAs directo (`buffer.guardar.como` sin prefijo;
 //     en TTY no existe: el byte de control no distingue Shift).
-//   - Tab sin enlazar (paridad TTY: byte 9 sin enlace). Consecuencia
-//     documentada: Tab no inserta tabulación en esta fase (en la mayoría de
-//     plataformas Tab llega por KEYDOWN, no como SDL_TEXTINPUT).
+//   - Tab = Indent y Shift+Tab = Unindent (solo GUI; en TTY el byte 9 sigue
+//     sin enlace). No insertan un carácter tabulador: ejecutan las mismas
+//     acciones que '}' y '{' según el modo del Editor.
 //   - Letras sin Ctrl sin enlazar: el texto imprimible (ASCII, UTF-8,
 //     AltGr como @/|/\/{} según layout —comportamiento actual, no garantía
 //     universal—) llega por SDL_TEXTINPUT; mapearlo en KEYDOWN duplicaría
@@ -103,6 +105,10 @@ void GuiKeymap::resetDefaults() {
     bindKey({GuiKeySym::End, false, false, false}, InputEventType::MoveEnd);
     bindKey({GuiKeySym::PageUp, false, false, false}, InputEventType::PageUp);
     bindKey({GuiKeySym::PageDown, false, false, false}, InputEventType::PageDown);
+
+    // Tab conserva los modificadores: estos dos enlaces son independientes.
+    bindKey({GuiKeySym::Tab, false, false, false}, InputEventType::Indent);
+    bindKey({GuiKeySym::Tab, false, false, true}, InputEventType::Unindent);
 
     // --- Combos Ctrl: (ctrl, alt) exactos; shift distingue enlaces ---
     // Ctrl+Shift+S es Guardar como (SaveAs directo); el resto conserva la

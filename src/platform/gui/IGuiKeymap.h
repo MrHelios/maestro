@@ -17,7 +17,7 @@ public:
     // por SDL_TEXTINPUT (InsertChar por celda), nunca por aquí.
     // std::nullopt = tecla no enlazada (incluye: imprimible sin Ctrl, cuyo
     // texto llega por SDL_TEXTINPUT; repetición suprimida por
-    // isRepeatable/contexto; Tab sin enlazar por paridad TTY).
+    // isRepeatable/contexto; Tab con Ctrl/Alt, que no tiene enlace).
     // `allowRepeatedNewline` es contexto de política, no estado: GuiRunLoop
     // lo pone en true solo si Enter inserta una fila en el estado actual
     // (Interaccion). El keymap no conoce modos.
@@ -36,8 +36,9 @@ public:
     //
     // bindKey devuelve false (sin tocar la tabla) si el enlace es inválido:
     // solo se enlaza lo no-textual (navegación/edición, con cualquier mods;
-    // se normaliza al guardar, shift incluido: un modificador adicional
-    // nunca bloquea esas acciones, por paridad TTY deliberada) y letras con
+    // se normaliza al guardar, shift incluido, salvo Tab: un modificador
+    // adicional nunca bloquea las demás acciones, por paridad TTY deliberada)
+    // y letras con
     // Ctrl sin Alt (con o sin Shift: Ctrl+S y Ctrl+Shift+S son enlaces
     // DISTINTOS; con Alt nunca, para que Alt/AltGr de los layouts no dispare
     // comandos accidentales).

@@ -11,11 +11,13 @@
 //
 // Resolución UNIFICADA por tabla: mapKey normaliza antes de buscar.
 //   - Navegación/edición (flechas, Home/End, PgUp/PgDn, Enter, Backspace,
-//     Delete, Escape, Tab): normalizan mods a (false, false, false)
+//     Delete, Escape): normalizan mods a (false, false, false)
 //     —ignoran Ctrl/Alt/Shift en la búsqueda (paridad TTY
 //     simpleEscapeForm)— pero SÍ pasan por la tabla, así que
 //     bindKey/unbindKey/resetDefaults les afectan de verdad (no hay camino
 //     codificado que eluda la tabla).
+//   - Tab: coincidencia EXACTA en (Ctrl, Alt, Shift), porque Tab y
+//     Shift+Tab son enlaces distintos (Indent y Unindent).
 //   - Letras: solo con Ctrl sin Alt, con coincidencia EXACTA en Shift
 //     (Ctrl+S vs Ctrl+Shift+S son enlaces distintos: Save vs SaveAs); el
 //     resto de combinaciones se rechaza en bindKey (ver IGuiKeymap:
@@ -23,7 +25,7 @@
 //     letras NO mapean (el texto viene por SDL_TEXTINPUT, nunca por
 //     KEYDOWN: sin doble inserción).
 // CONTRASTE (P1, deliberado y probado en test_guikeymap.cpp): la tolerancia
-// a modificadores extra vale SOLO para lo no-textual (paridad TTY:
+// a modificadores extra vale para lo no-textual salvo Tab (paridad TTY:
 // Ctrl+Alt+Escape sigue siendo Escape). En letras, cualquier Alt (solo,
 // con Ctrl o con Shift) deja la pulsación sin enlace, así los modificadores
 // que SDL entrega en los layouts soportados (Alt/AltGr/Ctrl+Alt) jamás

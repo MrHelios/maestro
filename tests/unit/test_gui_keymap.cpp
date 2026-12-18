@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 #include "platform/gui/GuiKeymap.h"
@@ -103,7 +104,8 @@ constexpr InputEventType kAllEventTypes[] = {
     InputEventType::MousePress,    InputEventType::MouseDrag,
     InputEventType::MouseRelease,  InputEventType::Resize,
     InputEventType::Copy,          InputEventType::Cut,
-    InputEventType::Paste,
+    InputEventType::Paste,         InputEventType::Indent,
+    InputEventType::Unindent,
 };
 
 constexpr InputEventType kRepeatableEventTypes[] = {
@@ -175,20 +177,18 @@ TEST(gui_keymap_edit_keys) {
     checkMaps(km, GuiKeySym::Escape, InputEventType::Escape);
 }
 
-// Regla 1 (no-textual: Escape/Enter/KeyPadEnter/Tab/Backspace/Delete/flechas/
+// Regla 1 (no-textual: Escape/Enter/KeyPadEnter/Backspace/Delete/flechas/
 // Home/End/PgUp/PgDn): IGNORA ctrl/alt/shift en mapKey y boundKey (paridad
 // TTY simpleEscapeForm; un solo enlace por tecla, ver GuiKeymap::normalize).
-// Cubre las 14 teclas no textuales con las ocho combinaciones de
+// Cubre las 13 teclas con normalización total y las ocho combinaciones de
 // (ctrl, alt, shift), comprobando AMBAS vías: mapKey y boundKey deben
-// resolver el mismo evento base (con mods y sin mods).
+// resolver el mismo evento base (con mods y sin mods). Tab es la excepción
+// con mods exactos y se prueba aparte.
 TEST(gui_keymap_nontext_modifiers_normalized) {
     GuiKeymap km;
 
-    // Tab sin default: se enlaza para poder comparar contra la base.
-    CHECK(km.bindKey({GuiKeySym::Tab, false, false, false},
-                     InputEventType::InsertNewline));
-
     for (GuiKeySym s : kNonTextKeySyms) {
+        if (s == GuiKeySym::Tab) continue;
         const auto base = km.mapKey(key(s));
         CHECK(base.has_value());
 
@@ -1279,7 +1279,7 @@ TEST(gui_keymap_no_repeat_exhaustivo_headless) {
     GuiKeymap km;
     
     // Partición verificada contra la lista central: 
-    CHECK_EQ(std::size(kAllEventTypes), size_t(30));
+    CHECK_EQ(std::size(kAllEventTypes), size_t(32));
     for (InputEventType t : kAllEventTypes) {
         CHECK(km.isRepeatable(t) == contains(kRepeatableEventTypes, t));
     }
@@ -1321,26 +1321,53 @@ TEST(gui_keymap_no_repeat_exhaustivo_headless) {
 }
 
 // --- Headless extra
-// Tab no tiene enlace por defecto (paridad TTY), pero puede enlazarse
-// manualmente; tras resetDefaults vuelve a quedar sin enlace. KeyPadEnter
-// normaliza mods. Unknown nunca resuelve. ---
-TEST(gui_keymap_tab_y_keypad_headless) {
+// Tab y Shift+Tab son enlaces GUI independientes para indentar/desindentar.
+// Ctrl/Alt no caen en ninguno de los dos. KeyPadEnter sí normaliza mods y
+// Unknown nunca resuelve. ---
+TEST(gui_keymap_tab_shift_tab_y_keypad_headless) {
     GuiKeymap km;
-    
-    CHECK(!km.mapKey(key(GuiKeySym::Tab)).has_value());
-    CHECK(km.bindKey({GuiKeySym::Tab, false, false}, InputEventType::InsertNewline));
+
+    CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab))),
+             static_cast<int>(InputEventType::Indent));
+    CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab, false, false, true))),
+             static_cast<int>(InputEventType::Unindent));
+    CHECK_EQ(static_cast<int>(*km.boundKey({GuiKeySym::Tab, false, false, false})),
+             static_cast<int>(InputEventType::Indent));
+    CHECK_EQ(static_cast<int>(*km.boundKey({GuiKeySym::Tab, false, false, true})),
+             static_cast<int>(InputEventType::Unindent));
+
+    // Tab es la excepción no-textual con mods exactos: solo las dos
+    // combinaciones predeterminadas resuelven.
+    for (bool ctrl : {false, true})
+        for (bool alt : {false, true})
+            for (bool shift : {false, true}) {
+                const auto mapped = km.mapKey(key(GuiKeySym::Tab, ctrl, alt, shift));
+                if (!ctrl && !alt) {
+                    CHECK(mapped.has_value());
+                    CHECK_EQ(static_cast<int>(*mapped),
+                             static_cast<int>(shift ? InputEventType::Unindent
+                                                    : InputEventType::Indent));
+                } else {
+                    CHECK(!mapped.has_value());
+                    CHECK(!km.boundKey({GuiKeySym::Tab, ctrl, alt, shift}).has_value());
+                }
+            }
+
+    // Sigue siendo remapeable y resetDefaults restaura ambos atajos.
+    CHECK(km.bindKey({GuiKeySym::Tab, false, false, false},
+                     InputEventType::InsertNewline));
     CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab))),
              static_cast<int>(InputEventType::InsertNewline));
-    // Con mods también resuelve (normalización no-textual), igual que flechas.
-    CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab, true, true, true))),
-             static_cast<int>(InputEventType::InsertNewline));
-
+    CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab, false, false, true))),
+             static_cast<int>(InputEventType::Unindent));
     km.resetDefaults();
-    CHECK(!km.mapKey(key(GuiKeySym::Tab)).has_value());
+    CHECK_EQ(static_cast<int>(*km.mapKey(key(GuiKeySym::Tab))),
+             static_cast<int>(InputEventType::Indent));
+
     // KeyPadEnter con Ctrl/Alt/Shift sigue siendo InsertNewline por defecto.
     checkMaps(km, GuiKeySym::KeyPadEnter, InputEventType::InsertNewline, true);
     checkMaps(km, GuiKeySym::KeyPadEnter, InputEventType::InsertNewline, false, true);
-    
+
     GuiKeymap km2;
     CHECK(km2.bindKey({GuiKeySym::KeyPadEnter, true, false},
                       InputEventType::MoveDown));
@@ -1349,6 +1376,80 @@ TEST(gui_keymap_tab_y_keypad_headless) {
 
     // Unknown nunca resuelve (sin enlace posible).
     checkUnmapped(km, GuiKeySym::Unknown);
+}
+
+TEST(gui_keymap_tab_shift_tab_edit_current_line) {
+    GuiKeymap km;
+    Editor ed;
+    ed.active().document.restore(std::vector<std::string>{"abc"});
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 1;
+    const size_t undoBefore = ed.active().undoStack.size();
+
+    auto press = [&](bool shift) {
+        const auto mapped = km.mapKey(key(GuiKeySym::Tab, false, false, shift));
+        CHECK(mapped.has_value());
+        if (mapped) {
+            InputEvent event;
+            event.type = *mapped;
+            ed.handleEvent(event);
+        }
+    };
+
+    press(false);  // Tab equivale a '}' en Navegacion.
+    CHECK_EQ(ed.active().document.lineAt(0), "    abc");
+    CHECK_EQ(ed.active().cursor.col, 5);
+    press(true);   // Shift+Tab equivale a '{'.
+    CHECK_EQ(ed.active().document.lineAt(0), "abc");
+    CHECK_EQ(ed.active().cursor.col, 1);
+    CHECK_EQ(ed.active().undoStack.size(), undoBefore + 2);
+    CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
+}
+
+TEST(gui_keymap_tab_shift_tab_edit_selection_and_select_all) {
+    GuiKeymap km;
+    Editor ed;
+    ed.active().document.restore(std::vector<std::string>{"abc", "def"});
+    ed.handleEvent(insertStr("s"));
+    InputEvent move;
+    move.type = InputEventType::MoveDown;
+    ed.handleEvent(move);
+    move.type = InputEventType::MoveRight;
+    ed.handleEvent(move);
+    CHECK(ed.hasSelection());
+
+    auto press = [&](Editor& target, bool shift) {
+        const auto mapped = km.mapKey(key(GuiKeySym::Tab, false, false, shift));
+        CHECK(mapped.has_value());
+        if (mapped) {
+            InputEvent event;
+            event.type = *mapped;
+            target.handleEvent(event);
+        }
+    };
+
+    press(ed, false);
+    CHECK_EQ(ed.active().document.lineAt(0), "    abc");
+    CHECK_EQ(ed.active().document.lineAt(1), "    def");
+    CHECK(ed.hasSelection());
+    press(ed, true);
+    CHECK_EQ(ed.active().document.lineAt(0), "abc");
+    CHECK_EQ(ed.active().document.lineAt(1), "def");
+    CHECK(ed.hasSelection());
+
+    Editor all;
+    all.active().document.restore(std::vector<std::string>{"abc", "def"});
+    all.handleEvent(insertStr("s"));
+    all.handleEvent(insertStr("a"));
+    CHECK(all.active().selectAllActive);
+    press(all, false);
+    CHECK_EQ(all.active().document.lineAt(0), "    abc");
+    CHECK_EQ(all.active().document.lineAt(1), "    def");
+    CHECK(all.active().selectAllActive);
+    press(all, true);
+    CHECK_EQ(all.active().document.lineAt(0), "abc");
+    CHECK_EQ(all.active().document.lineAt(1), "def");
+    CHECK(all.active().selectAllActive);
 }
 
 // Headless extra: 

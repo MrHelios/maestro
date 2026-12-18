@@ -12,9 +12,9 @@
 //
 // Reglas del adaptador (testeadas en tests/unit/test_guisdlmapper.cpp):
 //   - CapsLock/NumLock (KMOD_CAPS/KMOD_NUM) se pelan: nunca llegan al keymap.
-//   - Shift se conserva: el keymap lo ignora en lo no-textual (paridad TTY)
-//     pero lo distingue en letras con Ctrl (Ctrl+S vs Ctrl+Shift+S son
-//     enlaces distintos y se prueban por separado).
+//   - Shift se conserva: el keymap lo ignora en lo no-textual salvo Tab
+//     (Tab vs Shift+Tab) y lo distingue en letras con Ctrl (Ctrl+S vs
+//     Ctrl+Shift+S son enlaces distintos y se prueban por separado).
 //   - AltGr: comportamiento ACTUAL, no garantía universal de layouts. En
 //     X11 se observa KMOD_MODE y cuenta como Alt: el KEYDOWN de la letra
 //     queda sin enlace y el carácter (@/|/\/{ según layout) llega por

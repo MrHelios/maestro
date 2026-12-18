@@ -53,6 +53,14 @@ TEST(gui_sdl_control_keys) {
              static_cast<int>(GuiKeySym::KeyPadEnter));
     CHECK_EQ(static_cast<int>(guiKeyFromSdl(SDLK_TAB, 0, false).sym),
              static_cast<int>(GuiKeySym::Tab));
+    const GuiKeyPress tab = guiKeyFromSdl(SDLK_TAB, 0, false);
+    const GuiKeyPress shiftTab = guiKeyFromSdl(SDLK_TAB, KMOD_SHIFT, false);
+    CHECK(shiftTab.mods.shift && !shiftTab.mods.ctrl && !shiftTab.mods.alt);
+    GuiKeymap km;
+    CHECK_EQ(static_cast<int>(*km.mapKey(tab)),
+             static_cast<int>(InputEventType::Indent));
+    CHECK_EQ(static_cast<int>(*km.mapKey(shiftTab)),
+             static_cast<int>(InputEventType::Unindent));
     CHECK_EQ(static_cast<int>(guiKeyFromSdl(SDLK_BACKSPACE, 0, false).sym),
              static_cast<int>(GuiKeySym::Backspace));
     CHECK_EQ(static_cast<int>(guiKeyFromSdl(SDLK_DELETE, 0, false).sym),

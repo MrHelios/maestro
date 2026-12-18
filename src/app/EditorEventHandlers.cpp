@@ -685,6 +685,12 @@ void Editor::handleNavegacionEvent(const InputEvent& event) {
                 commands_.execute("navegacion.desindentar");
             }
             break;
+        case InputEventType::Indent:
+            commands_.execute("navegacion.indentar");
+            break;
+        case InputEventType::Unindent:
+            commands_.execute("navegacion.desindentar");
+            break;
 
         // Movimientos libres, sin iniciar seleccion (a diferencia de
         // como Select extendia en v0.3-v0.4). La acción vive en commands_.
@@ -962,6 +968,10 @@ void Editor::handleSeleccionEvent(const InputEvent& event) {
             commands_.execute("seleccion.cortar"); break;
         case InputEventType::Paste:
             commands_.execute("navegacion.pegar"); break;
+        case InputEventType::Indent:
+            commands_.execute("seleccion.indentar"); break;
+        case InputEventType::Unindent:
+            commands_.execute("seleccion.desindentar"); break;
 
         // 'c' copia el rango al buffer y 'x' lo copia y lo borra; ambos
         // terminan la seleccion y vuelven a navegacion. Si la seleccion
@@ -1103,6 +1113,12 @@ void Editor::handleSelectAllEvent(const InputEvent& event) {
                 commands_.execute("seleccion.desindentar");
             }
             // Cualquier otra letra: no pasa nada.
+            break;
+        case InputEventType::Indent:
+            commands_.execute("seleccion.indentar");
+            break;
+        case InputEventType::Unindent:
+            commands_.execute("seleccion.desindentar");
             break;
 
         // Flechas y movimientos: delegan a los comandos cursor.mover.* /

@@ -106,6 +106,12 @@ enum class InputEventType {
     Copy,
     Cut,
     Paste,
+    // Tab / Shift+Tab (GUI): indentar / desindentar. El Editor aplica la
+    // misma accion que '}' / '{' segun el modo: linea actual en Navegacion
+    // y rango en Seleccion. Solo los produce el keymap GUI; Tab sigue sin
+    // enlace en TTY.
+    Indent,
+    Unindent,
 };
 
 // Botón físico del mouse (lo que SGR distingue en Cb).

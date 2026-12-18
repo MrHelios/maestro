@@ -242,7 +242,8 @@ Runner imprime cada caso y resumen `N tests, M failure(s)`; exit 0 solo si todo 
 | `j` / `k`                 | Bloque previo/siguiente palabra
 | `a` (en Selección)        | Selección total
 | `c` / `x` (en Selección)  | Copiar / cortar
-| `}` / `{` (en Selección)  | Indentar / desindentar selección
+| `}` / `{`                 | Indentar / desindentar línea actual (Navegación) o selección
+| `Tab` / `Shift+Tab` (solo GUI) | Igual que `}` / `{`: indentar / desindentar línea o selección
 | `p`                       | Pegar
 | `Ctrl+U` / `Ctrl+Y`       | Deshacer / Rehacer
 | `Ctrl+K s`                | Guardar (abre SaveAs si sin nombre)
