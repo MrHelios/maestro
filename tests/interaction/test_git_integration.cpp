@@ -665,6 +665,181 @@ TEST(gitint_close_buffer_erases_state) {
     CHECK(f.fake->byPath.find(p) == f.fake->byPath.end());
 }
 
+// tick() debe seguir al buffer activo real (indice variable en BufferManager),
+// no al indice fisico 0. Si el primer buffer es el "SinNombre" inicial, el
+// debounce/polling del archivo activo se perdia y sus marcas no se recalculaban.
+TEST(gitint_tick_tracks_actual_active_buffer_not_physical_first) {
+    Fixture f;
+    const std::string p = f.write("active.txt", "one\ntwo\n");
+    f.fake->byPath[p] = tracked("main", {"one", "two"});
+
+    // El buffer inicial (SinNombre, indice fisico 0) no tiene ruta.
+    // El archivo se abre como buffer fisico 1 y queda activo.
+    f.ed.openFileInBuffer(p);
+    const int id = f.ed.active().id;
+    CHECK_EQ(f.ed.buffers.activeIndex(), 1);
+
+    const auto t0 = Clock::now();
+    f.settle(t0);
+    CHECK(!f.state(id).hasChanges);
+    // Aislar el debounce del polling.
+    f.state(id).nextPoll = t0 + std::chrono::hours(1);
+
+    f.ed.active().document.insertText(0, 0, "X");
+    f.ed.tick(t0 + std::chrono::milliseconds(100));
+    CHECK(!f.state(id).hasChanges);
+    // Pasado el debounce (200 ms desde la ultima version), recalcula.
+    f.ed.tick(t0 + std::chrono::milliseconds(350));
+    CHECK(f.state(id).hasChanges);
+    CHECK(f.state(id).marks.lines[0] == GitLineMark::Modified);
+}
+
+// Commit externo con varios buffers: al cerrar el activo, el nuevo buffer
+// visible debe reinspeccionarse de inmediato aunque su ultimo estado sea
+// reciente y el polling periodico este lejos. Si no, conserva las marcas del
+// HEAD viejo como si el commit no hubiera ocurrido.
+TEST(gitint_close_active_refreshes_new_active_after_commit) {
+    Fixture f;
+    const std::string pa = f.write("a-commit.txt", "one\nTWO\n");
+    const std::string pb = f.write("b-commit.txt", "uno\nDOS\n");
+    f.fake->byPath[pa] = tracked("main", {"one", "two"}, true, true, "oid-before");
+    f.fake->byPath[pb] = tracked("main", {"uno", "dos"}, true, true, "oid-before");
+
+    const auto t0 = Clock::now();
+    f.ed.openFileInBuffer(pa);
+    const int idA = f.ed.active().id;
+    f.settle(t0);
+    f.ed.openFileInBuffer(pb);
+    const int idB = f.ed.active().id;
+    f.settle(t0);
+
+    CHECK(f.state(idA).hasChanges);
+    CHECK(f.state(idB).hasChanges);
+
+    // Commit externo: ambos archivos pasan a coincidir con el nuevo HEAD.
+    f.fake->byPath[pa] = tracked("main", {"one", "TWO"}, true, true, "oid-after");
+    f.fake->byPath[pb] = tracked("main", {"uno", "DOS"}, true, true, "oid-after");
+
+    // Recuperar el foco refresca solo el activo (B).
+    f.ed.refreshGitOnFocus();
+    CHECK(f.ed.drainGitResults());
+    f.ed.renderFrame();
+    CHECK(!f.state(idB).hasChanges);
+    CHECK(f.state(idA).hasChanges);
+
+    // A esta con estado recien aplicado y polling lejano: el cierre de B
+    // igualmente debe pedir la inspeccion del nuevo activo.
+    f.state(idA).lastApplied = Clock::now();
+    f.state(idA).nextPoll = Clock::now() + std::chrono::hours(1);
+
+    f.ed.closeActiveBuffer(true);
+    CHECK_EQ(f.ed.active().id, idA);
+    CHECK(f.ed.drainGitResults());
+    f.ed.renderFrame();
+
+    CHECK(f.state(idA).headOid == "oid-after");
+    CHECK(!f.state(idA).hasChanges);
+    CHECK(!f.state(idA).marks.markersVisible());
+    CHECK(!f.spy->lastHadGitMarks);
+}
+
+// nextTimeoutMs() debe calcular el proximo despertar a partir del estado Git
+// del buffer ACTIVO (frente de la MRU), aunque ese buffer este en un indice
+// fisico distinto de 0. Aqui el activo es el indice 1 y el indice 0 es el
+// "SinNombre" inicial (sin archivo, sin estado Git): si el timeout se
+// calculara desde el indice 0 no habria plazo Git y el resultado seria -1.
+TEST(gitint_next_timeout_uses_active_buffer_git_state) {
+    Fixture f;
+    const std::string p = f.write("next-timeout.txt", "one\ntwo\n");
+    f.fake->byPath[p] = tracked("main", {"one", "two"});
+
+    f.ed.openFileInBuffer(p);                 // buffer fisico 1, queda activo
+    CHECK_EQ(f.ed.buffers.activeIndex(), 1);
+    CHECK(f.ed.buffers.at(0).filename.empty()); // indice 0 = SinNombre, sin ruta
+
+    const auto t0 = Clock::now();
+    f.settle(t0);
+    // Dejar sin resultados pendientes para que el plazo venga solo del estado.
+    f.ed.drainGitResults();
+
+    const int id = f.ed.active().id;
+    auto& st = f.state(id);
+    // El proximo poll del buffer ACTIVO vence en 1500 ms; sin debounce activo.
+    st.debounceActive = false;
+    st.nextPoll = t0 + std::chrono::milliseconds(1500);
+
+    // Con el fix el timeout refleja el poll del buffer activo (~1500 ms).
+    // Con el codigo viejo (indice fisico 0, sin archivo) seria -1.
+    const int ms = f.ed.nextTimeoutMs(t0);
+    CHECK(ms >= 1400 && ms <= 1500);
+}
+
+// Inspecciones concurrentes: si el buffer que va a quedar activo ya tiene una
+// inspeccion anterior PENDIENTE (en vuelo) cuando el cierre solicita el
+// refresco forzado, la respuesta antigua NO debe aplicarse despues de la
+// nueva y restaurar las marcas obsoletas. La generacion global monotonia de
+// requestInspection() debe descartar el resultado viejo.
+TEST(gitint_close_refresh_supersedes_pending_inspection) {
+    auto svc = std::make_unique<FakeGitService>();
+    FakeGitService* fake = svc.get();
+    Fixture f;
+    auto deferred = std::make_unique<DeferredGitInspector>(std::move(svc));
+    DeferredGitInspector* insp = deferred.get();
+    f.ed.setGitInspectorForTesting(std::move(deferred));
+
+    const std::string pa = f.write("sup-pa.txt", "one\nTWO\n");
+    const std::string pb = f.write("sup-pb.txt", "uno\nDOS\n");
+    fake->byPath[pa] = tracked("main", {"one", "two"}, true, true, "oid-before");
+    fake->byPath[pb] = tracked("main", {"uno", "DOS"}, true, true, "oid-before");
+
+    // Abrir A y B; B queda activo.
+    f.ed.openFileInBuffer(pa);                 // pending[0]: A
+    const int idA = f.ed.active().id;
+    insp->complete(0);
+    CHECK(f.ed.drainGitResults());
+    CHECK(f.state(idA).hasChanges);            // A marcado contra oid-before
+    CHECK(f.state(idA).headOid == "oid-before");
+
+    // A (activo) recibe una inspeccion que dejamos EN VUELO (pending[1]).
+    // Snapshot actual: oid-before (el commit externo aun no ocurrio).
+    f.ed.refreshGitOnFocus();
+    CHECK_EQ(insp->pendingCount(), static_cast<size_t>(2));
+
+    f.ed.openFileInBuffer(pb);                 // pending[2]: B; B pasa a activo
+    const int idB = f.ed.active().id;
+    insp->complete(2);
+    CHECK(f.ed.drainGitResults());
+
+    // Commit externo: ambos archivos pasan a coincidir con el nuevo HEAD.
+    fake->byPath[pa] = tracked("main", {"one", "TWO"}, true, true, "oid-after");
+    fake->byPath[pb] = tracked("main", {"uno", "DOS"}, true, true, "oid-after");
+
+    // Cerrar B: A queda activo y el cierre fuerza su reinspeccion
+    // (pending[3], snapshot ya con oid-after). requestedGeneration de A avanza.
+    f.ed.closeActiveBuffer(true);
+    CHECK_EQ(f.ed.active().id, idA);
+    CHECK_EQ(insp->pendingCount(), static_cast<size_t>(4));
+
+    // Llega primero la inspeccion NUEVA (pending[3]): se aplica y limpia.
+    insp->complete(3);
+    CHECK(f.ed.drainGitResults());
+    f.ed.renderFrame();
+    CHECK(f.state(idA).headOid == "oid-after");
+    CHECK(!f.state(idA).hasChanges);
+
+    // Ahora llega TARDE la inspeccion ANTIGUA en vuelo (pending[1], generacion
+    // anterior): debe descartarse y NO restaurar las marcas obsoletas.
+    insp->complete(1);
+    CHECK(!f.ed.drainGitResults());            // no se aplica nada
+    f.ed.renderFrame();
+    CHECK(f.state(idA).headOid == "oid-after");
+    CHECK(!f.state(idA).hasChanges);
+    CHECK(!f.state(idA).marks.markersVisible());
+    CHECK(!f.spy->lastHadGitMarks);
+    // Sanity: el buffer B cerro y su estado ya no existe.
+    CHECK(f.ed.gitStates_.find(idB) == f.ed.gitStates_.end());
+}
+
 // El cierre puede ser rechazado (buffer modificado, sin `force`)
 // En ese caso el buffer sigue abierto y debe conservar su rama y sus marcas:
 // borrar el estado Git lo dejaría "huérfano" hasta la próxima inspección.

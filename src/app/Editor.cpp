@@ -787,10 +787,32 @@ void Editor::closeActiveBuffer(bool force) {
             const bool hasSelection = buffers.activateMruPosition(0);
             state_ = hasSelection ? State::Seleccion : State::Navegacion;
             renderer_->invalidateCache();
+            // El buffer que pasa a estar visible pudo haber quedado con
+            // marcas basadas en un HEAD viejo (p. ej. commit externo hecho
+            // mientras estaba en segundo plano). Al cerrar el actual hay que
+            // reinspeccionarlo aunque su último resultado sea reciente.
+            refreshGitForActiveBuffer(true);
             setActionMessage("Buffer cerrado. Activo: " + active().displayName());
             break;
         }
     }
+}
+
+void Editor::refreshGitForActiveBuffer(bool force) {
+    if (!gitInspector_) return;
+    Buffer& b = active();
+    if (b.filename.empty()) return;
+    auto now = std::chrono::steady_clock::now();
+    auto it = gitStates_.find(b.id);
+    // (Re)inspeccionar si no hay estado, cambió la ruta, el estado aplicado
+    // es muy antiguo o el llamador exige refresco inmediato (cierre de un
+    // buffer que deja visible a otro con marcas potencialmente obsoletas).
+    const bool needInspect = force ||
+        it == gitStates_.end() ||
+        it->second.inspectedPath != b.filename ||
+        now - it->second.lastApplied >= kGitActivationMaxAge;
+    if (needInspect)
+        requestInspection(b.id, b.filename, true);
 }
 
 void Editor::activateBuffer(int idx) {
@@ -800,16 +822,7 @@ void Editor::activateBuffer(int idx) {
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
     renderer_->invalidateCache();
-    // (Re)inspeccionar Git al activar si no hay estado, cambió la ruta o
-    // el estado aplicado es muy antiguo.
-    Buffer& b = active();
-    auto now = std::chrono::steady_clock::now();
-    auto it = gitStates_.find(b.id);
-    bool needInspect = (it == gitStates_.end() ||
-                        it->second.inspectedPath != b.filename ||
-                        now - it->second.lastApplied >= kGitActivationMaxAge);
-    if (needInspect && gitInspector_)
-        requestInspection(b.id, b.filename, true);
+    refreshGitForActiveBuffer(false);
 }
 
 void Editor::activateBufferAtMruPosition(int pos) {
@@ -819,14 +832,7 @@ void Editor::activateBufferAtMruPosition(int pos) {
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
     renderer_->invalidateCache();
-    Buffer& b = active();
-    auto now = std::chrono::steady_clock::now();
-    auto it = gitStates_.find(b.id);
-    bool needInspect = (it == gitStates_.end() ||
-                        it->second.inspectedPath != b.filename ||
-                        now - it->second.lastApplied >= kGitActivationMaxAge);
-    if (needInspect && gitInspector_)
-        requestInspection(b.id, b.filename, true);
+    refreshGitForActiveBuffer(false);
 }
 
 void Editor::switchToPreviousBuffer() {
@@ -1223,7 +1229,7 @@ void Editor::tick(std::chrono::steady_clock::time_point now) {
     Buffer* activeBuf = nullptr;
     int activeToken = -1;
     if (buffers.count() > 0) {
-        activeBuf = &buffers.at(0);  // buffer activo (MRU frente)
+        activeBuf = &buffers.active();
         activeToken = activeBuf->id;
     }
 
@@ -1324,7 +1330,7 @@ int Editor::nextTimeoutMs(std::chrono::steady_clock::time_point now) const {
             else waitMs = std::min(waitMs, busyMs);
         }
         if (buffers.count() > 0) {
-            const Buffer& b = buffers.at(0);
+            const Buffer& b = buffers.active();
             const bool validPath =
                 !b.filename.empty() && !isDirectoryPath(b.filename);
             if (validPath) {

@@ -604,6 +604,9 @@ private:
     GitBufferState& gitStateFor(int token);
     const GitBufferState* gitStateFor(int token) const;
     void requestInspection(int token, const std::string& path, bool force);
+    // Reinspecciona el buffer activo si su estado falta, cambió de ruta o
+    // está viejo; `force` omite la comprobación de antigüedad.
+    void refreshGitForActiveBuffer(bool force);
     bool applyGitResult(const GitInspectResult& result);
     bool drainGitInspector();
     // Recalcula marcas locales contra el baseline ya inspeccionado. No ejecuta
