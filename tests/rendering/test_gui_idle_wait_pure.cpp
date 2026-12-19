@@ -57,6 +57,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #define private public
 #include "app/Editor.h"

@@ -1,6 +1,7 @@
 // Prefijo: safe_quit_*
 
 #include "test_support.h"
+#include "test_tempfile.h"
 #include "helpers/FakeClipboard.h"
 
 TEST(safe_quit_single_saved_exits) {

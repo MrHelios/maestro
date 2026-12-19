@@ -1,6 +1,7 @@
 // Prefijo: invariant_*
 
 #include "test_support.h"
+#include "test_tempfile.h"
 
 namespace {
 // Guardar y volver a abrir debe producir exactamente el mismo contenido.

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "interaction/test_support.h"
 #include "platform/InputEvent.h"
 #include "filesystem/FileSystem.h"

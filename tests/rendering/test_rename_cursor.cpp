@@ -32,6 +32,7 @@
 #include <string>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "helpers/test_render_utils.h"
 #include "helpers/test_tty_renderer.h"
 

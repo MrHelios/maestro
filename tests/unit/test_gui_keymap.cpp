@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #include "platform/gui/GuiKeymap.h"
 #include "platform/gui/IGuiKeymap.h"

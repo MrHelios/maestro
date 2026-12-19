@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #include "platform/InputEvent.h"
 #include "platform/tty/ITtyKeymap.h"

@@ -1,18 +1,34 @@
 #pragma once
 
-#include <atomic>
-#include <cstdio>
 #include <cstdlib>
 #include <fnmatch.h>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <iostream>
 #include <set>
 #include <sstream>
 #include <string>
-#include <unistd.h>
 #include <vector>
+
+#define TEST(name) \
+    static void testfw_##name(); \
+    static ::testfw::Registrar testfw_reg_##name(#name, testfw_##name); \
+    static void testfw_##name()
+
+#define CHECK(cond) \
+    do { ::testfw::report(static_cast<bool>(cond), #cond, __FILE__, __LINE__); } while (0)
+
+#define SKIP(reason) \
+    do { ::testfw::reportSkip(reason, __FILE__, __LINE__); return; } while (0)
+
+#define CHECK_EQ(a, b) \
+    do { \
+        auto ta = (a); auto tb = (b); \
+        if (!(ta == tb)) { \
+            ::testfw::report(false, #a " == " #b, __FILE__, __LINE__); \
+            std::cout << "          lhs=" << ta << " rhs=" << tb << "\n"; \
+        } \
+    } while (0)
 
 namespace testfw {
 
@@ -147,75 +163,5 @@ inline int runAll(const std::string& filter = {}) {
     std::cout << total << " tests, " << failureCount() << " failure(s), " << skipCount() << " skipped\n";
     return failureCount() == 0 ? 0 : 1;
 }
-
-} // namespace testfw
-
-#define TEST(name) \
-    static void testfw_##name(); \
-    static ::testfw::Registrar testfw_reg_##name(#name, testfw_##name); \
-    static void testfw_##name()
-
-#define CHECK(cond) \
-    do { ::testfw::report(static_cast<bool>(cond), #cond, __FILE__, __LINE__); } while (0)
-
-#define SKIP(reason) \
-    do { ::testfw::reportSkip(reason, __FILE__, __LINE__); return; } while (0)
-
-#define CHECK_EQ(a, b) \
-    do { \
-        auto ta = (a); auto tb = (b); \
-        if (!(ta == tb)) { \
-            ::testfw::report(false, #a " == " #b, __FILE__, __LINE__); \
-            std::cout << "          lhs=" << ta << " rhs=" << tb << "\n"; \
-        } \
-    } while (0)
-
-namespace testfw {
-
-struct TempDir {
-    std::string path;
-    explicit TempDir(std::string p) : path(std::move(p)) {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-    ~TempDir() {
-        std::error_code ec;
-        std::filesystem::remove_all(path, ec);
-    }
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-};
-
-inline std::string tmpPath() {
-    static std::atomic<int> n{0};
-    return "/tmp/edit_test_" + std::to_string(static_cast<long>(::getpid())) + "_" +
-           std::to_string(n++) + ".txt";
-}
-
-// Archivo temporal que se elimina en ~TempFile, aunque un CHECK falle antes.
-struct TempFile {
-    std::string path;
-
-    TempFile() : path(tmpPath()) {}
-
-    explicit TempFile(std::string p) : path(std::move(p)) {}
-
-    ~TempFile() {
-        std::remove(path.c_str());
-    }
-
-    TempFile(const TempFile&) = delete;
-    TempFile& operator=(const TempFile&) = delete;
-
-    void write(const std::string& content) const {
-        std::ofstream f(path, std::ios::binary | std::ios::trunc);
-
-        CHECK(f.good());
-
-        f << content;
-
-        CHECK(f.good());
-    }
-};
 
 } // namespace testfw

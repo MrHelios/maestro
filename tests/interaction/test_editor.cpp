@@ -4,6 +4,7 @@
 #include <string>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "test_support.h"
 #include "helpers/test_tty_renderer.h"
 

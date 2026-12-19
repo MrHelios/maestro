@@ -1,6 +1,7 @@
 // Prefijo: rename_*
 
 #include "test_support.h"
+#include "test_tempfile.h"
 #include "helpers/FakeClipboard.h"
 
 #define private public

@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "helpers/FakeClipboard.h"
 
 #include "app/ChromePresentation.h"

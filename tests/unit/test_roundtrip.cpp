@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #include "document/Document.h"
 

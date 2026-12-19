@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "document/Buffer.h"
 #include "helpers/FakeClipboard.h"
 #include "platform/clipboard/ClipboardFactory.h"

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #include "app/Editor.h"
 #include "filesystem/FileWatcher.h"

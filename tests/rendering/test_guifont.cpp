@@ -36,6 +36,7 @@
 #include <string_view>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 
 #include "rendering/gui/GuiFont.h"
 

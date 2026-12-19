@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "test_support.h"
+#include "test_tempfile.h"
 #include "helpers/FakeClipboard.h"
 
 #include "rendering/Sink.h"

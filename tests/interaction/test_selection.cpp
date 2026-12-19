@@ -4,6 +4,7 @@
 #include <iterator>
 
 #include "test_support.h"
+#include "test_tempfile.h"
 
 namespace {
 

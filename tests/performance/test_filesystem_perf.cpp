@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "test_framework.h"
+#include "test_tempfile.h"
 #include "helpers/perf_arch.h"
 #include "helpers/perf_limits.h"
 #include "helpers/perf_time_utils.h"

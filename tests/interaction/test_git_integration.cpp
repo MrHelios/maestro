@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "test_support.h"
+#include "test_tempfile.h"
 #include "helpers/FakeClipboard.h"
 #include "helpers/spy_screen_renderer.h"
 

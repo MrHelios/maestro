@@ -1,4 +1,5 @@
 #include "test_support.h"
+#include "test_tempfile.h"
 
 #include "rendering/tty/TtyRenderer.h"
 
