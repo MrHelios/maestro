@@ -591,7 +591,12 @@ TEST(bracket_matcher_from_backward_forward_equivalence_contours) {
 TEST(bracket_matcher_fase_c_first_render_passes_bracket_pair_to_renderer) {
     Editor ed;
     StringSink cap;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     
     ed.setSink(cap);
     ed.resize(30, 100);

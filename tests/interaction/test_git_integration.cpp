@@ -149,7 +149,13 @@ struct Fixture {
         fake = svc.get();
         ed.setGitInspectorForTesting(
             std::make_unique<InlineGitInspector>(std::move(svc)));
-        spy = &injectSpy(ed);
+        // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+        // el Editor es el dueño, el test solo observa.
+        // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+        auto spyOwner = std::make_unique<SpyScreenRenderer>();
+        SpyScreenRenderer& spyRef = *spyOwner;
+        ed.setRenderer(std::move(spyOwner));
+        spy = &spyRef;
         ed.setSink(sink);
     }
 

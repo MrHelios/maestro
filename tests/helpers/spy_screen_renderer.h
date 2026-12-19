@@ -13,7 +13,7 @@
 // - Todos los contadores son ACUMULATIVOS y nunca se resetean:
 //   cada test captura la base antes de actuar y afirma deltas después. No hay método
 //   reset a propósito (un reset a mitad de secuencia borraría la señal que el test quiere observar).
-// - Ownership claro: el test inyecta vía injectSpy() y solo observa.
+// - Ownership claro: el test transfiere el spy al Editor y solo observa.
 //   Sin dynamic_cast ni getters en Editor.
 
 struct SpyScreenRenderer : public ScreenRenderer {
@@ -257,14 +257,3 @@ struct SpyScreenRenderer : public ScreenRenderer {
         lastBufferNames.clear();
     }
 };
-
-// injectSpy: punto único de inyección del spy en el Editor.
-// Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow, no owning): 
-// el Editor es el dueño, el test solo observa.
-// No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
-inline SpyScreenRenderer& injectSpy(Editor& ed) {
-    auto spy = std::make_unique<SpyScreenRenderer>();
-    SpyScreenRenderer& ref = *spy;
-    ed.setRenderer(std::move(spy));
-    return ref;
-}

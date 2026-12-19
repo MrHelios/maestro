@@ -298,7 +298,12 @@ TEST(softwrap_mouse_drag_below_content_at_bottom_selects_eof) {
 
 TEST(softwrap_renderer_uses_effective_wrap_mode) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     setupWrapEditor(ed, {std::string(30, 'a')});
@@ -319,7 +324,12 @@ TEST(softwrap_renderer_uses_effective_wrap_mode) {
 // ahora esos buffers tambien deben ver las filas completas sin scroll horizontal.
 TEST(softwrap_nameless_buffer_applies_softwrap) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     const std::vector<std::string> lines = {std::string(30, 'a')}; // 3 filas visuales (12 + 12 + 6)
@@ -774,7 +784,13 @@ TEST(softwrap_page_up_from_later_line_reaches_first_visual_row) {
 // cada avance parcial (antes hasta 8 veces por pagina).
 TEST(softwrap_page_short_lines_rebuilds_window_once_at_destination) {
     Editor ed;
-    (void)injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
+    (void)spy;
     NullSink sink;
     ed.setSink(sink);
     setupWrapEditor(ed, std::vector<std::string>(200, "linea"), 120);

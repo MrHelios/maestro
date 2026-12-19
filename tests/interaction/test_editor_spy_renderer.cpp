@@ -18,7 +18,12 @@
 // El frame no-modal engancha el SyntaxCache del buffer y lo suelta
 TEST(spy_render_attaches_and_detaches_syntax_cache) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
 
@@ -37,7 +42,12 @@ TEST(spy_render_null_renderer_ctor_no_emit_theme_toggle) {
     auto watcher = std::make_unique<NullFileWatcher>();
     Editor ed(std::move(clipboard), std::move(watcher));
 
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     CHECK(spy.isDarkTheme());
@@ -52,7 +62,12 @@ TEST(spy_render_null_renderer_ctor_no_emit_theme_toggle) {
 // (con 1 buffer el selector es no-op: se crean 2 antes)
 TEST(spy_render_modal_selector_invalidates_entry_and_exit) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     newBuffer(ed);    // 2 buffers para que el selector abra
@@ -124,7 +139,12 @@ TEST(spy_render_modal_selector_invalidates_entry_and_exit) {
 // Modal FileBrowser: mismo contrato que BufferSelector
 TEST(spy_render_modal_filebrowser_invalidates_entry_and_exit) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     ed.renderFrame();
@@ -175,7 +195,12 @@ TEST(spy_render_modal_filebrowser_invalidates_entry_and_exit) {
 // Modal Guardar como: métricas propias, separadas de las de Abrir
 TEST(spy_render_modal_saveas_has_own_metrics) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     TempDir tmp;
@@ -227,7 +252,12 @@ TEST(spy_render_modal_saveas_has_own_metrics) {
 // Cambio de buffer invalida (deltas, no conteo exacto global)
 TEST(spy_render_activate_buffer_invalidates) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     newBuffer(ed);
@@ -249,7 +279,12 @@ TEST(spy_render_activate_buffer_invalidates) {
 
 TEST(spy_render_create_buffer_invalidates) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     const int invBase = spy.invalidateCount;
@@ -260,7 +295,12 @@ TEST(spy_render_create_buffer_invalidates) {
 
 TEST(spy_render_close_buffer_invalidates) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     newBuffer(ed);
@@ -288,7 +328,12 @@ TEST(spy_render_close_buffer_invalidates) {
 // Se documenta el contrato real en vez de exigir un invalidate que no existe.
 TEST(spy_render_open_file_no_invalidate_diff_handles_content) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     TempDir tmp;
@@ -307,7 +352,12 @@ TEST(spy_render_open_file_no_invalidate_diff_handles_content) {
 // resize NO invalida (el diff detecta geometría)
 TEST(spy_render_resize_no_invalidate) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     ed.renderFrame();
@@ -324,7 +374,12 @@ TEST(spy_render_resize_no_invalidate) {
 // toggleTheme delega al renderer
 TEST(spy_render_toggle_theme_delegates) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     CHECK(spy.isDarkTheme());
@@ -351,7 +406,12 @@ TEST(spy_render_toggle_theme_delegates) {
 // Dispatch por estado: cada estado llama a su render correspondiente
 TEST(spy_render_dispatch_by_state) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     newBuffer(ed); // 2 buffers para que el selector abra
@@ -402,7 +462,12 @@ TEST(spy_render_dispatch_by_state) {
 // El snapshot se limpia: un frame sin selección no conserva la anterior
 TEST(spy_selection_snapshot_clears_when_no_selection) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     type(ed, "hello");
@@ -422,7 +487,12 @@ TEST(spy_selection_snapshot_clears_when_no_selection) {
 // invalidateScreen() público invalida; el render la consume
 TEST(spy_invalidate_screen_public_api) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     ed.renderFrame();
@@ -441,7 +511,12 @@ TEST(spy_invalidate_screen_public_api) {
 // (renderBufferList, no solo el diff de pantalla)
 TEST(spy_invalidation_consumed_in_modal) {
     Editor ed;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     NullSink sink;
     ed.setSink(sink);
     newBuffer(ed); // 2 buffers para que el selector abra

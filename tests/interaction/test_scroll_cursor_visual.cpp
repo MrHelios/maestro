@@ -335,7 +335,12 @@ TEST(scroll_gui_editor_cursor_scrolls_when_reaching_reserved_scroll_col) {
     ed.active().viewport.left = 0;
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     spy.contentReserveForTests = 2;
     NullSink null;
     ed.setSink(null);
@@ -379,7 +384,12 @@ TEST(scroll_gui_editor_cursor_no_scroll_without_reserve) {
     ed.active().viewport.left = 0;
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-    SpyScreenRenderer& spy = injectSpy(ed);
+    // Crea el spy con make_unique, lo transfiere al Editor y devuelve una referencia prestada (borrow)
+    // el Editor es el dueño, el test solo observa.
+    // No volver a llamar a setRenderer mientras se use la referencia (quedaría colgante).
+    auto spyOwner = std::make_unique<SpyScreenRenderer>();
+    SpyScreenRenderer& spy = *spyOwner;
+    ed.setRenderer(std::move(spyOwner));
     CHECK_EQ(spy.contentReserveForTests, 0);
 
     NullSink null;
