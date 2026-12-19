@@ -1,12 +1,12 @@
 // Prefijo: editor_*
 
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include "test_framework.h"
 #include "test_tempfile.h"
 #include "test_support.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "rendering/Sink.h"
 #include "rendering/tty/TtyTheme.h"
@@ -922,7 +922,7 @@ TEST(editor_toggle_theme_changes_lists_bytes) {
     // El default del Editor es Null neutro: 
     // se inyecta el backend real y se observa su API propia (theme()/build*) vía downcast. 
     // El camino bajo test (executeCommand -> renderer_->toggleTheme()) es neutro.
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para observar bytes ANSI
     auto& tty = ttyOf(ed);
     // Estado inicial: oscuro (id 0).
     CHECK(tty.isDarkTheme());
@@ -993,7 +993,7 @@ TEST(editor_suspend_no_muta_estado) {
 TEST(editor_invalidate_screen_repaints_full_frame) {
     Editor ed;
     // Bytes ANSI: el default del Editor es Null neutro, se inyecta el real.
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para observar bytes ANSI
     StringSink sink;
     ed.setSink(sink);
 

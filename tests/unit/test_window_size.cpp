@@ -1,12 +1,13 @@
+#include <memory>
 #include <pty.h>
 #include <unistd.h>
 
 #include "test_framework.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "platform/WindowSize.h"
 #include "platform/tty/Terminal.h"
 #include "rendering/Sink.h"
+#include "rendering/tty/TtyRenderer.h"
 #include "layout/Layout.h"
 
 #define private public
@@ -112,7 +113,7 @@ TEST(window_fase_c_render_without_resize_does_not_break) {
     StringSink cap;
     const Layout exp = computeLayout(24, 80);
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para renderizar el frame
     ed.setSink(cap);
     ed.renderFrame();
     
@@ -134,7 +135,7 @@ TEST(window_fase_c_resize_viewport_matches_real_size) {
     StringSink cap;
     const Layout exp = computeLayout(30, 100);
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para renderizar el frame
     ed.setSink(cap);
     ed.resize(30, 100);
     
@@ -173,7 +174,7 @@ TEST(window_fase_c_first_render_after_resize) {
     Editor ed;
     StringSink cap;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para renderizar el frame
     ed.setSink(cap);
     ed.resize(30, 100);
     ed.renderFrame();
@@ -196,7 +197,7 @@ TEST(window_fase_c_resize_rebuild_only_on_geometry_change) {
     Editor ed;
     StringSink cap;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para renderizar el frame
     ed.setSink(cap);
     ed.renderFrame(); // fallback 24x80, caché frío
     cap.buf.clear();

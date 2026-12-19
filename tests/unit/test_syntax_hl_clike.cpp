@@ -4,9 +4,9 @@
 #include <cstring>
 #include <cctype>
 #include <algorithm>
+#include <memory>
 
 #include "test_framework.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "syntax/SyntaxHighlighter.h"
 #include "syntax/SyntaxCache.h"
@@ -16,6 +16,7 @@
 #include "app/Editor.h"
 #include "document/Document.h"
 #include "rendering/Sink.h"
+#include "rendering/tty/TtyRenderer.h"
 
 namespace {
 
@@ -1369,7 +1370,7 @@ TEST(Clike_fase_c_late_setRenderer_matches_early_renderer_highlight) {
     Editor early;
     StringSink ref;
     
-    early.setRenderer(makeTtyTestRenderer());
+    early.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real desde el inicio
     makeDoc(early);
     early.setSink(ref);
     early.renderFrame();
@@ -1387,7 +1388,7 @@ TEST(Clike_fase_c_late_setRenderer_matches_early_renderer_highlight) {
     late.renderFrame();          // con Null: corre scroll/brackets pero no pinta
     CHECK(nullCap.buf.empty());
     
-    late.setRenderer(makeTtyTestRenderer());  // tardío (tests; main usa el ctor)
+    late.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real de forma tardía
     late.setSink(got);
     late.renderFrame();
     CHECK_EQ(got.buf, ref.buf);

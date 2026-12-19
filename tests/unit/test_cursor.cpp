@@ -1,14 +1,15 @@
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "test_framework.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "app/Editor.h"
 #include "document/Cursor.h"
 #include "document/Document.h"
 #include "layout/Viewport.h"
 #include "rendering/Sink.h"
+#include "rendering/tty/TtyRenderer.h"
 
 namespace {
 
@@ -1182,7 +1183,7 @@ TEST(cursor_fase_c_first_render_scrolls_cursor_into_view) {
     StringSink cap;
     std::vector<std::string> lines;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para el primer render con scroll
     ed.setSink(cap);
     ed.resize(30, 100); // contenido: 28 filas
     

@@ -49,13 +49,13 @@
 // 5. Solo la etiqueta del prompt va en negrita; el texto escrito y los
 //    sufijos van sin negrita.
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "test_framework.h"
 #include "test_tempfile.h"
 #include "helpers/test_render_utils.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "base/utf8.h"
 #include "layout/Gutter.h"
@@ -231,7 +231,7 @@ TEST(messagebar_busqueda_editor_escribir_mueve_cursor) {
     Editor ed;
     StringSink sink;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     ed.setSink(sink);
     ed.active().document.restore({"hola mundo hola"});
     ed.executeCommand("navegacion.buscar");
@@ -266,7 +266,7 @@ TEST(messagebar_busqueda_notfound_cursor_despues_de_query) {
     Editor ed;
     StringSink sink;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     ed.setSink(sink);
     ed.active().document.restore({"hola mundo"});
     ed.executeCommand("navegacion.buscar");
@@ -291,7 +291,7 @@ TEST(messagebar_busqueda_contador_cursor_despues_de_query) {
     Editor ed;
     StringSink sink;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     ed.setSink(sink);
     ed.active().document.restore({"hola mundo hola"});
     ed.executeCommand("navegacion.buscar");
@@ -312,7 +312,7 @@ TEST(messagebar_irafila_editor_escribir_mueve_cursor) {
     Editor ed;
     StringSink sink;
     
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     ed.setSink(sink);
     ed.active().document.restore({"a", "b", "c", "d"});
     ed.executeCommand("navegacion.ir_a_fila");
@@ -332,7 +332,7 @@ TEST(messagebar_renombrar_editor_cursor_no_en_documento) {
     testfw::TempFile f;
     f.write("hola");
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));
@@ -352,7 +352,7 @@ TEST(messagebar_saveas_editor_cursor_no_en_lista) {
     testfw::TempFile f;
     f.write("hola");
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));

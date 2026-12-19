@@ -20,7 +20,6 @@
 #include <memory>
 
 #include "helpers/test_render_utils.h"
-#include "helpers/test_tty_renderer.h"
 #include "test_framework.h"
 
 #include "rendering/tty/TtyRenderer.h"
@@ -35,7 +34,7 @@ namespace {
 
 // El default del Editor es Null neutro;
 // estos tests verifican el diff del propio renderer del Editor (invalidación al cambiar de buffer),
-// así que inyectan el backend real vía makeTtyTestRenderer().
+// así que inyectan el backend real con std::make_unique<TtyRenderer>().
 static TtyRenderer& ttyOf(Editor& ed) {
     auto* t = dynamic_cast<TtyRenderer*>(ed.renderer_.get());
     if (!t) {
@@ -94,7 +93,7 @@ static void previousBuffer(Editor& ed) {
 TEST(buffer_activity_renders_new_buffer_immediately) {
     Editor ed;
 
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para comparar frames
     ed.active().viewport.height = 5;
     ed.active().viewport.width  = 30;
     type(ed, "AAA_CONTENT");
@@ -126,7 +125,7 @@ TEST(buffer_activity_renders_new_buffer_immediately) {
 TEST(buffer_activity_diff_equals_full_after_switch) {
     Editor ed;
 
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para comparar frames
     ed.active().viewport.height = 5;
     ed.active().viewport.width  = 30;
     type(ed, "HELLO");
@@ -161,7 +160,7 @@ TEST(buffer_activity_diff_equals_full_after_switch) {
 TEST(buffer_activity_toggle_twice_renders_correctly) {
     Editor ed;
 
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para comparar frames
     ed.active().viewport.height = 5;
     ed.active().viewport.width  = 30;
     type(ed, "AAA_TOGGLE");
@@ -199,7 +198,7 @@ TEST(buffer_activity_toggle_twice_renders_correctly) {
 TEST(buffer_activity_no_previous_buffer_no_crash) {
     Editor ed;
 
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para comparar frames
     ed.active().viewport.height = 5;
     ed.active().viewport.width  = 30;
     type(ed, "ONLY_ONE");

@@ -36,7 +36,6 @@
 
 #include "test_framework.h"
 #include "rendering/Sink.h"
-#include "helpers/test_tty_renderer.h"
 #include "platform/tty/Terminal.h"
 #include "platform/tty/TtyRunLoop.h"
 #include "rendering/tty/TtyRenderer.h"
@@ -291,7 +290,7 @@ TEST(terminal_suspend_handler_survives_resume) {
     Editor editor;
     // Composition root del test (igual que main.cpp): el default del Editor
     // es Null neutro, acá se inyecta el backend real.
-    editor.setRenderer(makeTtyTestRenderer());
+    editor.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real del composition root
     editor.setSink(sink);
     TtyRunLoop loop(editor);
     loop.run();
@@ -323,7 +322,7 @@ private:
 [[noreturn]] void runLoopOnSlaveWithGit(int notifyFd) {
     TtySink sink;
     Editor editor;
-    editor.setRenderer(makeTtyTestRenderer());
+    editor.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real del composition root
     editor.setSink(sink);
     editor.setGitInspectorForTesting(
         std::make_unique<NotifyGitInspector>(notifyFd));

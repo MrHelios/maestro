@@ -29,12 +29,12 @@
 // 5. En navegación normal el cursor permanece en el documento.
 
 #include <cstdio>
+#include <memory>
 #include <string>
 
 #include "test_framework.h"
 #include "test_tempfile.h"
 #include "helpers/test_render_utils.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "base/utf8.h"
 #include "layout/Gutter.h"
@@ -171,7 +171,7 @@ TEST(rename_cursor_esc_saca_prompt_y_cursor_vuelve_al_archivo) {
     testfw::TempFile f;
     f.write("hola mundo");
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(f.path));
@@ -202,7 +202,7 @@ TEST(rename_cursor_enter_saca_prompt_y_cursor_vuelve_al_archivo) {
     std::remove(newAbs.c_str());
 
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para afirmar bytes ANSI
     StringSink sink;
     ed.setSink(sink);
     CHECK(ed.loadIntoActiveBuffer(fOrig.path));

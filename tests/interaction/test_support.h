@@ -17,7 +17,6 @@
 #include "test_framework.h"
 #include "test_tempfile.h"
 #include "helpers/test_render_utils.h"
-#include "helpers/test_tty_renderer.h"
 
 #include "platform/InputEvent.h"
 #include "app/ChromePresentation.h"
@@ -27,8 +26,6 @@
 
 using testfw::TempFile;
 
-// makeTtyTestRenderer() viene de helpers/test_tty_renderer.h
-// (helper canonico, compartido con las suites que no incluyen este header).
 // Acceso al backend real del Editor en tests. Con dynamic_cast (no static_cast)
 // si se olvidó el setRenderer el objeto es un Null y el static_cast sería UB silencioso; 
 // acá se aborta con mensaje.

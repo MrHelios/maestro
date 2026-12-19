@@ -30,6 +30,7 @@
 
 #include <fstream>
 #include <iterator>
+#include <memory>
 
 #include "test_support.h"
 #include "test_tempfile.h"
@@ -1922,7 +1923,7 @@ TEST(buffers_activity_reconciles_mode_interaction) {
 // (no por invalidar en cada frame modal).
 TEST(buffers_editor_modal_exit_rebuilds_full_frame) {
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para capturar el frame completo
     newBuffer(ed);     // 2 buffers: el selector abre (con 1 es no-op)
     StringSink sink;
     ed.setSink(sink);

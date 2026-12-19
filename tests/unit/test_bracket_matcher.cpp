@@ -2,7 +2,6 @@
 #include <string>
 
 #include "test_framework.h"
-#include "helpers/test_tty_renderer.h"
 #include "helpers/spy_screen_renderer.h"
 
 #include "app/Editor.h"

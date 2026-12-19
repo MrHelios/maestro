@@ -1,5 +1,6 @@
 // Prefijo: scroll_tty_*
 
+#include <memory>
 #include <unistd.h>
 #include <fcntl.h>
 
@@ -497,7 +498,7 @@ TEST(scroll_tty_renderFrame_diff_visual) {
 
 TEST(scroll_tty_renderFrame_captures_diff) {
     Editor ed;
-    ed.setRenderer(makeTtyTestRenderer());
+    ed.setRenderer(std::make_unique<TtyRenderer>());  // Inyecta el backend TTY real para capturar el diff
     NullSink null;
     TtySink real;
     ed.setSink(null);
