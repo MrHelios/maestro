@@ -20,6 +20,18 @@
 
 using namespace editor_internal;
 
+namespace {
+// Un InsertChar es separador si su texto es ' ' o '\t': la misma
+// definicion de separador que usa Cursor para los movimientos j/k.
+// Todo lo demas —letras, numeros, puntuacion, UTF-8 multibyte— forma
+// parte de la corrida para el agrupado del historial de undo: una
+// corrida continua de no-separadores es UNA sola entrada, sin
+// distinguir entre letras, digitos ni signos.
+bool isSeparatorText(const std::string& text) {
+    return text.size() == 1 && (text[0] == ' ' || text[0] == '\t');
+}
+} // namespace
+
 void Editor::handleFileChange(const FileChangeEvent& ev) {
     bool any = false;
     for (int i = 0; i < buffers.count(); ++i) {
@@ -237,7 +249,9 @@ void Editor::openFileInBuffer(const std::string& path) {
     nuevo.selectAllActive = false;
     nuevo.selectAllPrevious.reset();
     watchFile(nuevo.filename);
-    // push() deja el buffer nuevo activo y al frente de la MRU.
+    // push() deja el buffer nuevo activo y al frente de la MRU: el grupo
+    // de escritura del buffer anterior no puede sobrevivir al cambio.
+    sealTypingGroups();
     buffers.push(std::move(nuevo));
     // Inspeccionar Git: la ruta se abrió desde el explorador, así que sin
     // este hook el buffer no tendría estado hasta el próximo tick/poll.
@@ -501,6 +515,18 @@ void Editor::handleMouseRelease(const InputEvent& event) {
 }
 
 void Editor::handleEvent(const InputEvent& event) {
+    // Sello del grupo de corrida (caso base del historial): la corrida
+    // continua se absorbe en UNA entrada de undo solo mientras los
+    // InsertChar sigan siendo consecutivos dentro de Interaccion.
+    // Cualquier otro evento lo sella —incluidos mouse/resize/suspend,
+    // que despachan ANTES del sello central de coalescingTyping_— porque
+    // mueven el cursor o interrumpen la escritura. El separador (' '/'\t')
+    // tambien corta la corrida, desde el handler de InsertChar.
+    if (!(state_ == State::Interaccion &&
+          event.type == InputEventType::InsertChar && typingRun_)) {
+        typingRun_ = false;
+    }
+
     // Suspensión (Ctrl+Z): global, en cualquier modo (incluidos los
     // modales). Solo marca la petición; el loop decide y ejecuta.
     if (event.type == InputEventType::Suspend) {
@@ -641,6 +667,7 @@ void Editor::handlePageEvent(const InputEvent& event, int count) {
             state_ == State::Seleccion) {
             // Mismo housekeeping global que handleEvent antes de despachar.
             coalescingTyping_ = false;
+            typingRun_ = false;
             applyPageCommand(dir, remaining);
             return;
         }
@@ -725,14 +752,23 @@ void Editor::handleInteraccionEvent(const InputEvent& event) {
     }
     switch (event.type) {
         case InputEventType::Paste: commands_.execute("navegacion.pegar"); break;
-        case InputEventType::InsertChar:
+        case InputEventType::InsertChar: {
             // Edicion libre real: cualquier letra (incluida i/s/p/c/x)
             // se inserta como texto. Aqui no son comandos de modo.
+            //
+            // Caso base (agrupado por corrida): la corrida continua de
+            // caracteres no separadores se absorbe en LA MISMA entrada
+            // de historial via extendLastEntry, asi un undo deshace la
+            // corrida completa en vez de caracter por caracter. Un
+            // separador (' ' o '\t') es su propia entrada y corta la
+            // corrida; el grupo ya viene sellado por cualquier evento
+            // intermedio (movimiento, modo, mouse, ...).
             // P0 interaction: si venimos de un reemplazo de seleccion
-            // (la entrada del grupo ya esta en el historial), NO creamos
-            // una nueva: el texto consecutivo se absorbe en la MISMA
-            // entrada de undo via extendLastEntry.
-            if (!coalescingTyping_) {
+            // (coalescingTyping_), el texto consecutivo se absorbe en la
+            // entrada del reemplazo con prioridad sobre el agrupado.
+            const bool sep = isSeparatorText(event.text);
+            const bool absorb = coalescingTyping_ || (typingRun_ && !sep);
+            if (!absorb) {
                 HistoryEntry e = b.beginHistoryEntry();
                 Position start{b.cursor.line, b.cursor.col};
                 Position end = b.document.insertText(start.line, start.col,
@@ -755,8 +791,13 @@ void Editor::handleInteraccionEvent(const InputEvent& event) {
                 markWrapLineDirty(this, start.line);
                 if (end.line != start.line) markWrapLineDirty(this, end.line);
             }
+            // Solo un caracter no separador deja el grupo abierto para
+            // que el siguiente caracter contiguo se absorba en esta
+            // entrada.
+            typingRun_ = !sep;
             resetPreferredVisualColumn();
             break;
+        }
 
         case InputEventType::InsertNewline: {
             HistoryEntry e = b.beginHistoryEntry();
@@ -1053,6 +1094,12 @@ void Editor::handleSeleccionEvent(const InputEvent& event) {
                 clearSelection();
                 state_ = State::Interaccion;
                 coalescingTyping_ = hadSel;
+                // Sin reemplazo (rango vacio) no hay grupo coalescente:
+                // este primer caracter abre un grupo de corrida para que
+                // la escritura continua en Interaccion se absorba en la
+                // misma entrada de undo. Con reemplazo manda
+                // coalescingTyping_ (todo en la entrada del reemplazo).
+                typingRun_ = !isSeparatorText(event.text);
                 b.commitHistoryEntry(std::move(e));
                 setActionMessage("Reemplazando seleccion...");
             }
@@ -1381,7 +1428,9 @@ void Editor::commitSaveAsFileBrowser() {
     copy.filename = path;
     copy.syncSavedState();
     copy.savedIdentity = captureIdentity(path);
-    // push() deja la copia activa y al frente de la MRU.
+    // push() deja la copia activa y al frente de la MRU: el grupo de
+    // escritura del buffer original no puede sobrevivir al cambio.
+    sealTypingGroups();
     buffers.push(std::move(copy));
     watchFile(path);
     renderer_->invalidateCache();

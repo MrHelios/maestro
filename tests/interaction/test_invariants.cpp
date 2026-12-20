@@ -210,7 +210,7 @@ TEST(invariant_state_filename_unchanged_by_edits) {
 
 TEST(invariant_state_history_coherent_after_sequence) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");            // 3 entradas: 'a','b','c'
     ed.handleEvent(ev(InputEventType::Undo));  // -> "ab"
     ed.handleEvent(ev(InputEventType::Undo));  // -> "a"
     ed.handleEvent(ev(InputEventType::Redo));  // -> "ab"
@@ -651,8 +651,15 @@ TEST(invariant_undo_reaches_limit_unbounded) {
     Editor ed;
     type(ed, "x");
     // Generamos muchos estados distintos: cada letra nueva empuja historia.
+    // El MoveRight sella el agrupado por palabra (no-op al final de la
+    // linea), asi cada letra es una entrada propia y el limite se ejerce.
+    // El sello tambien va despues de la "x" inicial: sin el, la primera
+    // letra del bucle se agruparia con esa entrada (tipeo continuo) y
+    // habria 2500 entradas en vez de 2501.
+    ed.handleEvent(ev(InputEventType::MoveRight));
     for (int i = 0; i < 2500; ++i) {
         ed.handleEvent(insert(static_cast<char>('a' + (i % 26))));
+        ed.handleEvent(ev(InputEventType::MoveRight));
         assertStateConsistent(ed);
         CHECK(ed.active().undoStack.size() <= Editor::MAX_UNDO);
     }
@@ -664,7 +671,7 @@ TEST(invariant_undo_reaches_limit_unbounded) {
 // Tras una mutacion nueva el redo se vacia.
 TEST(invariant_redo_consistent_with_undo) {
     Editor ed;
-    type(ed, "ab");
+    typeEachCharAsEntry(ed, "ab");             // 2 entradas: 'a','b'
     ed.handleEvent(ev(InputEventType::Undo));  // "a", redo=["b"]
     CHECK(!ed.active().redoStack.empty());
     CHECK_EQ(ed.active().document.lineAt(0), "a");

@@ -281,7 +281,7 @@ TEST(selection_cancelled_by_escape) {
 
 TEST(selection_cleared_by_undo_redo) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");             // 3 entradas: undo -> "ab"
     press(ed, InputEventType::MoveHome);
     selectPress(ed, InputEventType::MoveRight);
     selectPress(ed, InputEventType::MoveRight);
@@ -307,7 +307,7 @@ TEST(selection_undo_redo_empty_history_noop) {
 // debe sobrevivir intacto a entrar en seleccion y extender.
 TEST(selection_does_not_clear_redo) {
     Editor ed;
-    type(ed, "abc");                     // undoStack: 'a','b','c'
+    typeEachCharAsEntry(ed, "abc");      // undoStack: 'a','b','c'
     press(ed, InputEventType::Undo);     // -> "ab", el redo guarda "abc"
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK(!ed.active().redoStack.empty());
@@ -338,7 +338,7 @@ TEST(selection_does_not_clear_redo) {
 // debe funcionar igual que si nunca hubiera existido la seleccion.
 TEST(selection_escape_does_not_alter_undo_redo) {
     Editor ed;
-    type(ed, "abc");                    // undoStack: 'a','b','c'
+    typeEachCharAsEntry(ed, "abc");     // undoStack: 'a','b','c'
     press(ed, InputEventType::Undo);    // -> "ab", el redo guarda "abc"
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK(!ed.active().redoStack.empty());

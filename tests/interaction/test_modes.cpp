@@ -7,14 +7,13 @@ namespace {
 
 // Construye un editor con undo/redo pendientes: 
 // doc "abc" escrito por separado (3 entradas) y un Undo que deja "ab" con "c" en el redo.
+// El tipeo usa typeEachCharAsEntry: el agrupado por palabra del caso base
+// fusionaria "abc" en UNA entrada, y este helper necesita 3 entradas propias.
 static void setupUndoRedoPendientes(Editor& ed) {
     ed.active().document.restore({""});
     ed.active().cursor.line = 0;
     ed.active().cursor.col = 0;
-    ed.handleEvent(insert('i'));
-    ed.handleEvent(insert('a'));
-    ed.handleEvent(insert('b'));
-    ed.handleEvent(insert('c'));
+    typeEachCharAsEntry(ed, "abc");
     press(ed, InputEventType::Undo); // "ab", redo=["c"]
 }
 
@@ -203,7 +202,7 @@ TEST(modes_interaction_escape_does_not_modify_document) {
 // antes del ESC para ejercitar el camino Interaccion -> ESC de verdad.
 TEST(modes_interaction_escape_does_not_clear_redo) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");                     // 3 entradas: undo -> "ab"
     press(ed, InputEventType::Undo);                    // -> "ab", redo pendiente
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
     CHECK(!ed.active().redoStack.empty());
@@ -602,7 +601,7 @@ TEST(modes_prefix_quit_in_selection_quits) {
 // un undo desde Interaccion (sin seleccion) vuelve a Navegacion.
 TEST(modes_undo_after_interaction_returns_navegacion) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");                     // 3 entradas: undo -> "ab"
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Interaccion));
 
     press(ed, InputEventType::Undo);
@@ -636,7 +635,7 @@ TEST(modes_redo_restores_content_in_navegacion) {
 // Entrar en seleccion es estado, no edicion: no consume el redo.
 TEST(modes_selection_does_not_clear_redo) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");       // 3 entradas: undo -> "ab"
     press(ed, InputEventType::Undo);      // -> "ab", redo pendiente "abc"
     CHECK(!ed.active().redoStack.empty());
 
@@ -813,7 +812,7 @@ TEST(modes_clipboard_x_cuts_and_pushes_history) {
 
 TEST(modes_clipboard_x_with_empty_selection_cuts_nothing) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");                             // 3 entradas: undo -> "ab"
     press(ed, InputEventType::Undo);                            // deja algo pendiente en redoStack_
     CHECK(!ed.active().redoStack.empty());
 
@@ -1319,7 +1318,10 @@ TEST(modes_undo_after_interaction_esc_restores_navegacion) {
     press(ed, InputEventType::MoveEnd);            // (0,0) seguros
     ed.handleEvent(insert('i'));                   // -> Interaccion
     ed.handleEvent(insert('a'));
-    ed.handleEvent(insert('b'));                   // "ab"
+    press(ed, InputEventType::MoveRight);          // sella el agrupado (no-op al
+                                                   // final de la linea): la 'b'
+                                                   // sera su propia entrada
+    ed.handleEvent(insert('b'));                   // "ab" (2 entradas)
     press(ed, InputEventType::Escape);             // -> Navegacion
     CHECK_EQ(static_cast<int>(ed.state_), static_cast<int>(State::Navegacion));
     CHECK_EQ(ed.active().document.lineAt(0), "ab");

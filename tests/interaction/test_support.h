@@ -119,6 +119,22 @@ inline void type(Editor& ed, const std::string& s){
     }
 }
 
+// Escribe `s` (ASCII) dejando CADA caracter como una entrada propia de
+// historial: entre caracteres se interpone un sello (Escape + 'i') que
+// corta el agrupado por palabra del caso base, asi cada caracter queda
+// como entrada separada en undoStack. No mueve el cursor ni toca el
+// documento; termina en Interaccion. Para tests de la mecanica de
+// undo/redo que necesitan multiples entradas; el tipeo normal con
+// type() agrupa cada corrida continua en UNA entrada.
+inline void typeEachCharAsEntry(Editor& ed, const std::string& s) {
+    enterInteraccion(ed);
+    for (char c : s) {
+        ed.handleEvent(insert(c));
+        ed.handleEvent(escapeEvent());   // sella el grupo de palabra
+        ed.handleEvent(insert('i'));     // re-ingresa a Interaccion
+    }
+}
+
 // typeBytes(): escribe byte por byte; usado por tests de búsqueda, que modelan entrada byte-oriented del prompt.
 inline void typeBytes(Editor& ed, const std::string& s) { 
     for(unsigned char c: s) 

@@ -1470,7 +1470,9 @@ TEST(browser_interaction_edit_back_and_return_preserves_b_state) {
     CHECK(!ed.active().modified);
 
     // Editar B: teclear al inicio + mover el cursor en medio.
-    type(ed, "NUEVO");               // "NUEVOB.txt", cursor (0,5), modified true
+    // typeEachCharAsEntry: cada caracter es una entrada propia (el
+    // agrupado por palabra fusionaria "NUEVO" en UNA).
+    typeEachCharAsEntry(ed, "NUEVO"); // "NUEVOB.txt", cursor (0,5), modified true
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.active().document.lineAt(0), "NUEVOB.txt");
     CHECK(ed.active().modified);
@@ -1494,7 +1496,8 @@ TEST(browser_interaction_edit_back_and_return_preserves_b_state) {
     CHECK(ed.active().modified);     // la edicion de B sigue marcada
 
     // El historial de undo de B sobrevive al cambio de buffer:
-    // undo revierte (la escritura normal se deshace por caracter) y redo restaura.
+    // undo revierte la ultima entrada (la 'O', tipeada como entrada
+    // propia) y redo restaura.
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "NUEVB.txt");   // perdio la 'O'
     CHECK(ed.active().modified);                             // sigue editado

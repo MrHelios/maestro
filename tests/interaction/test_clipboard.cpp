@@ -1341,12 +1341,11 @@ TEST(clipboard_undo_redo_never_restores_clipboard) {
     copySelection(ed);
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"ab"}));
 
-    // Edicion B: escribir "XYZ" al final (Interaccion, 3 entradas undo).
+    // Edicion B: escribir "XYZ" al final (Interaccion, 3 entradas undo:
+    // cada caracter sella su entrada, el agrupado por palabra las
+    // fusionaria en UNA).
     press(ed, InputEventType::MoveEnd);
-    ed.handleEvent(insert('i'));
-    ed.handleEvent(insert('X'));
-    ed.handleEvent(insert('Y'));
-    ed.handleEvent(insert('Z'));
+    typeEachCharAsEntry(ed, "XYZ");
     press(ed, InputEventType::Escape);
     CHECK_EQ(ed.active().document.lineAt(0), "abcdXYZ");
     CHECK(ed.getClipboardBlock() == (std::vector<std::string>{"ab"}));   // sigue A

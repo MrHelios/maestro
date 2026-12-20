@@ -796,15 +796,21 @@ TEST(gui_keymap_hold_ctrl_z_repite_undo) {
     Editor ed;
 
     // 'i' entra en Interaccion; cada caracter posterior es una edicion
-    // separada (sin reemplazo de seleccion), igual que en E2E-02.
+    // separada: entre caracteres se interpone un MoveRight (no-op al
+    // final de la linea) que sella el agrupado por palabra del caso
+    // base, que fusionaria "abc" en UNA entrada.
     e.type = InputEventType::InsertChar;
     e.text = "i";
     ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "a";
     ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "b";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
     ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "c";
@@ -854,14 +860,20 @@ TEST(gui_keymap_hold_ctrl_y_repite_redo) {
     GuiKeymap km;
     Editor ed;
 
+    // Igual que hold_ctrl_z: MoveRight entre caracteres sella el
+    // agrupado por palabra, cada caracter es una entrada propia.
     e.type = InputEventType::InsertChar;
     e.text = "i";
     ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "a";
     ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
+    ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "b";
+    ed.handleEvent(e);
+    e.type = InputEventType::MoveRight;
     ed.handleEvent(e);
     e.type = InputEventType::InsertChar;
     e.text = "c";

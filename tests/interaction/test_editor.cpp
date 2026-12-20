@@ -530,26 +530,26 @@ TEST(editor_undo_newline) {
     CHECK_EQ(ed.active().cursor.col, 1);
 }
 
-// Contrato: 
-// cada InsertChar / InsertNewline genera su propia entrada.
+// Contrato del caso base: cada corrida continua de tipeo genera UNA
+// entrada (agrupado por palabra); el Enter genera la suya propia.
+// "abc" + Enter + "def" => 3 entradas, deshagas en 3 pasos.
 TEST(editor_undo_mixed_operations) {
     Editor ed;
-    type(ed, "abc");
-    press(ed, InputEventType::InsertNewline);
-    type(ed, "def");
+    type(ed, "abc");                            // 1 entrada
+    press(ed, InputEventType::InsertNewline);   // 1 entrada
+    type(ed, "def");                            // 1 entrada
     CHECK_EQ(ed.active().document.lineCount(), 2);
     CHECK_EQ(ed.active().document.lineAt(1), "def");
+    CHECK_EQ(ed.active().undoStack.size(), size_t(3));
 
-    for (int step = 0; step < 3; ++step)        // 'f' -> 'e' -> 'd'
-        press(ed, InputEventType::Undo);
+    press(ed, InputEventType::Undo);            // deshace "def"
     CHECK_EQ(ed.active().document.lineAt(1), "");
 
     press(ed, InputEventType::Undo);            // deshace el Enter
     CHECK_EQ(ed.active().document.lineCount(), 1);
     CHECK_EQ(ed.active().document.lineAt(0), "abc");
 
-    for (int step = 0; step < 3; ++step)        // 'c' -> 'b' -> 'a'
-        press(ed, InputEventType::Undo);
+    press(ed, InputEventType::Undo);            // deshace "abc"
     CHECK_EQ(ed.active().document.lineAt(0), "");
 
     press(ed, InputEventType::Undo);            // ya no hay nada que deshacer
@@ -575,7 +575,7 @@ TEST(editor_undo_back_to_start_of_mixed) {
 
 TEST(editor_undo_multiple) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");             // 3 entradas: undo las recorre
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "ab");
 
@@ -618,7 +618,7 @@ TEST(editor_redo_after_undo) {
 
 TEST(editor_redo_several) {
     Editor ed;
-    type(ed, "abc");
+    typeEachCharAsEntry(ed, "abc");             // 3 entradas: undo x2 + redo x2
     press(ed, InputEventType::Undo);
     press(ed, InputEventType::Undo);
     CHECK_EQ(ed.active().document.lineAt(0), "a");

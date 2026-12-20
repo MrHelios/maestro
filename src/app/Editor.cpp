@@ -652,6 +652,13 @@ const std::vector<std::string>& Editor::requiredCommandNames() {
 }
 
 void Editor::executeCommand(const std::string& name) {
+    // Entrada directa para la GUI: este comando NO pasa por handleEvent(),
+    // asi que el sello de alli tampoco corre. Un comando puede mover el
+    // cursor o tocar el documento; cualquier interrupcion de la escritura
+    // debe sellar la corrida igual que su equivalente recibido por
+    // teclado (sino el siguiente caracter se absorberia en la entrada
+    // anterior desde una posicion distinta).
+    sealTypingGroups();
     commands_.execute(name);
 }
 
@@ -672,6 +679,9 @@ const Buffer& Editor::active() const {
 }
 
 bool Editor::loadIntoActiveBuffer(const std::string& path) {
+    // El contenido del buffer activo se reemplaza: el grupo de escritura
+    // anterior (si quedara abierto) ya no pertenece a este historial.
+    sealTypingGroups();
     // solo archivos. 
     // Una carpeta no se trata como archivo nuevo: 
     // se rechaza y el editor queda como estaba.
@@ -721,7 +731,13 @@ bool Editor::loadIntoActiveBuffer(const std::string& path) {
 
 void Editor::resize(const platform::WindowSize& size) {
     if (size.rows <= 0 || size.cols <= 0) return;
-    
+
+    // Los run loops (TTY y GUI) invocan resize() DIRECTAMENTE, sin pasar
+    // por handleEvent(): el sello de alli no corre. Como ademas clamp-ea
+    // el cursor de todos los buffers, cualquier corrida de tipeo abierta
+    // queda sellada.
+    sealTypingGroups();
+
     currentRows_ = size.rows;
     currentCols_ = size.cols;
     for (int i = 0; i < buffers.count(); ++i) {
@@ -741,7 +757,13 @@ void Editor::syncViewportSize(Buffer& b) {
     BufferManager::fitViewport(b, currentRows_, currentCols_);
 }
 
+void Editor::sealTypingGroups() {
+    coalescingTyping_ = false;
+    typingRun_ = false;
+}
+
 void Editor::createBuffer() {
+    sealTypingGroups();
     invalidateWrapIndex();
     resetPreferredVisualColumn();
     const int rows = currentRows_, cols = currentCols_;
@@ -753,6 +775,7 @@ void Editor::createBuffer() {
 }
 
 void Editor::closeActiveBuffer(bool force) {
+    sealTypingGroups();
     invalidateWrapIndex();
     resetPreferredVisualColumn();
     Buffer& cur = active();
@@ -816,6 +839,7 @@ void Editor::refreshGitForActiveBuffer(bool force) {
 }
 
 void Editor::activateBuffer(int idx) {
+    sealTypingGroups();
     invalidateWrapIndex();
     resetPreferredVisualColumn();
     const bool hasSelection = buffers.activateIndex(idx);
@@ -826,6 +850,7 @@ void Editor::activateBuffer(int idx) {
 }
 
 void Editor::activateBufferAtMruPosition(int pos) {
+    sealTypingGroups();
     invalidateWrapIndex();
     resetPreferredVisualColumn();
     const bool hasSelection = buffers.activateMruPosition(pos);
@@ -2372,6 +2397,7 @@ void Editor::indentCurrentLine(bool indent) {
 
 void Editor::undo() {
     coalescingTyping_ = false;
+    typingRun_ = false;
     Buffer& b = active();
 
     // Buffer::undo aplica las edits en reversa, restaura el estado "antes"
@@ -2394,6 +2420,7 @@ void Editor::undo() {
 
 void Editor::redo() {
     coalescingTyping_ = false;
+    typingRun_ = false;
     Buffer& b = active();
 
     // Buffer::redo reaplica las edits, restaura el estado "despues" y

@@ -873,6 +873,9 @@ TEST(interaction_buffers_do_not_mix_edit_states) {
     ed.activateBuffer(0);
     CHECK_EQ(ed.active().document.lineAt(0), "hello");
     appendChar(ed, '!');
+    press(ed, InputEventType::MoveRight);   // sella el agrupado (no-op al
+                                            // final de la linea): cada '!'
+                                            // es su propia entrada
     appendChar(ed, '!');
     CHECK_EQ(ed.active().document.lineAt(0), "hello!!");
 

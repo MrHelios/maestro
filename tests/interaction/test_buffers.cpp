@@ -74,14 +74,15 @@ TEST(buffers_isolate_documents) {
 TEST(buffers_isolate_undo_history) {
     Editor ed;
 
-    // B0: h,ho,hol,hola -> 4 entradas
-    type(ed, "hola");
+    // B0: h,ho,hol,hola -> 4 entradas (cada caracter sella su entrada:
+    // el agrupado por palabra las fusionaria en UNA)
+    typeEachCharAsEntry(ed, "hola");
     press(ed, InputEventType::Escape);
 
     // B1 activo
     // B1 5 entrada
     newBuffer(ed);
-    type(ed, "mundo");
+    typeEachCharAsEntry(ed, "mundo");
     press(ed, InputEventType::Escape);
 
     CHECK_EQ(ed.buffers.buffers_[0].undoStack.size(), size_t(4));
@@ -108,11 +109,11 @@ TEST(buffers_isolate_undo_history) {
 TEST(buffers_isolate_redo_history) {
     Editor ed;
 
-    type(ed, "hola");
+    typeEachCharAsEntry(ed, "hola");   // 4 entradas (una por caracter)
     press(ed, InputEventType::Escape);
 
     newBuffer(ed);
-    type(ed, "mundo");
+    typeEachCharAsEntry(ed, "mundo");  // 5 entradas (una por caracter)
     press(ed, InputEventType::Escape);
 
     ed.activateBuffer(1);

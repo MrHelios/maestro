@@ -293,6 +293,16 @@ private:
     // Vuelve al buffer usado inmediatamente antes del actual.
     void switchToPreviousBuffer();
 
+    // Sella los grupos de escritura del historial (typingRun_ y
+    // coalescingTyping_). Ambos grupos pertenecen al HISTORIAL del
+    // buffer activo, asi que cualquier operacion que cambie de buffer
+    // o reemplace su contenido debe sellarlos: las rutas de teclado ya
+    // sellan por evento (Prefix/estado), pero createBuffer,
+    // activateBuffer, closeActiveBuffer y loadIntoActiveBuffer tambien
+    // se invocan directamente (tests, GUI, arranque) sin evento que
+    // los selle.
+    void sealTypingGroups();
+
     // Devuelve los nombres visibles en el selector de buffers.
     std::vector<std::string> bufferNames() const;
 
@@ -351,6 +361,13 @@ private:
     // Agrupa en una sola operación de deshacer el reemplazo de una selección
     // y los caracteres escritos a continuación.
     bool coalescingTyping_ = false;
+
+    // Caso base del historial: abierto mientras la corrida continua de
+    // caracteres no separadores (letras, digitos y signos por igual — de
+    // alli "run" y no "palabra") pueda absorberse en UNA entrada de
+    // undo. La mecanica de separadores y sellados vive en
+    // EditorEventHandlers.cpp.
+    bool typingRun_ = false;
 
     // Modo al que vuelve el editor al cancelar el prefijo o el selector.
     State priorState_ = State::Navegacion;

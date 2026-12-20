@@ -15,6 +15,11 @@ Mayoritariamente *vibecode* con supervisión del creador.
 
 - se implemento la gui
 - ahora se puede hacer ~/.local/bin/maestro --gui
+- el undo agrupa la escritura continua en corridas de caracteres no
+  separadores (todo lo que no sea espacio/tab —letras, numeros y puntuacion—
+  se agrupa igual): deshacer borra la corrida completa en vez de caracter por
+  caracter; cada espacio/tab y cualquier interrupcion (movimiento, cambio de
+  modo o de buffer) corta la corrida
 
 ## Características
 
@@ -22,7 +27,7 @@ Mayoritariamente *vibecode* con supervisión del creador.
 - Multi-buffer 
 - File browser
 - Búsqueda incremental (`Busqueda`)
-- Undo/Redo
+- Undo/Redo (la escritura continua se deshace por corrida de caracteres no separadores)
 - UTF-8 byte-safe
 - Clipboard X11
 

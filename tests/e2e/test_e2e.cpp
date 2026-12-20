@@ -134,12 +134,15 @@ TEST(e2e_edit_and_save_byte_exact) {
 //   open -> edit -> edit -> undo -> undo -> redo -> redo -> save -> quit
 //   comparar archivo final.
 //
-// Workflow concreto y determinista (cada caracter es una edicion aparte,
-// sin coalescing, porque no hay reemplazo de seleccion):
+// Workflow concreto y determinista (cada edicion va sellada entre medias
+// con Escape: el agrupado por palabra del tipeo continuo fusionaria
+// corridas contiguas en UNA entrada y este workflow perderia su
+// granularidad paso a paso):
 //   init      : "hola\n"
 //   open      : cursor (0,0), Navegacion
 //   edit      : 'i' + 'X' al inicio       -> "Xhola", (0,1)
-//   edit      : 'Y'                       -> "XYhola", (0,2)
+//   sello     : Escape -> Navegacion
+//   edit      : 'i' + 'Y'                 -> "XYhola", (0,2)
 //   undo      :                            -> "Xhola", (0,1)
 //   undo      :                            -> "hola", (0,0)
 //   redo      :                            -> "Xhola", (0,1)
@@ -163,6 +166,10 @@ TEST(e2e_undo_redo_full_byte_exact) {
     CHECK_EQ(ed.active().cursor.line, 0);
     CHECK_EQ(ed.active().cursor.col, 1);
     CHECK_EQ(ed.active().undoStack.size(), 1u);
+
+    // sello entre ediciones: Escape -> Navegacion; el type() siguiente
+    // re-ingresa a Interaccion con 'i' sin mover el cursor.
+    press(ed, InputEventType::Escape);
 
     // edit 2: 'Y' -> "XYhola"
     type(ed, "Y");
@@ -1342,12 +1349,14 @@ TEST(e2e_filebrowser_open_error_preserves_state) {
     CHECK(ed.loadIntoActiveBuffer(pathA));           // buffer 0 = A
     CHECK_EQ(ed.active().document.lineAt(0), "AAA");
 
-    // editar: crear historial de undo/redo (sin guardar) - sin coalescing.
+    // editar: crear historial de undo/redo (sin guardar).
+    // typeEachCharAsEntry: cada caracter sella su entrada (el agrupado
+    // por palabra fusionaria "XYZ" en UNA).
     press(ed, InputEventType::MoveEnd);              // (0,3)
-    type(ed, "XYZ");                                 // -> "AAAXYZ"
+    typeEachCharAsEntry(ed, "XYZ");                  // -> "AAAXYZ"
     CHECK_EQ(ed.active().document.lineAt(0), "AAAXYZ");
     CHECK(ed.active().modified);
-    CHECK_EQ(ed.active().undoStack.size(), 3u); // verifica contrato: 3 ediciones por caracter
+    CHECK_EQ(ed.active().undoStack.size(), 3u); // 3 entradas: una por caracter
 
     // seleccionar "XY": ESC a Navegacion, 's' (anchor=cursor), MoveLeft x2.
     press(ed, InputEventType::Escape);               // Interaccion -> Navegacion
