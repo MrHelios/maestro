@@ -207,7 +207,7 @@ TEST(rutf8_mixed_em_dash_emoji) {
     std::string out = selCurFrame(line, 10, selAt({0, 3}, {0, 10}));
     CHECK(out.find(ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET) != std::string::npos);
     CHECK(out.find("abc" ANSI_RESET ANSI_INV) != std::string::npos);
-    CHECK(out.find(std::string(ANSI_RESET) + kCurrentLineStyle + "def") != std::string::npos);
+    CHECK(out.find(std::string(ANSI_RESET) + "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m" + "def") != std::string::npos);
     CHECK(!(out.find(ANSI_INV "abc") != std::string::npos));
     CHECK(!(out.find(ANSI_INV "def") != std::string::npos));
     CHECK_EQ(cursorVisibleCol(out), 7);
@@ -231,7 +231,7 @@ TEST(rutf8_mixed_reverse_direction) {
 
     CHECK(out.find(ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET) != std::string::npos);
     CHECK(out.find("abc" ANSI_RESET ANSI_INV) != std::string::npos);
-    CHECK(out.find(std::string(ANSI_RESET) + kCurrentLineStyle + "def") != std::string::npos);
+    CHECK(out.find(std::string(ANSI_RESET) + "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m" + "def") != std::string::npos);
     CHECK_EQ(cursorVisibleCol(out), 4);   // cursor en el anchor (byte 3)
 }
 

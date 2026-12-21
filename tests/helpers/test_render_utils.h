@@ -3,37 +3,6 @@
 #include <string>
 #include <vector>
 
-// Constantes legacy del TtyTheme dark
-constexpr const char* kCurrentLineStyle    = "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m";
-constexpr const char* kListSelectedStyle   = "\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m";
-constexpr const char* kSelectionStyle      = "\x1b[38;2;255;255;255m\x1b[48;2;95;95;135m";
-constexpr const char* kLineNumberStyle     = "\x1b[38;2;108;108;108m";
-constexpr const char* kGutterCurrentStyle  = "\x1b[1m\x1b[38;2;81;175;239m\x1b[48;2;58;58;58m";
-constexpr const char* kMarkerStyle         = "\x1b[38;2;95;135;95m";
-constexpr const char* kEditorBackground    = "\x1b[48;2;18;19;20m";
-constexpr const char* kDarkBackground      = "\x1b[48;2;18;19;20m";
-constexpr const char* kDarkReset           = "\x1b[0m\x1b[48;2;18;19;20m\x1b[38;2;212;212;212m";
-constexpr const char* kStatusBarBackground = "\x1b[48;2;25;26;27m";
-constexpr const char* kUiGrayText          = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarStyle      = "\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m";
-constexpr const char* kStatusBarName       = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarPath       = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarCommand    = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kStatusBarModified   = "\x1b[1m\x1b[38;2;221;221;0m";
-constexpr const char* kPromptStyle         = "\x1b[1m\x1b[38;2;255;255;255m";
-constexpr const char* kMessageInfo         = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageSuccess      = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageWarning      = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageError        = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageReset        = "\x1b[0m";
-constexpr const char* kAccentNavegacion    = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentInteraccion   = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentSeleccion     = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentComando       = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentBuffers       = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentGuardar       = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentAbrir         = "\x1b[1m\x1b[38;2;81;175;239m";
-
 namespace testutil {
 
 inline std::string stripAnsi(const std::string& s) {

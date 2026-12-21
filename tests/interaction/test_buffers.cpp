@@ -1431,7 +1431,7 @@ TEST(buffers_renderer_buffer_list_marks_selected) {
     // El fondo debe cubrir TODO el ancho de la fila, no solo el texto
     // en vez de asumir el ancho exacto del area de contenido
     // se verifica la FORMA: estilo, texto, padding de espacios, y recien despues el reset.
-    std::string styledText = std::string(kListSelectedStyle) + "  b.txt";
+    std::string styledText = std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m") + "  b.txt";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
 
@@ -1460,7 +1460,7 @@ TEST(buffers_renderer_buffer_list_first_selected) {
     TtyRenderer tr;
 
     std::string out = tr.buildBufferListScreen({"a.txt", "b.txt"}, 0, 0, 80, 10);
-    std::string styledText = std::string(kListSelectedStyle) + "  a.txt";
+    std::string styledText = std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m") + "  a.txt";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
 
@@ -1470,7 +1470,7 @@ TEST(buffers_renderer_buffer_list_first_selected) {
 
     size_t resetPos = out.find(tr.theme().reset, textEnd);
     CHECK(resetPos != std::string::npos && resetPos > textEnd);
-    CHECK(!contains(out, std::string(kListSelectedStyle) + "  b.txt"));
+    CHECK(!contains(out, std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m") + "  b.txt"));
 }
 
 // El selector mantiene el aspecto del editor:
@@ -1482,14 +1482,14 @@ TEST(buffers_renderer_buffer_list_only_unified_bar) {
 
     // Filas vacias con el marcador del editor, alineado con las entradas
     // (misma indentacion de 2 espacios) y sin el texto "BUFFERS".
-    CHECK(contains(out, "\x1b[K  " + std::string(kMarkerStyle) + "~" + std::string(tr.theme().reset) + "\r\n"));
+    CHECK(contains(out, "\x1b[K  " + std::string("\x1b[38;2;95;135;95m") + "~" + std::string(tr.theme().reset) + "\r\n"));
     CHECK(!contains(out, "~ BUFFERS"));
 
     // Ya no hay barra en video inverso MULTIBUFFER:
     // la barra es la del chrome comun con Buffers/SELECCIONAR
     // contador estilo editor, sin Linea/Col ni la ruta del buffer.
     CHECK(!contains(out, "\x1b[7mMULTIBUFFER"));
-    CHECK(contains(out, kStatusBarStyle));
+    CHECK(contains(out, "\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m"));
     CHECK(contains(out, "Buffers"));
     CHECK(contains(out, "SELECCIONAR"));
     CHECK(contains(out, "2/2"));

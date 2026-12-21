@@ -1721,7 +1721,7 @@ TEST(renderer_file_list_layout) {
     // estilo, texto, padding de espacios, y reciEN despues el reset.
     CHECK(contains(out, "  .."));
 
-    std::string styledText = std::string(kListSelectedStyle) + "  sub/";
+    std::string styledText = std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m") + "  sub/";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
 
@@ -1742,7 +1742,7 @@ TEST(renderer_file_list_layout) {
     // MessageBar con la ayuda.
     CHECK(contains(out, "Enter abrir/entrar"));
     // Filas vacias bajo la lista con el marcador del editor, alineado.
-    CHECK(contains(out, "\x1b[K  " + std::string(kMarkerStyle) + "~" + tr.theme().reset + "\r\n"));
+    CHECK(contains(out, "\x1b[K  " + std::string("\x1b[38;2;95;135;95m") + "~" + tr.theme().reset + "\r\n"));
 }
 
 TEST(renderer_file_list_scroll_hides_off_window) {
@@ -1758,7 +1758,7 @@ TEST(renderer_file_list_scroll_hides_off_window) {
         3, 2, "/", "x", 80, 2);
     CHECK(contains(out, "  b.txt"));
 
-    std::string styledText = std::string(kListSelectedStyle) + "  c.txt";
+    std::string styledText = std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m") + "  c.txt";
     size_t stylePos = out.find(styledText);
     CHECK(stylePos != std::string::npos);
 

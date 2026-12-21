@@ -121,18 +121,18 @@ std::string fileFrameWithSelection(const TtyTheme& theme, int width = 200) {
 TEST(theme_default_matches_legacy_colors) {
     const TtyTheme t = defaultTheme();
 
-    CHECK_EQ(t.background, std::string(kDarkBackground));
-    CHECK_EQ(t.currentLine, std::string(kCurrentLineStyle));
-    CHECK_EQ(t.selection, std::string(kSelectionStyle));
-    CHECK_EQ(t.statusBar, std::string(kStatusBarStyle));
-    CHECK_EQ(t.statusBarName, std::string(kStatusBarName));
-    CHECK_EQ(t.statusBarPath, std::string(kStatusBarPath));
-    CHECK_EQ(t.statusBarAccent, std::string(kStatusBarCommand));
-    CHECK_EQ(t.message, std::string(kMessageInfo));
-    CHECK_EQ(t.success, std::string(kMessageSuccess));
-    CHECK_EQ(t.warning, std::string(kMessageWarning));
-    CHECK_EQ(t.error, std::string(kMessageError));
-    CHECK_EQ(t.reset, std::string(kDarkReset));
+    CHECK_EQ(t.background, std::string("\x1b[48;2;18;19;20m"));
+    CHECK_EQ(t.currentLine, std::string("\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m"));
+    CHECK_EQ(t.selection, std::string("\x1b[38;2;255;255;255m\x1b[48;2;95;95;135m"));
+    CHECK_EQ(t.statusBar, std::string("\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m"));
+    CHECK_EQ(t.statusBarName, std::string("\x1b[38;2;140;140;140m"));
+    CHECK_EQ(t.statusBarPath, std::string("\x1b[38;2;140;140;140m"));
+    CHECK_EQ(t.statusBarAccent, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.message, std::string("\x1b[38;2;212;212;212m"));
+    CHECK_EQ(t.success, std::string("\x1b[38;2;212;212;212m"));
+    CHECK_EQ(t.warning, std::string("\x1b[38;2;212;212;212m"));
+    CHECK_EQ(t.error, std::string("\x1b[38;2;212;212;212m"));
+    CHECK_EQ(t.reset, std::string("\x1b[0m\x1b[48;2;18;19;20m\x1b[38;2;212;212;212m"));
 }
 
 // El TtyTheme por defecto define los estilos del lenguaje visual
@@ -140,19 +140,19 @@ TEST(theme_default_matches_legacy_colors) {
 TEST(theme_defaults_new_visual_language) {
     const TtyTheme t = defaultTheme();
 
-    CHECK_EQ(t.lineNumber, std::string(kLineNumberStyle));
-    CHECK_EQ(t.gutterCurrent, std::string(kGutterCurrentStyle));
-    CHECK_EQ(t.marker, std::string(kMarkerStyle));
-    CHECK_EQ(t.listSelected, std::string(kListSelectedStyle));
-    CHECK_EQ(t.prompt, std::string(kPromptStyle));
-    CHECK_EQ(t.statusBarModified, std::string(kStatusBarModified));
-    CHECK_EQ(t.accentNavegacion, std::string(kAccentNavegacion));
-    CHECK_EQ(t.accentInteraccion, std::string(kAccentInteraccion));
-    CHECK_EQ(t.accentSeleccion, std::string(kAccentSeleccion));
-    CHECK_EQ(t.accentComando, std::string(kAccentComando));
-    CHECK_EQ(t.accentBuffers, std::string(kAccentBuffers));
-    CHECK_EQ(t.accentGuardar, std::string(kAccentGuardar));
-    CHECK_EQ(t.accentAbrir, std::string(kAccentAbrir));
+    CHECK_EQ(t.lineNumber, std::string("\x1b[38;2;108;108;108m"));
+    CHECK_EQ(t.gutterCurrent, std::string("\x1b[1m\x1b[38;2;81;175;239m\x1b[48;2;58;58;58m"));
+    CHECK_EQ(t.marker, std::string("\x1b[38;2;95;135;95m"));
+    CHECK_EQ(t.listSelected, std::string("\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m"));
+    CHECK_EQ(t.prompt, std::string("\x1b[1m\x1b[38;2;255;255;255m"));
+    CHECK_EQ(t.statusBarModified, std::string("\x1b[1m\x1b[38;2;221;221;0m"));
+    CHECK_EQ(t.accentNavegacion, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentInteraccion, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentSeleccion, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentComando, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentBuffers, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentGuardar, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
+    CHECK_EQ(t.accentAbrir, std::string("\x1b[1m\x1b[38;2;81;175;239m"));
 
     // comparamos el background color de la linea seleccionada
     auto bgOf = [](const std::string& s) {

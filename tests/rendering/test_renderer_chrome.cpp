@@ -32,13 +32,13 @@
 
 using namespace renderertest;
 
-// Debe haber exactamente una fila fija (fondo gris 60%) y una fila de
-// mensajes (sin estilo). El texto del mensaje no debe estar estilizado.
+// Debe haber exactamente una fila fija (fondo gris 60%) y una fila de mensajes (sin estilo). 
+// El texto del mensaje no debe estar estilizado.
 TEST(rchrome_two_rows_present) {
     std::string out = barFrame("/a/b.txt", false, "hola", State::Navegacion, 200);
-    CHECK(out.find(kStatusBarStyle) != std::string::npos);
+    CHECK(out.find("\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m") != std::string::npos);
     CHECK(out.find("hola") != std::string::npos);
-    CHECK(!(out.find(std::string(kStatusBarStyle) + "hola") != std::string::npos));
+    CHECK(!(out.find(std::string("\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m") + "hola") != std::string::npos));
 }
 
 // <nombre> - <ruta> - <ESTADO>, en ese orden. Se compara sobre el texto plano (stripAnsi): 
@@ -108,7 +108,7 @@ TEST(rchrome_modified_marker_exact_fit) {
 TEST(rchrome_modified_marker_no_room_uses_modified_color) {
     std::string out = barFrame("/a/x.cc", true, "", State::Navegacion, 28);
     CHECK(!(stripAnsi(out).find(" [*]") != std::string::npos));
-    CHECK(out.find(std::string(kStatusBarModified)) != std::string::npos);
+    CHECK(out.find(std::string("\x1b[1m\x1b[38;2;221;221;0m")) != std::string::npos);
     CHECK_EQ(barVisibleCols(out), 28);
 }
 

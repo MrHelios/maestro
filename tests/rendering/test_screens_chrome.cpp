@@ -8,7 +8,7 @@
 //     (las dos ultimas filas del frame) para content {3,8,22} y width {40,80}
 //   - chrome exactamente compartido: las dos filas inferiores de cada pantalla
 //     coinciden con TtyChrome::render(area, ChromeData) para content {6,22} y width {30,80}
-//   - mismo background: StatusBar con kStatusBarStyle y MessageBar sin el, en las tres pantallas
+//   - mismo background: StatusBar con su estilo y MessageBar sin el, en las tres pantallas
 //   - mismo padding: StatusBar y MessageBar arrancan con kChromePadLeft
 //   - mismo truncamiento/resize: el chrome nunca excede `width` y el StatusBar llena exactamente `width`, 
 //     para content {4,10,22} y width 1..60
@@ -217,7 +217,7 @@ TEST(screens_integration_chrome_is_exactly_shared) {
 }
 
 // Mismo background:
-// el StatusBar SIEMPRE lleva kStatusBarStyle en las tres pantallas
+// el StatusBar SIEMPRE lleva su estilo en las tres pantallas
 // el MessageBar no lleva ese fondo
 // (su ancho nunca excede `width`).
 TEST(screens_integration_same_background_across_screens) {
@@ -230,7 +230,7 @@ TEST(screens_integration_same_background_across_screens) {
     };
 
     for (const std::string& frame : screens) {
-        CHECK(frame.find(std::string(kStatusBarStyle)) != std::string::npos);
+        CHECK(frame.find(std::string("\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m")) != std::string::npos);
         // El texto fijo (ya sin ANSI) llena todo el ancho con ese fondo.
         int col = 0;
         for (unsigned char c : barOf(frame).fixed) if ((c & 0xC0) != 0x80) col++;
