@@ -73,6 +73,18 @@ public:
     // es el ultimo buffer, Removed si hay varios).
     CloseResult closeActive(int rows, int cols, bool force = false);
 
+    // 'w' / Ctrl+W dentro del selector (Ctrl+K t): cierra el buffer en
+    // la posicion MRU `pos` (el cursor de la lista), que no es
+    // necesariamente el activo. Mismas reglas que closeActive pero SIN
+    // el caso ResetLast: el selector solo existe con dos o mas buffers,
+    // asi que tras cerrar siempre queda al menos uno.
+    CloseResult closeMruPosition(int pos, bool force = false);
+
+    // Buffer en la posicion MRU `pos` (el orden que muestra el selector).
+    // La UI acota la posicion antes de llamar (assert de dominio).
+    Buffer& atMruPosition(int pos);
+    const Buffer& atMruPosition(int pos) const;
+
     // Activa el buffer en el indice FISICO `idx`. Devuelve true si ese
     // buffer tiene seleccion NO vacia (para que el Editor reconcilie el
     // modo global: Seleccion si hay rango, Navegacion si no).

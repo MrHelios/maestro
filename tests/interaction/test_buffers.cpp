@@ -12,6 +12,9 @@
 //     mensaje con un solo buffer y preservacion de seleccion/modo (mismo buffer y viaje de ida y vuelta)
 //   - cerrar (Ctrl+K w / Ctrl+K Ctrl+W): vecino, buffer del medio, ultimo buffer se reinicia, modificado bloqueado
 //     y cierre forzado que descarta
+//   - cerrar desde el selector ('w' / Ctrl+W dentro de Ctrl+K t): cierra el buffer bajo el cursor,
+//     bloquea si modificado ('w') o descarta (Ctrl+W); con un solo buffer restante se sale al unico
+//     archivo abierto
 //   - guardar como: filebrowser, input del nombre, basename sin separadores,
 //     rechazo de "."/".."/carpetas, cancelacion, ruta relativa al cwd, prefills y cambio de directorio
 //   - renderer de listas: fila seleccionada con fondo completo (padding de espacios),
@@ -909,6 +912,269 @@ TEST(buffers_ctrl_k_w_modified_multi_buffer_blocked) {
     CHECK(ed.active().modified);
     CHECK_EQ(ed.active().document.lineAt(0), "x");
     CHECK(ed.state_ == State::Navegacion);
+}
+
+// ---------------------------------------------------------------------------
+// Cierre desde el selector: 'w' / Ctrl+W (dentro de Ctrl+K t)
+// ---------------------------------------------------------------------------
+
+// 'w' cierra el buffer CORRECTO: con multiples buffers abiertos se navega
+// a una entrada que no es la activa y 'w' cierra esa (un buffer menos);
+// el activo no cambia, el selector sigue abierto y el cursor queda
+// ajustado a la lista nueva.
+TEST(buffers_selector_w_closes_buffer_under_cursor) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    TempFile fc;
+    fa.write("AAA");
+    fb.write("BBB");
+    fc.write("CCC");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));   // B0 = AAA (Navegacion)
+    newBuffer(ed);                             // B1
+    CHECK(ed.loadIntoActiveBuffer(fb.path));   // B1 = BBB
+    newBuffer(ed);                             // B2
+    CHECK(ed.loadIntoActiveBuffer(fc.path));   // B2 = CCC (activo)
+    CHECK_EQ(ed.buffers.count(), 3);
+
+    openSelector(ed);
+    CHECK(ed.state_ == State::BufferSelector);
+    // MRU = [B2, B1, B0]; el cursor arranca en la posicion 1 (B1 = BBB).
+    CHECK_EQ(ed.bufferSelectorIndex_, 1);
+    press(ed, InputEventType::MoveDown);       // posicion 2: B0 = AAA
+    CHECK_EQ(ed.bufferSelectorIndex_, 2);
+
+    pressEvent(ed, insert('w'));               // cierra el buffer del cursor (B0)
+
+    // Un buffer menos, y es el del cursor: B0 = AAA.
+    CHECK_EQ(ed.buffers.count(), 2);
+    CHECK_EQ(ed.buffers.buffers_[0].filename, fb.path);
+    CHECK_EQ(ed.buffers.buffers_[1].filename, fc.path);
+    // El cerrado no era el activo: B2 = CCC sigue activo.
+    CHECK_EQ(ed.active().filename, fc.path);
+    // El selector queda abierto (quedan 2) y el cursor se ajusta.
+    CHECK(ed.state_ == State::BufferSelector);
+    CHECK_EQ(ed.bufferSelectorIndex_, 1);
+}
+
+// 'w' sobre el buffer activo (cursor en posicion 0) cuando quedan dos:
+// el frente MRU siguiente pasa a activo y el selector sigue abierto.
+TEST(buffers_selector_w_close_active_stays_with_two_buffers) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    TempFile fc;
+    fa.write("AAA");
+    fb.write("BBB");
+    fc.write("CCC");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fc.path));
+
+    openSelector(ed);
+    press(ed, InputEventType::MoveUp);         // posicion 0: B2 = CCC (activo)
+    CHECK_EQ(ed.bufferSelectorIndex_, 0);
+
+    pressEvent(ed, insert('w'));
+
+    CHECK_EQ(ed.buffers.count(), 2);
+    CHECK(ed.state_ == State::BufferSelector); // quedan 2: se sigue en el selector
+    // El cerrado era el activo: B1 = BBB pasa a activo.
+    CHECK_EQ(ed.active().filename, fb.path);
+    CHECK_EQ(ed.bufferSelectorIndex_, 0);      // cursor sobre el nuevo activo
+}
+
+// Regresion: al cerrar el buffer activo desde el selector cuando quedan
+// dos o mas, el nuevo activo puede tener seleccion. priorState_ debe
+// reconciliarse con ella: ESC sale del selector en un modo consistente
+// con la seleccion (Seleccion si hay rango), no en el modo viejo con el
+// que se habia entrado al selector.
+TEST(buffers_selector_close_active_reconciles_prior_state_for_escape) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    TempFile fc;
+    fa.write("AAA");
+    fb.write("BBB");
+    fc.write("CCC");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));   // B0 = AAA
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));   // B1 = BBB
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fc.path));   // B2 = CCC (activo)
+
+    // B0 con una seleccion real (no degenerada).
+    ed.activateBuffer(0);
+    press(ed, InputEventType::MoveHome);
+    pressEvent(ed, insert('s'));               // modo Seleccion
+    press(ed, InputEventType::MoveRight);      // selecciona "A"
+    CHECK(ed.hasSelection());
+    CHECK(ed.state_ == State::Seleccion);
+
+    // Volver a B2 (sin seleccion): el modo reconcilia a Navegacion.
+    ed.activateBuffer(2);
+    CHECK(ed.state_ == State::Navegacion);
+    CHECK(!ed.hasSelection());
+
+    // Selector desde Navegacion: priorState_ = Navegacion.
+    openSelector(ed);
+    CHECK(ed.state_ == State::BufferSelector);
+    // MRU = [B2, B0, B1]; subir el cursor a la posicion 0: B2 = CCC (activo).
+    press(ed, InputEventType::MoveUp);
+    CHECK_EQ(ed.bufferSelectorIndex_, 0);
+
+    pressEvent(ed, insert('w'));               // cierra el activo; pasa B0
+
+    CHECK_EQ(ed.buffers.count(), 2);
+    CHECK(ed.state_ == State::BufferSelector); // el selector sigue abierto
+    CHECK_EQ(ed.active().filename, fa.path);   // B0 = AAA con seleccion
+    CHECK(ed.hasSelection());
+    assertBuffersConsistent(ed);
+
+    // ESC: vuelve a un modo consistente con la seleccion de B0.
+    press(ed, InputEventType::Escape);
+    CHECK(ed.state_ == State::Seleccion);
+    CHECK(ed.hasSelection());
+    assertBuffersConsistent(ed);
+}
+
+// Dos buffers, se cierra uno desde el selector: transicion al unico
+// archivo abierto (se sale del selector; con un solo buffer el selector
+// ni siquiera se abre).
+TEST(buffers_selector_close_one_of_two_transitions_to_only_file) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    fa.write("AAA");
+    fb.write("BBB");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));   // B0
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));   // B1 activo
+    CHECK_EQ(ed.buffers.count(), 2);
+
+    openSelector(ed);
+    CHECK(ed.state_ == State::BufferSelector);
+    // MRU = [B1, B0]; cursor en posicion 1: B0 = AAA (segundo plano).
+    pressEvent(ed, insert('w'));               // cierra B0
+
+    CHECK_EQ(ed.buffers.count(), 1);
+    CHECK(ed.state_ == State::Navegacion);     // sale del selector
+    CHECK_EQ(ed.active().filename, fb.path);   // el unico archivo abierto
+    CHECK_EQ(ed.buffers.activeIndex(), 0);
+}
+
+// 'w' sobre un buffer guardado (sin cambios sin guardar): cierra.
+TEST(buffers_selector_w_closes_saved_buffer) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    fa.write("AAA");
+    fb.write("BBB");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));   // B1 activo
+    press(ed, InputEventType::MoveEnd);
+    type(ed, "!");                             // cambios sin guardar
+    save(ed);                                  // Ctrl+K s: guardado
+    CHECK(!ed.active().modified);
+    CHECK_EQ(fileContent(fb.path), "BBB!");
+
+    openSelector(ed);
+    press(ed, InputEventType::MoveUp);         // cursor sobre B1 (guardado)
+    CHECK_EQ(ed.bufferSelectorIndex_, 0);
+    pressEvent(ed, insert('w'));
+
+    CHECK_EQ(ed.buffers.count(), 1);
+    CHECK(ed.state_ == State::Navegacion);
+    CHECK_EQ(ed.active().filename, fa.path);   // transicion al unico
+}
+
+// Igual con Ctrl+W sobre un buffer guardado: cierra.
+TEST(buffers_selector_ctrl_w_closes_saved_buffer) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    fa.write("AAA");
+    fb.write("BBB");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));
+    press(ed, InputEventType::MoveEnd);
+    type(ed, "!");
+    save(ed);
+    CHECK(!ed.active().modified);
+
+    openSelector(ed);
+    press(ed, InputEventType::MoveUp);         // cursor sobre B1 (guardado)
+    press(ed, InputEventType::ForceCloseBuffer);
+
+    CHECK_EQ(ed.buffers.count(), 1);
+    CHECK(ed.state_ == State::Navegacion);
+    CHECK_EQ(ed.active().filename, fa.path);
+}
+
+// 'w' con cambios sin guardar NO cierra: bloquea con aviso, se sigue en
+// el selector y el buffer con su contenido quedan intactos.
+TEST(buffers_selector_w_modified_buffer_blocked) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    fa.write("AAA");
+    fb.write("BBB");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));
+    press(ed, InputEventType::MoveEnd);
+    type(ed, "!");                             // B1 con cambios
+    CHECK(ed.active().modified);
+
+    openSelector(ed);
+    press(ed, InputEventType::MoveUp);         // cursor sobre B1 (modificado)
+    CHECK_EQ(ed.bufferSelectorIndex_, 0);
+
+    pressEvent(ed, insert('w'));
+
+    CHECK_EQ(ed.buffers.count(), 2);           // no se cerro
+    CHECK(ed.state_ == State::BufferSelector); // sigue en el selector
+    CHECK(ed.buffers.at(1).modified);          // B1 intacto
+    CHECK_EQ(ed.active().filename, fb.path);   // el activo no cambia
+    CHECK_EQ(ed.statusMessage_, "Buffer modificado: guarda con Ctrl+K s o restaura.");
+}
+
+// Ctrl+W con cambios sin guardar cierra: descarta los cambios (el archivo
+// en disco conserva su contenido original) y transiciona al unico archivo
+// abierto.
+TEST(buffers_selector_ctrl_w_modified_buffer_discards_and_closes) {
+    Editor ed;
+    TempFile fa;
+    TempFile fb;
+    fa.write("AAA");
+    fb.write("BBB");
+
+    CHECK(ed.loadIntoActiveBuffer(fa.path));
+    newBuffer(ed);
+    CHECK(ed.loadIntoActiveBuffer(fb.path));
+    press(ed, InputEventType::MoveEnd);
+    type(ed, "!");                             // B1 con cambios
+    CHECK(ed.active().modified);
+
+    openSelector(ed);
+    press(ed, InputEventType::MoveUp);         // cursor sobre B1 (modificado)
+    press(ed, InputEventType::ForceCloseBuffer);
+
+    CHECK_EQ(ed.buffers.count(), 1);           // se cerro pese a estar modificado
+    CHECK_EQ(fileContent(fb.path), "BBB");     // los cambios NO se guardaron
+    CHECK(ed.state_ == State::Navegacion);     // transicion al unico
+    CHECK_EQ(ed.active().filename, fa.path);
 }
 
 TEST(buffers_save_unnamed_buffer_opens_save_as_filebrowser) {

@@ -284,6 +284,12 @@ private:
     // buffer se conserva vacío en lugar de eliminarse.
     void closeActiveBuffer(bool force = false);
 
+    // 'w' / Ctrl+W dentro del selector de buffers
+    // cierra el buffer bajo el cursor de la lista (no necesariamente el activo).
+    // 'w' bloquea si hay cambios sin guardar; 
+    // force (Ctrl+W) los descarta.
+    void closeBufferFromSelector(bool force = false);
+
     // Activa el buffer indicado por su índice interno.
     void activateBuffer(int idx);
 

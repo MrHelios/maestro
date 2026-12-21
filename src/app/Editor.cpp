@@ -821,6 +821,66 @@ void Editor::closeActiveBuffer(bool force) {
     }
 }
 
+// 'w' / Ctrl+W dentro del selector de buffers: cierra el buffer bajo
+// el cursor de la lista (orden MRU), que no es necesariamente el activo
+// El selector solo se abre con dos o mas buffers, 
+// asi que tras cerrar siempre queda al menos uno:
+void Editor::closeBufferFromSelector(bool force) {
+    sealTypingGroups();
+    invalidateWrapIndex();
+    resetPreferredVisualColumn();
+
+    const int pos = bufferSelectorIndex_;
+    // Datos del objetivo ANTES de cerrarlo: la referencia muere con el
+    // erase y el watcher/estado Git se liberan por path e id.
+    Buffer& target = buffers.atMruPosition(pos);
+    std::string oldPath = target.filename;
+    const int closedId = target.id;
+    const bool wasActive = (target.id == buffers.active().id);
+
+    const CloseResult cr = buffers.closeMruPosition(pos, force);
+    if (cr == CloseResult::ModifiedBlocked) {
+        setActionMessage("Buffer modificado: guarda con Ctrl+K s o restaura.", MessageKind::Warning);
+        return;  // se sigue en el selector: lista y activo no cambian
+    }
+
+    // El buffer se cerro de verdad: liberar su watcher y su estado Git.
+    unwatchFile(oldPath);
+    gitStates_.erase(closedId);
+    if (gitInspector_ && !oldPath.empty())
+        gitInspector_->forget(oldPath);
+    renderer_->invalidateCache();
+
+    if (buffers.count() > 1) {
+        // Quedan dos o mas: el selector sigue abierto.
+        // El cursor puede haber quedado pasado el final de la lista acortada.
+        if (bufferSelectorIndex_ >= buffers.count())
+            bufferSelectorIndex_ = buffers.count() - 1;
+        // Si se cerro el activo, el nuevo frente MRU pudo quedar con
+        // marcas basadas en un HEAD viejo: reinspeccionar.
+        if (wasActive) {
+            refreshGitForActiveBuffer(true);
+            // ESC en el selector restaura priorState_: hay que reconciliarlo
+            // con la seleccion del nuevo buffer activo (Seleccion si hay
+            // rango no vacio, Navegacion si no), sino cancelar puede dejar
+            // el modo inconsistente con la seleccion. El estado visible
+            // sigue siendo BufferSelector.
+            priorState_ = buffers.activateMruPosition(0)
+                              ? State::Seleccion
+                              : State::Navegacion;
+        }
+        setActionMessage("Buffer cerrado. Activo: " + active().displayName());
+        return;
+    }
+
+    // Queda un unico buffer: salir del selector y transicionar a el
+    // (el unico archivo abierto), como haria Enter sobre su fila.
+    const bool hasSelection = buffers.activateMruPosition(0);
+    state_ = hasSelection ? State::Seleccion : State::Navegacion;
+    refreshGitForActiveBuffer(true);
+    setActionMessage("Buffer cerrado. Activo: " + active().displayName());
+}
+
 void Editor::refreshGitForActiveBuffer(bool force) {
     if (!gitInspector_) return;
     Buffer& b = active();

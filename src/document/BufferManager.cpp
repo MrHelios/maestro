@@ -146,6 +146,52 @@ CloseResult BufferManager::closeActive(int rows, int cols, bool force) {
     return CloseResult::Removed;
 }
 
+// Precondiciones del selector: 
+// posicion valida dentro de la MRU y dos o mas buffers 
+// (el selector no se abre con uno solo, asi que
+// el caso ResetLast de closeActive nunca se da aca).
+CloseResult BufferManager::closeMruPosition(int pos, bool force) {
+    assert(pos >= 0 && pos < static_cast<int>(mru_.size()));
+    assert(buffers_.size() > 1);
+
+    const int id = mru_[static_cast<size_t>(pos)];
+    const int idx = indexOfId(id);
+    Buffer& b = buffers_[static_cast<size_t>(idx)];
+
+    // un buffer modificado no se puede cerrar sin force; misma regla que closeActive.
+    if (b.modified && !force) {
+        return CloseResult::ModifiedBlocked;
+    }
+
+    // El cerrado puede NO ser el activo (el cursor del selector arranca
+    // en la posicion 1 y puede moverse por toda la lista).
+    const bool wasActive = (mru_.front() == id);
+    buffers_.erase(buffers_.begin() + idx);
+    removeFromMru(id);
+    assert(!mru_.empty());
+    if (wasActive) {
+        // Se cerro el activo: el frente restante de la MRU pasa a serlo.
+        activateId(mru_.front());
+    } else if (idx < activeBuffer_) {
+        // El borraje de un indice anterior corrio los indices fisicos;
+        // el activo conserva su buffer pero su indice bajo uno.
+        activeBuffer_--;
+    }
+    return CloseResult::Removed;
+}
+
+Buffer& BufferManager::atMruPosition(int pos) {
+    assert(pos >= 0 && pos < static_cast<int>(mru_.size()));
+    return buffers_[static_cast<size_t>(
+        indexOfId(mru_[static_cast<size_t>(pos)]))];
+}
+
+const Buffer& BufferManager::atMruPosition(int pos) const {
+    assert(pos >= 0 && pos < static_cast<int>(mru_.size()));
+    return buffers_[static_cast<size_t>(
+        indexOfId(mru_[static_cast<size_t>(pos)]))];
+}
+
 bool BufferManager::activateIndex(int idx) {
     assert(idx >= 0 && idx < count());
     return activateId(buffers_[static_cast<size_t>(idx)].id);

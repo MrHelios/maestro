@@ -132,6 +132,15 @@ void Editor::handleBufferSelectorEvent(const InputEvent& event) {
             state_ = priorState_;
             setStatusMessage("");
             break;
+        // 'w' / Ctrl+W dentro del selector: cierran el buffer bajo el cursor.
+        // 'w' bloquea si hay cambios sin guardar; 
+        // Ctrl+W los descarta y cierra.
+        case InputEventType::ForceCloseBuffer:
+            closeBufferFromSelector(true);
+            break;
+        case InputEventType::InsertChar:
+            if (event.text == "w") closeBufferFromSelector(false);
+            break;
         // Cualquier otra tecla (i, j, k, a, c, x, p, Ctrl+K, ...) es no-op:
         // el selector es una pantalla modal y no deja filtrar nada.
         default:
