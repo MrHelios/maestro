@@ -22,8 +22,6 @@
 namespace renderertest {
 
 using testutil::stripAnsi;
-using testutil::colWidth;
-using testutil::contains;
 using testutil::validUtf8;
 
 // Monta un frame con el contenido dado y devuelve la secuencia ANSI.
@@ -157,11 +155,17 @@ inline std::string barFrame(const std::string& file, bool modified,
 inline int barVisibleCols(const std::string& frame) {
     std::string plain = stripAnsi(frame);
     size_t start = plain.find("\r\n");
-    if (start == std::string::npos) 
-        return colWidth(plain);
+    if (start == std::string::npos) {
+        int col = 0;
+        for (unsigned char c : plain) if ((c & 0xC0) != 0x80) col++;
+        return col;
+    }
 
     size_t end = plain.find('\r', start + 2);
-    return colWidth(plain.substr(start + 2, end - start - 2));
+    std::string bar = plain.substr(start + 2, end - start - 2);
+    int col = 0;
+    for (unsigned char c : bar) if ((c & 0xC0) != 0x80) col++;
+    return col;
 }
 
 // Caracteres UTF-8 CONSECUTIVOS (sin ASCII que separe): "éééé", "😀😀😀" y "———". 

@@ -64,8 +64,11 @@ int countOccurrences(const std::string& hay, const std::string& needle) {
 
 // Invariante central: ninguna fila visible del frame excede `width` columnas.
 void expectRowsWithinWidth(const std::string& frame, int width) {
-    for (const std::string& row : testutil::visibleRows(frame))
-        CHECK(testutil::colWidth(row) <= width);
+    for (const std::string& row : testutil::visibleRows(frame)) {
+        int col = 0;
+        for (unsigned char c : row) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
+    }
 }
 
 const std::string& accentForState(const TtyTheme& t, State s) {
@@ -232,7 +235,7 @@ TEST(fase_e_golden_status_todos_los_message_kinds) {
     for (MessageKind k : kinds) {
         Message m("m-kind", k, std::nullopt);
         std::string f = r.buildScreen(doc, cur, vp, "a.txt", false, makeChromeRequest(m, State::Navegacion));
-        CHECK(testutil::contains(testutil::stripAnsi(f), "m-kind"));
+        CHECK(testutil::stripAnsi(f).find("m-kind") != std::string::npos);
         expectRowsWithinWidth(f, vp.width);
     }
 
@@ -262,8 +265,8 @@ TEST(fase_e_golden_listas_bordes) {
     // Buffer: seleccionado inicio y fin visibles.
     std::string first = tr.buildBufferListScreen({"a.txt", "b.txt", "c.txt"}, 0, 0, width, content);
     std::string last = tr.buildBufferListScreen({"a.txt", "b.txt", "c.txt"}, 2, 0, width, content);
-    CHECK(testutil::contains(testutil::stripAnsi(first), "a.txt"));
-    CHECK(testutil::contains(testutil::stripAnsi(last), "c.txt"));
+    CHECK(testutil::stripAnsi(first).find("a.txt") != std::string::npos);
+    CHECK(testutil::stripAnsi(last).find("c.txt") != std::string::npos);
     CHECK(first != last);
     CHECK(first.find("\x1b[") != std::string::npos);  // CUP al item
     
@@ -271,10 +274,18 @@ TEST(fase_e_golden_listas_bordes) {
     expectRowsWithinWidth(last, width);
     // La fila seleccionada se rellena con espacios hasta el ancho del area.
     const auto firstRows = testutil::visibleRows(first);
-    CHECK_EQ(testutil::colWidth(firstRows.front()), width);
+    int col = 0;
+    for (unsigned char c : firstRows.front()) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, width);
+
     // La StatusBar (penúltima fila) también ocupa exactamente el ancho.
-    CHECK_EQ(testutil::colWidth(firstRows[firstRows.size() - 2]), width);
-    CHECK(testutil::colWidth(firstRows.back()) <= width);  // MessageBar
+    col = 0;
+    for (unsigned char c : firstRows[firstRows.size() - 2]) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, width);
+
+    col = 0;
+    for (unsigned char c : firstRows.back()) if ((c & 0xC0) != 0x80) col++;
+    CHECK(col <= width);  // MessageBar
 
     // File: vacía, y con scroll!=0 muestra la ventana correcta.
     std::string fEmpty = tr.buildFileListScreen({}, 0, 0, "/datos/proyecto", MessageBarData(""), width, content);
@@ -286,9 +297,9 @@ TEST(fase_e_golden_listas_bordes) {
     };
     std::string fScrolled = tr.buildFileListScreen(items, 2, 1, "/datos/proyecto", MessageBarData(""), width, content);
     std::string plain = testutil::stripAnsi(fScrolled);
-    CHECK(testutil::contains(plain, "b.txt"));
-    CHECK(testutil::contains(plain, "c.txt"));
-    CHECK(testutil::contains(plain, "d/"));
-    CHECK(!testutil::contains(plain, "a.txt"));
+    CHECK(plain.find("b.txt") != std::string::npos);
+    CHECK(plain.find("c.txt") != std::string::npos);
+    CHECK(plain.find("d/") != std::string::npos);
+    CHECK(!(plain.find("a.txt") != std::string::npos));
     expectRowsWithinWidth(fScrolled, width);
 }

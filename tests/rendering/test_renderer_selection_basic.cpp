@@ -37,15 +37,15 @@ TEST(rsel_no_selection) {
     // Sin seleccion no debe haber video inverso envolviendo al texto
     // del documento. (La barra de estado siempre usa video inverso,
     // por eso comprobamos que el texto en si no este "invertido".)
-    CHECK(!contains(out, ANSI_INV "hello"));
-    CHECK(contains(out, "hello world"));
+    CHECK(!(out.find(ANSI_INV "hello") != std::string::npos));
+    CHECK(out.find("hello world") != std::string::npos);
 }
 
 // Seleccion [0,5) de "hello world" -> "hello" en video inverso.
 TEST(rsel_single_line_selection) {
     std::string out = frame({"hello world"}, selAt({0, 0}, {0, 5}));
-    CHECK(contains(out, ANSI_INV "hello" ANSI_RESET));
-    CHECK(contains(out, " world"));
+    CHECK(out.find(ANSI_INV "hello" ANSI_RESET) != std::string::npos);
+    CHECK(out.find(" world") != std::string::npos);
 }
 
 // Seleccion desde (0,0) hasta (2,2) sobre:
@@ -55,10 +55,10 @@ TEST(rsel_single_line_selection) {
 // Debe invertir "hello", "world" y "fo".
 TEST(rsel_multiline_selection) {
     std::string out = frame({"hello", "world", "foo"}, selAt({0, 0}, {2, 2}));
-    CHECK(contains(out, ANSI_INV "hello" ANSI_RESET));
-    CHECK(contains(out, ANSI_INV "world" ANSI_RESET));
-    CHECK(contains(out, ANSI_INV "fo" ANSI_RESET));
-    CHECK(contains(out, "o\r\n")); // el resto de "foo" sin invertir
+    CHECK(out.find(ANSI_INV "hello" ANSI_RESET) != std::string::npos);
+    CHECK(out.find(ANSI_INV "world" ANSI_RESET) != std::string::npos);
+    CHECK(out.find(ANSI_INV "fo" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("o\r\n") != std::string::npos); // el resto de "foo" sin invertir
 }
 
 // Mismo rango pero seleccionado "hacia atras" (cursor < anchor).
@@ -66,53 +66,50 @@ TEST(rsel_reverse_direction) {
     std::string out = frame({"hello world"}, selAt({0, 5}, {0, 0}));
     // El resultado visual debe ser identico al de una seleccion hacia
     // delante: el renderer normaliza antes de dibujar.
-    CHECK(contains(out, ANSI_INV "hello" ANSI_RESET));
-    CHECK(contains(out, " world"));
+    CHECK(out.find(ANSI_INV "hello" ANSI_RESET) != std::string::npos);
+    CHECK(out.find(" world") != std::string::npos);
 }
 
 // anchor == position: no hay texto seleccionado.
 TEST(rsel_empty_selection) {
     std::string out = frame({"hello world"}, selAt({0, 2}, {0, 2}));
-
-    CHECK(!contains(out, ANSI_INV "hello"));
-    CHECK(contains(out, "hello world"));
+    CHECK(!(out.find(ANSI_INV "hello") != std::string::npos));
+    CHECK(out.find("hello world") != std::string::npos);
 }
 
 // Seleccion dentro de una linea: solo la parte media queda invertida.
 TEST(rsel_partial_line_edges) {
     std::string out = frame({"hello world"}, selAt({0, 6}, {0, 9}));
-
-    CHECK(!contains(out, ANSI_INV "hello"));
-    CHECK(contains(out, ANSI_INV "wor" ANSI_RESET));
-    CHECK(contains(out, "hello "));
-    CHECK(contains(out, "ld"));
+    CHECK(!(out.find(ANSI_INV "hello") != std::string::npos));
+    CHECK(out.find(ANSI_INV "wor" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("hello ") != std::string::npos);
+    CHECK(out.find("ld") != std::string::npos);
 }
 
 // Seleccion que termina mas alla del largo de la linea: se achica
 // al final real de la linea sin corromper el render.
 TEST(rsel_clamps_to_line_end) {
     std::string out = frame({"abc"}, selAt({0, 1}, {0, 99}));
-
-    CHECK(contains(out, ANSI_INV "bc" ANSI_RESET));
-    CHECK(contains(out, "a"));
+    CHECK(out.find(ANSI_INV "bc" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("a") != std::string::npos);
 }
 
 TEST(rsel_empty_line_marks_crossed_line_break) {
     // Atravesar una fila VACIA con la seleccion la marca sin ningun
     // simbolo: la fila completa se pinta en video inverso (espacios).
     std::string out = frame({"a", "", "b"}, selAt({0, 0}, {2, 1}));
-    CHECK(contains(out, std::string(ANSI_INV) + " "));
-    CHECK(!contains(out, ANSI_INV + std::string("\xc2\xb6")));
+    CHECK(out.find(std::string(ANSI_INV) + " ") != std::string::npos);
+    CHECK(!(out.find(ANSI_INV + std::string("\xc2\xb6")) != std::string::npos));
     CHECK_EQ(plainRow(out, 1).substr(0, 8), "     2  ");
     // Las filas con texto se seleccionan como siempre.
-    CHECK(contains(out, std::string(ANSI_INV) + "a" + ANSI_RESET));
-    CHECK(contains(out, std::string(ANSI_INV) + "b" + ANSI_RESET));
+    CHECK(out.find(std::string(ANSI_INV) + "a" + ANSI_RESET) != std::string::npos);
+    CHECK(out.find(std::string(ANSI_INV) + "b" + ANSI_RESET) != std::string::npos);
 }
 
 TEST(rsel_empty_line_not_in_selection_no_mark) {
     // La fila vacia no cae dentro de la seleccion: sin marca alguna.
     std::string out = frame({"a", "", "b"}, selAt({0, 0}, {0, 1}));
-    CHECK(!contains(out, std::string(ANSI_INV) + " "));
+    CHECK(!(out.find(std::string(ANSI_INV) + " ") != std::string::npos));
     CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
@@ -120,7 +117,7 @@ TEST(rsel_empty_line_collapsed_no_mark) {
     // anchor == position en la fila vacia: nada seleccionado, sin marca y
     // la fila queda limpia.
     std::string out = frame({"a", "", "b"}, selAt({1, 0}, {1, 0}));
-    CHECK(!contains(out, std::string(ANSI_INV) + " "));
+    CHECK(!(out.find(std::string(ANSI_INV) + " ") != std::string::npos));
     CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
@@ -128,7 +125,7 @@ TEST(rsel_empty_line_as_end_no_mark) {
     // La seleccion termina en el INICIO de la fila vacia: su salto no quedo
     // incluido, asi que no se marca.
     std::string out = frame({"a", "", "b"}, selAt({0, 1}, {1, 0}));
-    CHECK(!contains(out, std::string(ANSI_INV) + " "));
+    CHECK(!(out.find(std::string(ANSI_INV) + " ") != std::string::npos));
     CHECK_EQ(plainRow(out, 1), "     2  ");
 }
 
@@ -136,7 +133,7 @@ TEST(rsel_empty_line_as_start_marks) {
     // La seleccion ARRANCA en la fila vacia y cruza hacia abajo: su salto
     // queda incluido y se marca en video inverso, sin simbolo.
     std::string out = frame({"a", "", "b"}, selAt({1, 0}, {2, 1}));
-    CHECK(contains(out, std::string(ANSI_INV) + " "));
-    CHECK(!contains(out, ANSI_INV + std::string("\xc2\xb6")));
+    CHECK(out.find(std::string(ANSI_INV) + " ") != std::string::npos);
+    CHECK(!(out.find(ANSI_INV + std::string("\xc2\xb6")) != std::string::npos));
     CHECK_EQ(plainRow(out, 1).substr(0, 8), "     2  ");
 }

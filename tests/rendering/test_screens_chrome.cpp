@@ -44,9 +44,7 @@
 namespace {
 
 using testutil::stripAnsi;
-using testutil::colWidth;
 using testutil::visibleRows;
-using testutil::startsWith;
 
 // Pares de filas del chrome (StatusBar superior + MessageBar).
 struct BarRows {
@@ -234,13 +232,17 @@ TEST(screens_integration_same_background_across_screens) {
     for (const std::string& frame : screens) {
         CHECK(frame.find(std::string(kStatusBarStyle)) != std::string::npos);
         // El texto fijo (ya sin ANSI) llena todo el ancho con ese fondo.
-        CHECK_EQ(colWidth(barOf(frame).fixed), width);
+        int col = 0;
+        for (unsigned char c : barOf(frame).fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, width);
     }
 
     // El MessageBar no lleva el fondo del StatusBar (sin relleno de ancho
     // completo: solo su contenido + paddings).
     for (const std::string& frame : screens) {
-        CHECK(colWidth(barOf(frame).message) <= width);
+        int col = 0;
+        for (unsigned char c : barOf(frame).message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
     }
 }
 
@@ -255,8 +257,8 @@ TEST(screens_integration_same_padding_across_screens) {
           frameFile(content, width)})
     {
         BarRows r = barOf(frame);
-        CHECK(startsWith(r.fixed, pad));
-        CHECK(startsWith(r.message, pad));
+        CHECK(r.fixed.size() >= pad.size() && r.fixed.compare(0, pad.size(), pad) == 0);
+        CHECK(r.message.size() >= pad.size() && r.message.compare(0, pad.size(), pad) == 0);
     }
 }
 
@@ -272,8 +274,12 @@ TEST(screens_integration_same_resize_behavior_across_screens) {
 
             for (const std::string& frame : {a, b, c}) {
                 BarRows r = barOf(frame);
-                CHECK_EQ(colWidth(r.fixed), width);
-                CHECK(colWidth(r.message) <= width);
+                int col = 0;
+                for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+                CHECK_EQ(col, width);
+                col = 0;
+                for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+                CHECK(col <= width);
             }
         }
     }
@@ -332,8 +338,11 @@ TEST(screens_saveas_screen_truncates_long_input_to_width) {
     // el MessageBar se trunco al ancho, pero el prefijo del input sigue visible.
     CHECK(plain.find(std::string(200, 'x')) == std::string::npos);
     CHECK(plain.find("Nombre del Archivo: ") != std::string::npos);
-    for (const std::string& row : visibleRows(frame))
-        CHECK(colWidth(row) <= width);
+    for (const std::string& row : visibleRows(frame)) {
+        int col = 0;
+        for (unsigned char c : row) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
+    }
 }
 
 TEST(screens_saveas_screen_accent_role_is_guardar) {

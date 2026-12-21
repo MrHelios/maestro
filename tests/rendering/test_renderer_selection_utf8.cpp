@@ -29,53 +29,53 @@ using namespace renderertest;
 
 TEST(rutf8_cafe_c) {
     std::string out = frame({cafe}, selAt({0, 0}, {0, 1}));
-    CHECK(contains(out, ANSI_INV "c" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "c" ANSI_RESET) != std::string::npos);
     // El resto ("afé") queda sin invertir.
-    CHECK(!contains(out, ANSI_INV "f"));
+    CHECK(!(out.find(ANSI_INV "f") != std::string::npos));
 }
 
 TEST(rutf8_cafe_e) {
     std::string out = frame({cafe}, selAt({0, 3}, {0, 5}));
-    CHECK(contains(out, ANSI_INV "\xc3\xa9" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "a"));
+    CHECK(out.find(ANSI_INV "\xc3\xa9" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "a") != std::string::npos));
 }
 
 TEST(rutf8_cafe_fe) {
     std::string out = frame({cafe}, selAt({0, 2}, {0, 5}));
-    CHECK(contains(out, ANSI_INV "f\xc3\xa9" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "a\xc3\xa9"));
+    CHECK(out.find(ANSI_INV "f\xc3\xa9" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "a\xc3\xa9") != std::string::npos));
 }
 
 TEST(rutf8_cafe_all) {
     std::string out = frame({cafe}, selAt({0, 0}, {0, 5}));
-    CHECK(contains(out, ANSI_INV "caf\xc3\xa9" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "caf\xc3\xa9" ANSI_RESET) != std::string::npos);
 }
 
 TEST(rutf8_dash_only) {
     // Solo el "—" (bytes 3..5, una columna visual 3).
     std::string out = frame({dash}, selAt({0, 3}, {0, 6}));
-    CHECK(contains(out, ANSI_INV "\xe2\x80\x94" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "c\xe2\x80\x94"));
+    CHECK(out.find(ANSI_INV "\xe2\x80\x94" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "c\xe2\x80\x94") != std::string::npos));
 }
 
 TEST(rutf8_dash_cdashd) {
     // "c—d": empieza en 'c' (byte 2, col 2) y termina tras 'd' (byte 7, col 5).
     std::string out = frame({dash}, selAt({0, 2}, {0, 7}));
-    CHECK(contains(out, ANSI_INV "c\xe2\x80\x94" "d" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "c\xe2\x80\x94" "d" ANSI_RESET) != std::string::npos);
 }
 
 TEST(rutf8_dash_across) {
     // Desde antes del "—" hasta despues: empieza al inicio (byte 0) y
     // termina tras el "—" (byte 6, col 4).
     std::string out = frame({dash}, selAt({0, 0}, {0, 6}));
-    CHECK(contains(out, ANSI_INV "abc\xe2\x80\x94" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "abc\xe2\x80\x94" ANSI_RESET) != std::string::npos);
 }
 
 TEST(rutf8_emoji_only) {
     // Solamente el "😀" (bytes 3..6, una columna visual 3).
     std::string out = frame({emoji}, selAt({0, 3}, {0, 7}));
-    CHECK(contains(out, ANSI_INV "\xf0\x9f\x98\x80" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "c\xf0\x9f\x98\x80"));
+    CHECK(out.find(ANSI_INV "\xf0\x9f\x98\x80" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "c\xf0\x9f\x98\x80") != std::string::npos));
 }
 
 TEST(rutf8_reverse_same_as_forward) {
@@ -85,8 +85,8 @@ TEST(rutf8_reverse_same_as_forward) {
     std::string rev = frame({abcedef}, selAt({0, 7}, {0, 3}));
 
     // Ambos deben invertir exactamente "éde".
-    CHECK(contains(fwd, ANSI_INV "\xc3\xa9" "de" ANSI_RESET));
-    CHECK(contains(rev, ANSI_INV "\xc3\xa9" "de" ANSI_RESET));
+    CHECK(fwd.find(ANSI_INV "\xc3\xa9" "de" ANSI_RESET) != std::string::npos);
+    CHECK(rev.find(ANSI_INV "\xc3\xa9" "de" ANSI_RESET) != std::string::npos);
     // Y el resultado visual completo debe ser identico.
     CHECK_EQ(fwd, rev);
 }
@@ -96,9 +96,9 @@ TEST(rutf8_reverse_same_as_forward) {
 TEST(rutf8_reverse_inverts_whole_multibyte) {
     std::string rev = frame({abcedef}, selAt({0, 7}, {0, 3}));
     // El bloque invertido es exactamente "éde" (los 2 bytes del "é" y "de").
-    CHECK(contains(rev, ANSI_INV "\xc3\xa9" "de" ANSI_RESET));
+    CHECK(rev.find(ANSI_INV "\xc3\xa9" "de" ANSI_RESET) != std::string::npos);
     // No debe invertir un byte suelto del "é" (p.ej. solo el continuacion).
-    CHECK(!contains(rev, ANSI_INV "\xa9" "de" ANSI_RESET));
+    CHECK(!(rev.find(ANSI_INV "\xa9" "de" ANSI_RESET) != std::string::npos));
 }
 
 // Seleccion MULTILINEA con UTF-8. Documento de 3 lineas:
@@ -109,9 +109,9 @@ TEST(rutf8_within_one_line) {
     // Seleccion dentro de una sola linea: solo "café" en l0 queda invertido.
     std::vector<std::string> lines = {"hola café","mañana — test","😀 mundo"};
     std::string out = frame(lines, selAt({0, 5}, {0, 10}));
-    CHECK(contains(out, ANSI_INV "café" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "café" ANSI_RESET) != std::string::npos);
     // "hola " queda sin invertir.
-    CHECK(!contains(out, ANSI_INV "hola "));
+    CHECK(!(out.find(ANSI_INV "hola ") != std::string::npos));
 }
 
 // Desde el inicio de l0 (ASCII) hasta "mañana —" en l1 
@@ -120,8 +120,8 @@ TEST(rutf8_within_one_line) {
 TEST(rutf8_from_ascii_to_utf8) {
     std::vector<std::string> lines = {"hola café","mañana — test","unused"};
     std::string out = frame(lines, selAt({0, 0}, {1, 10}));
-    CHECK(contains(out, ANSI_INV "hola café" ANSI_RESET));
-    CHECK(contains(out, ANSI_INV "mañana —" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "hola café" ANSI_RESET) != std::string::npos);
+    CHECK(out.find(ANSI_INV "mañana —" ANSI_RESET) != std::string::npos);
 }
 
 // Desde "café" (l0) pasando por toda l1 hasta "😀" (l2)
@@ -130,12 +130,12 @@ TEST(rutf8_line_to_another) {
     std::vector<std::string> lines = {"hola café","mañana — test","😀 mundo"};
     std::string out = frame(lines, selAt({0, 5}, {2, 4}));
     // l0: desde "café" al final.
-    CHECK(contains(out, ANSI_INV "café" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "café" ANSI_RESET) != std::string::npos);
     // l1: linea intermedia, entera.
-    CHECK(contains(out, ANSI_INV "mañana — test" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "mañana — test" ANSI_RESET) != std::string::npos);
     // l2: solo "😀", dejando " mundo" sin invertir.
-    CHECK(contains(out, ANSI_INV "😀" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "😀 mundo"));
+    CHECK(out.find(ANSI_INV "😀" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "😀 mundo") != std::string::npos));
 }
 
 // Seleccion MULTILINEA que empieza en MITAD de la primera linea y termina en MITAD de la tercera.
@@ -157,14 +157,14 @@ TEST(rutf8_mid_first_to_mid_third) {
     // l0: la 'c' queda sin invertir 
     // (pero con el estilo de "fila actual", que se cierra con reset antes del bloque invertido), 
     // "afé" (bytes 1..5, incl. é) invertido.
-    CHECK(contains(out, "c" ANSI_RESET ANSI_INV "afé" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "café"));
+    CHECK(out.find("c" ANSI_RESET ANSI_INV "afé" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "café") != std::string::npos));
     // l1: linea intermedia invertida entera.
-    CHECK(contains(out, ANSI_INV "mañana" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "mañana" ANSI_RESET) != std::string::npos);
     // l2: "— m" (bytes 0..4, incl. — de 3 bytes) invertido, "undo" no.
-    CHECK(contains(out, ANSI_INV "— m" ANSI_RESET));
-    CHECK(contains(out, "undo"));
-    CHECK(!contains(out, ANSI_INV "— mundo"));
+    CHECK(out.find(ANSI_INV "— m" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("undo") != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "— mundo") != std::string::npos));
 }
 
 // Misma seleccion "hacia atras" (cursor < anchor): 
@@ -183,11 +183,11 @@ TEST(rutf8_cafe_accent) {
     std::string out = selCurFrame("caf\xc3\xa9", 5, selAt({0, 3}, {0, 5}));
 
     // No corta bytes: el bloque es el "é" completo, no un byte suelto.
-    CHECK(contains(out, ANSI_INV "\xc3\xa9" ANSI_RESET));
+    CHECK(out.find(ANSI_INV "\xc3\xa9" ANSI_RESET) != std::string::npos);
     // Empieza DESPUES de "caf" (que no esta invertido; lleva el estilo de
     // "fila actual", cerrado con reset antes del bloque invertido).
-    CHECK(contains(out, "caf" ANSI_RESET ANSI_INV));
-    CHECK(!contains(out, ANSI_INV "caf"));
+    CHECK(out.find("caf" ANSI_RESET ANSI_INV) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "caf") != std::string::npos));
     // Columna final del cursor: tras é (visual 4) -> 1;5H.
     CHECK_EQ(cursorVisibleCol(out), 5);
 }
@@ -205,11 +205,11 @@ TEST(rutf8_mixed_em_dash_emoji) {
     // Columnas visuales: abcd=0,1,2,3 ; —=4 ; 😀=5 ; def=6,7,8.
     const std::string line = "abc\xe2\x80\x94\xf0\x9f\x98\x80" "def";
     std::string out = selCurFrame(line, 10, selAt({0, 3}, {0, 10}));
-    CHECK(contains(out, ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET));
-    CHECK(contains(out, "abc" ANSI_RESET ANSI_INV));
-    CHECK(contains(out, std::string(ANSI_RESET) + kCurrentLineStyle + "def"));
-    CHECK(!contains(out, ANSI_INV "abc"));
-    CHECK(!contains(out, ANSI_INV "def"));
+    CHECK(out.find(ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("abc" ANSI_RESET ANSI_INV) != std::string::npos);
+    CHECK(out.find(std::string(ANSI_RESET) + kCurrentLineStyle + "def") != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "abc") != std::string::npos));
+    CHECK(!(out.find(ANSI_INV "def") != std::string::npos));
     CHECK_EQ(cursorVisibleCol(out), 7);
 }
 
@@ -218,9 +218,9 @@ TEST(rutf8_mixed_start_only) {
     const std::string line = "abc\xe2\x80\x94\xf0\x9f\x98\x80" "def";
     std::string out = selCurFrame(line, 6, selAt({0, 3}, {0, 6}));
 
-    CHECK(contains(out, ANSI_INV "\xe2\x80\x94" ANSI_RESET));
-    CHECK(!contains(out, ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80"));
-    CHECK(!contains(out, ANSI_INV "\xf0\x9f\x98\x80"));  // emoji no invertido
+    CHECK(out.find(ANSI_INV "\xe2\x80\x94" ANSI_RESET) != std::string::npos);
+    CHECK(!(out.find(ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80") != std::string::npos));
+    CHECK(!(out.find(ANSI_INV "\xf0\x9f\x98\x80") != std::string::npos));  // emoji no invertido
     CHECK_EQ(cursorVisibleCol(out), 5);   // tras — (visual 4) -> 1;5H
 }
 
@@ -229,9 +229,9 @@ TEST(rutf8_mixed_reverse_direction) {
     const std::string line = "abc\xe2\x80\x94\xf0\x9f\x98\x80" "def";
     std::string out = selCurFrame(line, 3, selAt({0, 10}, {0, 3}));
 
-    CHECK(contains(out, ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET));
-    CHECK(contains(out, "abc" ANSI_RESET ANSI_INV));
-    CHECK(contains(out, std::string(ANSI_RESET) + kCurrentLineStyle + "def"));
+    CHECK(out.find(ANSI_INV "\xe2\x80\x94\xf0\x9f\x98\x80" ANSI_RESET) != std::string::npos);
+    CHECK(out.find("abc" ANSI_RESET ANSI_INV) != std::string::npos);
+    CHECK(out.find(std::string(ANSI_RESET) + kCurrentLineStyle + "def") != std::string::npos);
     CHECK_EQ(cursorVisibleCol(out), 4);   // cursor en el anchor (byte 3)
 }
 

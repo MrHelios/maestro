@@ -74,8 +74,6 @@
 
 namespace {
 
-using testutil::contains;
-
 namespace Ansi {
     constexpr const char* CURSOR_SHOW   = "\x1b[?25h";
     constexpr const char* CURSOR_HIDE   = "\x1b[?25l";
@@ -117,10 +115,10 @@ TEST(renderer_busqueda_posiciona_cursor_en_messagebar) {
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
     std::string docSeq = cursorMoveSeq(doc, cur, vp);
     std::string mbarSeq = messageBarSeq(chrome.message, vp);
-    CHECK(!contains(frame, docSeq));
-    CHECK(contains(frame, mbarSeq));
-    CHECK(contains(frame, Ansi::CURSOR_SHOW));
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(!(frame.find(docSeq) != std::string::npos));
+    CHECK(frame.find(mbarSeq) != std::string::npos);
+    CHECK(frame.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(renderer_busqueda_navegacion_sigue_posicionando_cursor) {
@@ -132,8 +130,8 @@ TEST(renderer_busqueda_navegacion_sigue_posicionando_cursor) {
     ChromeRequest chrome = makeChromeRequest("", State::Navegacion);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
     std::string seq = cursorMoveSeq(doc, cur, vp);
-    CHECK(contains(frame, seq));
-    CHECK(contains(frame, Ansi::CURSOR_SHOW));
+    CHECK(frame.find(seq) != std::string::npos);
+    CHECK(frame.find(Ansi::CURSOR_SHOW) != std::string::npos);
 }
 
 TEST(renderer_busqueda_highlight_sigue_apareciendo) {
@@ -147,10 +145,10 @@ TEST(renderer_busqueda_highlight_sigue_apareciendo) {
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
     ChromeRequest chrome = makeChromeRequest(prompt, State::Busqueda);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, hl);
-    CHECK(contains(frame, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(frame.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos);
     // El cursor sigue en el MessageBar aunque haya highlight en el contenido.
-    CHECK(contains(frame, messageBarSeq(chrome.message, vp)));
-    CHECK(contains(frame, Ansi::CURSOR_SHOW));
+    CHECK(frame.find(messageBarSeq(chrome.message, vp)) != std::string::npos);
+    CHECK(frame.find(Ansi::CURSOR_SHOW) != std::string::npos);
 }
 
 TEST(renderer_busqueda_diff_posiciona_cursor_en_messagebar) {
@@ -164,25 +162,25 @@ TEST(renderer_busqueda_diff_posiciona_cursor_en_messagebar) {
     ChromeRequest chromeNav = makeChromeRequest("", State::Navegacion);
     // prime cache with Navegacion
     std::string f1 = r.buildDiffFrame(doc, cur, vp, "t", false, chromeNav, std::nullopt, std::nullopt);
-    CHECK(contains(f1, Ansi::CURSOR_SHOW));
+    CHECK(f1.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     // diff a Busqueda mueve el cursor al MessageBar (no lo oculta)
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
     ChromeRequest chrome = makeChromeRequest(prompt, State::Busqueda);
     std::string f2 = r.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, hl);
     std::string docSeq = cursorMoveSeq(doc, cur, vp);
-    CHECK(!contains(f2, docSeq));
-    CHECK(contains(f2, messageBarSeq(chrome.message, vp)));
-    CHECK(contains(f2, Ansi::CURSOR_SHOW));
-    CHECK(contains(f2, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(!(f2.find(docSeq) != std::string::npos));
+    CHECK(f2.find(messageBarSeq(chrome.message, vp)) != std::string::npos);
+    CHECK(f2.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(f2.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos);
     
     // also test fresh Busqueda diff (cache miss path)
     TtyRenderer r2;
     std::string f3 = r2.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, hl);
-    CHECK(!contains(f3, docSeq));
-    CHECK(contains(f3, messageBarSeq(chrome.message, vp)));
-    CHECK(contains(f3, Ansi::CURSOR_SHOW));
-    CHECK(contains(f3, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(!(f3.find(docSeq) != std::string::npos));
+    CHECK(f3.find(messageBarSeq(chrome.message, vp)) != std::string::npos);
+    CHECK(f3.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(f3.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos);
 }
 
 TEST(renderer_busqueda_transicion_messagebar_y_documento) {
@@ -196,32 +194,32 @@ TEST(renderer_busqueda_transicion_messagebar_y_documento) {
     std::optional<Selection> hl = sel;
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
     std::string fNav1 = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(fNav1, Ansi::CURSOR_SHOW));
+    CHECK(fNav1.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     ChromeRequest chromeBus = makeChromeRequest(prompt, State::Busqueda);
     std::string fBus = r.buildScreen(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl);
-    CHECK(contains(fBus, Ansi::CURSOR_SHOW));
-    CHECK(contains(fBus, messageBarSeq(chromeBus.message, vp)));
-    CHECK(contains(fBus, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(fBus.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(fBus.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
+    CHECK(fBus.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos);
     
     std::string fNav2 = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(fNav2, Ansi::CURSOR_SHOW));
+    CHECK(fNav2.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     std::string seq = cursorMoveSeq(doc, cur, vp);
-    CHECK(contains(fNav2, seq));
+    CHECK(fNav2.find(seq) != std::string::npos);
     
     // diff version of transition
     TtyRenderer rd;
     std::string d1 = rd.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(d1, Ansi::CURSOR_SHOW));
+    CHECK(d1.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     std::string d2 = rd.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl);
-    CHECK(contains(d2, Ansi::CURSOR_SHOW));
-    CHECK(contains(d2, messageBarSeq(chromeBus.message, vp)));
+    CHECK(d2.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d2.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
     
     std::string d3 = rd.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(d3, Ansi::CURSOR_SHOW));
-    CHECK(contains(d3, seq));
+    CHECK(d3.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d3.find(seq) != std::string::npos);
 }
 
 TEST(renderer_busqueda_diff_cache_con_modificacion) {
@@ -236,25 +234,25 @@ TEST(renderer_busqueda_diff_cache_con_modificacion) {
     ChromeRequest chromeBus = makeChromeRequest(prompt, State::Busqueda);
     TtyRenderer rd;
     std::string d1 = rd.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(d1, Ansi::CURSOR_SHOW));
+    CHECK(d1.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     std::string d2 = rd.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl);
-    CHECK(contains(d2, Ansi::CURSOR_SHOW));
-    CHECK(contains(d2, messageBarSeq(chromeBus.message, vp)));
-    CHECK(contains(d2, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(d2.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d2.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
+    CHECK(d2.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos);
     
     doc.restore({"hola mundo X"});
     std::string d3 = rd.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(d3, Ansi::CURSOR_SHOW));
-    CHECK(contains(d3, "hola mundo X"));
-    CHECK(!contains(d3, std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET));
+    CHECK(d3.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d3.find("hola mundo X") != std::string::npos);
+    CHECK(!(d3.find(std::string(Ansi::HIGHLIGHT_BG) + "hola" + Ansi::RESET) != std::string::npos));
     
     std::string seq = cursorMoveSeq(doc, cur, vp);
-    CHECK(contains(d3, seq));
+    CHECK(d3.find(seq) != std::string::npos);
     
     TtyRenderer ref;
     std::string expected = ref.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(d3, "hola mundo X"));
+    CHECK(d3.find("hola mundo X") != std::string::npos);
 }
 
 TEST(renderer_busqueda_navegacion_cursor_steady) {
@@ -265,8 +263,8 @@ TEST(renderer_busqueda_navegacion_cursor_steady) {
     ChromeRequest chrome = makeChromeRequest("", State::Navegacion);
     
     std::string f = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(f, Ansi::CURSOR_STEADY));
-    CHECK(!contains(f, Ansi::CURSOR_BLINK));
+    CHECK(f.find(Ansi::CURSOR_STEADY) != std::string::npos);
+    CHECK(!(f.find(Ansi::CURSOR_BLINK) != std::string::npos));
 }
 
 TEST(renderer_busqueda_interaccion_cursor_blinking) {
@@ -277,8 +275,8 @@ TEST(renderer_busqueda_interaccion_cursor_blinking) {
     ChromeRequest chrome = makeChromeRequest("", State::Interaccion);
     
     std::string f = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(f, Ansi::CURSOR_BLINK));
-    CHECK(!contains(f, Ansi::CURSOR_STEADY));
+    CHECK(f.find(Ansi::CURSOR_BLINK) != std::string::npos);
+    CHECK(!(f.find(Ansi::CURSOR_STEADY) != std::string::npos));
 }
 
 TEST(renderer_busqueda_seleccion_cursor_steady) {
@@ -290,8 +288,8 @@ TEST(renderer_busqueda_seleccion_cursor_steady) {
     ChromeRequest chrome = makeChromeRequest("", State::Seleccion);
     
     std::string f = r.buildScreen(doc, cur, vp, "t", false, chrome, sel, std::nullopt);
-    CHECK(contains(f, Ansi::CURSOR_STEADY));
-    CHECK(!contains(f, Ansi::CURSOR_BLINK));
+    CHECK(f.find(Ansi::CURSOR_STEADY) != std::string::npos);
+    CHECK(!(f.find(Ansi::CURSOR_BLINK) != std::string::npos));
 }
 
 TEST(renderer_busqueda_interaccion_diff_blinking) {
@@ -303,11 +301,11 @@ TEST(renderer_busqueda_interaccion_diff_blinking) {
     ChromeRequest chromeBus = makeChromeRequest("", State::Interaccion);
     
     std::string f1 = r.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(f1, Ansi::CURSOR_STEADY));
+    CHECK(f1.find(Ansi::CURSOR_STEADY) != std::string::npos);
     
     std::string f2 = r.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, std::nullopt);
-    CHECK(contains(f2, Ansi::CURSOR_BLINK));
-    CHECK(!contains(f2, Ansi::CURSOR_STEADY));
+    CHECK(f2.find(Ansi::CURSOR_BLINK) != std::string::npos);
+    CHECK(!(f2.find(Ansi::CURSOR_STEADY) != std::string::npos));
 }
 
 TEST(renderer_busqueda_navegacion_diff_steady_after_interaccion) {
@@ -319,11 +317,11 @@ TEST(renderer_busqueda_navegacion_diff_steady_after_interaccion) {
     ChromeRequest chromeBus = makeChromeRequest("", State::Interaccion);
     
     std::string f1 = r.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, std::nullopt);
-    CHECK(contains(f1, Ansi::CURSOR_BLINK));
+    CHECK(f1.find(Ansi::CURSOR_BLINK) != std::string::npos);
     
     std::string f2 = r.buildDiffFrame(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(f2, Ansi::CURSOR_STEADY));
-    CHECK(!contains(f2, Ansi::CURSOR_BLINK));
+    CHECK(f2.find(Ansi::CURSOR_STEADY) != std::string::npos);
+    CHECK(!(f2.find(Ansi::CURSOR_BLINK) != std::string::npos));
 }
 
 TEST(renderer_busqueda_documento_vacio_no_falla){
@@ -335,31 +333,31 @@ TEST(renderer_busqueda_documento_vacio_no_falla){
     
     std::string fNav = r.buildScreen(doc, cur, vp, "t", false, chromeN, std::nullopt, std::nullopt);
     CHECK(!fNav.empty());
-    CHECK(contains(fNav, Ansi::CURSOR_SHOW));
-    CHECK(contains(fNav, Ansi::CURSOR_STEADY));
-    CHECK(!contains(fNav, std::string(Ansi::HIGHLIGHT_BG) + "hola"));
+    CHECK(fNav.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(fNav.find(Ansi::CURSOR_STEADY) != std::string::npos);
+    CHECK(!(fNav.find(std::string(Ansi::HIGHLIGHT_BG) + "hola") != std::string::npos));
     
     std::string seq = cursorMoveSeq(doc, cur, vp);
-    CHECK(contains(fNav, seq));
+    CHECK(fNav.find(seq) != std::string::npos);
     
     Message prompt{std::string("Find: "), MessageKind::Prompt, std::nullopt};
     ChromeRequest chromeBus = makeChromeRequest(prompt, State::Busqueda);
     std::string fBus = r.buildScreen(doc, cur, vp, "t", false, chromeBus, std::nullopt, std::nullopt);
     CHECK(!fBus.empty());
-    CHECK(contains(fBus, Ansi::CURSOR_SHOW));
-    CHECK(contains(fBus, Ansi::CURSOR_BLINK));
-    CHECK(contains(fBus, messageBarSeq(chromeBus.message, vp)));
-    CHECK(!contains(fBus, seq));
+    CHECK(fBus.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(fBus.find(Ansi::CURSOR_BLINK) != std::string::npos);
+    CHECK(fBus.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
+    CHECK(!(fBus.find(seq) != std::string::npos));
     
     TtyRenderer rd;
     std::string d1 = rd.buildDiffFrame(doc, cur, vp, "t", false, chromeN, std::nullopt, std::nullopt);
     CHECK(!d1.empty());
-    CHECK(contains(d1, Ansi::CURSOR_SHOW));
+    CHECK(d1.find(Ansi::CURSOR_SHOW) != std::string::npos);
     
     std::string d2 = rd.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, std::nullopt);
     CHECK(!d2.empty());
-    CHECK(contains(d2, Ansi::CURSOR_SHOW));
-    CHECK(contains(d2, messageBarSeq(chromeBus.message, vp)));
+    CHECK(d2.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d2.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
 }
 
 TEST(renderer_busqueda_cursor_fuera_viewport_seguro) {
@@ -386,8 +384,8 @@ TEST(renderer_busqueda_cursor_fuera_viewport_seguro) {
         std::nullopt, std::nullopt
     );
     CHECK(!fNav.empty());
-    CHECK(!contains(fNav, Ansi::CURSOR_SHOW));
-    CHECK(contains(fNav, Ansi::CURSOR_HIDE));
+    CHECK(!(fNav.find(Ansi::CURSOR_SHOW) != std::string::npos));
+    CHECK(fNav.find(Ansi::CURSOR_HIDE) != std::string::npos);
 
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
     ChromeRequest chromeBus = makeChromeRequest(prompt, State::Busqueda);
@@ -398,9 +396,9 @@ TEST(renderer_busqueda_cursor_fuera_viewport_seguro) {
     // Aunque el cursor del documento esté fuera del viewport, el cursor del
     // MessageBar sigue visible (no depende del viewport del documento).
     CHECK(!fBus.empty());
-    CHECK(contains(fBus, Ansi::CURSOR_SHOW));
-    CHECK(contains(fBus, Ansi::CURSOR_BLINK));
-    CHECK(contains(fBus, messageBarSeq(chromeBus.message, vp)));
+    CHECK(fBus.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(fBus.find(Ansi::CURSOR_BLINK) != std::string::npos);
+    CHECK(fBus.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
 
     TtyRenderer rd;
     std::string d1 = rd.buildDiffFrame(
@@ -408,15 +406,15 @@ TEST(renderer_busqueda_cursor_fuera_viewport_seguro) {
         std::nullopt, std::nullopt
     );
     CHECK(!d1.empty());
-    CHECK(!contains(d1, Ansi::CURSOR_SHOW));
+    CHECK(!(d1.find(Ansi::CURSOR_SHOW) != std::string::npos));
 
     std::string d2 = rd.buildDiffFrame(
         doc, cur, vp, "t", false, chromeBus,
         std::nullopt, std::nullopt
     );
     CHECK(!d2.empty());
-    CHECK(contains(d2, Ansi::CURSOR_SHOW));
-    CHECK(contains(d2, messageBarSeq(chromeBus.message, vp)));
+    CHECK(d2.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(d2.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
 }
 
 TEST(renderer_busqueda_resaltado_multilinea){
@@ -429,29 +427,29 @@ TEST(renderer_busqueda_resaltado_multilinea){
     std::optional<Selection> hl = sel;
     std::string fSel = r.buildScreen(doc, cur, vp, "t", false, makeChromeRequest("", State::Seleccion), hl, std::nullopt);
     CHECK(!fSel.empty());
-    CHECK(contains(fSel, Ansi::HIGHLIGHT_BG));
-    CHECK(contains(fSel, std::string(Ansi::HIGHLIGHT_BG) + "la mundo" + Ansi::RESET));
-    CHECK(contains(fSel, std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET));
+    CHECK(fSel.find(Ansi::HIGHLIGHT_BG) != std::string::npos);
+    CHECK(fSel.find(std::string(Ansi::HIGHLIGHT_BG) + "la mundo" + Ansi::RESET) != std::string::npos);
+    CHECK(fSel.find(std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET) != std::string::npos);
     
     Message promptBusMsg{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
     ChromeRequest chromeBus = makeChromeRequest(promptBusMsg, State::Busqueda);
     std::string fBus = r.buildScreen(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl);
     CHECK(!fBus.empty());
-    CHECK(contains(fBus, Ansi::HIGHLIGHT_BG));
-    CHECK(contains(fBus, std::string(Ansi::HIGHLIGHT_BG) + "la mundo" + Ansi::RESET));
-    CHECK(contains(fBus, std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET));
-    CHECK(contains(fBus, Ansi::CURSOR_SHOW));
-    CHECK(contains(fBus, messageBarSeq(chromeBus.message, vp)));
+    CHECK(fBus.find(Ansi::HIGHLIGHT_BG) != std::string::npos);
+    CHECK(fBus.find(std::string(Ansi::HIGHLIGHT_BG) + "la mundo" + Ansi::RESET) != std::string::npos);
+    CHECK(fBus.find(std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET) != std::string::npos);
+    CHECK(fBus.find(Ansi::CURSOR_SHOW) != std::string::npos);
+    CHECK(fBus.find(messageBarSeq(chromeBus.message, vp)) != std::string::npos);
     
     Selection sel2; sel2.anchor={0,2}; sel2.position={2,4};
     std::optional<Selection> hl2 = sel2;
     std::string fMulti3 = r.buildScreen(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl2);
-    CHECK(contains(fMulti3, Ansi::HIGHLIGHT_BG));
-    CHECK(contains(fMulti3, std::string(Ansi::HIGHLIGHT_BG) + "adios mundo" + Ansi::RESET));
+    CHECK(fMulti3.find(Ansi::HIGHLIGHT_BG) != std::string::npos);
+    CHECK(fMulti3.find(std::string(Ansi::HIGHLIGHT_BG) + "adios mundo" + Ansi::RESET) != std::string::npos);
     
     TtyRenderer rd;
     std::string d1 = rd.buildDiffFrame(doc, cur, vp, "t", false, chromeBus, std::nullopt, hl);
-    CHECK(contains(d1, Ansi::HIGHLIGHT_BG));
-    CHECK(contains(d1, std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET));
-    CHECK(contains(d1, Ansi::CURSOR_SHOW));
+    CHECK(d1.find(Ansi::HIGHLIGHT_BG) != std::string::npos);
+    CHECK(d1.find(std::string(Ansi::HIGHLIGHT_BG) + "adi" + Ansi::RESET) != std::string::npos);
+    CHECK(d1.find(Ansi::CURSOR_SHOW) != std::string::npos);
 }

@@ -38,7 +38,6 @@
 namespace {
 
 using testutil::stripAnsi;
-using testutil::colWidth;
 using testutil::validUtf8;
 using testutil::visibleRows;
 
@@ -97,15 +96,22 @@ void checkFrameWithinBounds(const std::string& frame, int content, int width) {
 
     // 2. Ninguna fila (contenido, barra fija ni mensajes) supera `width`.
     for (const std::string& r : rows) {
-        CHECK(colWidth(r) <= width);
+        int col = 0;
+        for (unsigned char c : r) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
         CHECK(validUtf8(r));
     }
 
     // 3/4. La fila fija llena exactamente el ancho; la de mensajes no lo pasa.
     CHECK((int)rows.size() >= kChromeRows);
     const int barRow = static_cast<int>(rows.size()) - kChromeRows;
-    CHECK_EQ(colWidth(rows[barRow]), width);
-    CHECK(colWidth(rows[static_cast<int>(rows.size()) - 1]) <= width);
+    int col = 0;
+    for (unsigned char c : rows[barRow]) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, width);
+
+    col = 0;
+    for (unsigned char c : rows[static_cast<int>(rows.size()) - 1]) if ((c & 0xC0) != 0x80) col++;
+    CHECK(col <= width);
 }
 
 } // namespace
@@ -233,7 +239,9 @@ TEST(regression_utf8_content) {
                                        : std::string(utf8::range(lines[i], 0, tw));
             if ((int)i == 0) {
                 std::string padded = expected;
-                int pad = tw - colWidth(expected);
+                int col = 0;
+                for (unsigned char c : expected) if ((c & 0xC0) != 0x80) col++;
+                int pad = tw - col;
                 if (pad > 0) padded.append(pad, ' ');
                 CHECK_EQ(textPart, padded);
             } else {
@@ -307,9 +315,11 @@ TEST(regression_gutter_clamped_at_narrow_width) {
                                          std::string(gm.gap, ' ');
 
             const std::string actual = rows[row].substr(0, std::min(rows[row].size(),(size_t)gm.total));
-
             CHECK_EQ(actual, expected);
-            CHECK(colWidth(rows[row]) <= width);
+
+            int col = 0;
+            for (unsigned char c : rows[row]) if ((c & 0xC0) != 0x80) col++;
+            CHECK(col <= width);
         }
     };
 

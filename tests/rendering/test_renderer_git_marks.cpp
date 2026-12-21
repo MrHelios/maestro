@@ -68,8 +68,8 @@ TEST(rmark_added_and_modified_glyphs) {
 
     // La marca se superpone al fondo completo de la fila del cursor.
     const TtyTheme theme = darkTheme();
-    CHECK(contains(out, std::string("\x1b[K") + theme.currentLine +
-                            theme.gitAdded + kBar + theme.reset));
+    CHECK(out.find(std::string("\x1b[K") + theme.currentLine + theme.gitAdded + kBar + theme.reset) != 
+          std::string::npos);
 
     // La rama viaja en el chrome y no rompe la paridad TTY/GUI.
     CHECK(stripAnsi(out).find("main") != std::string::npos);
@@ -132,8 +132,7 @@ TEST(rmark_tracked_clean_reserves_blank_marker_column) {
 
     // Sin marca, la celda reservada no debe cortar el fondo de la fila actual.
     const TtyTheme theme = darkTheme();
-    CHECK(contains(out, std::string("\x1b[K") + theme.currentLine + " " +
-                            theme.reset));
+    CHECK(out.find(std::string("\x1b[K") + theme.currentLine + " " + theme.reset) != std::string::npos);
 }
 
 TEST(rmark_untracked_reserves_blank_marker_column) {

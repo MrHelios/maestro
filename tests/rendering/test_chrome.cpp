@@ -34,8 +34,6 @@
 namespace {
 
 using testutil::stripAnsi;
-using testutil::colWidth;
-using testutil::contains;
 
 // Fila superior (StatusBar) e inferior (MessageBar) del texto ya sin ANSI, separadas por \r\n.
 struct Rows {
@@ -79,11 +77,13 @@ TEST(chrome_left_corto) {
     
     // La fila fija ocupa exactamente el ancho del area 
     // (anclado a la derecha: el bloque "pct% (fila,col)" termina en el ultimo caracter).
-    CHECK_EQ(colWidth(r.fixed), 80);
-    CHECK(contains(r.fixed, "archivo.txt"));
-    CHECK(contains(r.fixed, "/home/usuario"));
-    CHECK(contains(r.fixed, "NAVEGACION"));
-    CHECK(contains(r.fixed, "0% (1,1)"));
+    int col = 0;
+    for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, 80);
+    CHECK(r.fixed.find("archivo.txt") != std::string::npos);
+    CHECK(r.fixed.find("/home/usuario") != std::string::npos);
+    CHECK(r.fixed.find("NAVEGACION") != std::string::npos);
+    CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
     
     // El bloque derecho queda pegado al borde derecho: 
     // tras el ultimo espacio no hay texto, el ")" del (1,1) es lo ultimo.
@@ -107,17 +107,21 @@ TEST(chrome_center_corto) {
     for (int w = 35; w <= 37; ++w) {
         Rows r = renderRows(d, w);
         // la fila ocupa todo el ancho y nunca lo excede
-        CHECK_EQ(colWidth(r.fixed), w); 
-        CHECK(colWidth(r.message) <= w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
+
+        col = 0;
+        for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= w);
     }
     
     // El bloque derecho nunca se pisa con el izquierdo: (1,1) pegado al borde.
     Rows r = renderRows(d, 35);
-    CHECK(contains(r.fixed, "archivo.txt - SELECCION"));
-    CHECK(contains(r.fixed, "0% (1,1)"));
+    CHECK(r.fixed.find("archivo.txt - SELECCION") != std::string::npos);
+    CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
     CHECK_EQ(r.fixed.back(), ')');
 }
-
 
 // right corto: 
 // sobreescritura explicita del bloque derecho (valor forzado, pantallas sin documento) de pocas columnas; 
@@ -130,10 +134,12 @@ TEST(chrome_right_corto) {
     d.statusBar.totalLines = 0;
 
     Rows r = renderRows(d, 40);
-    CHECK_EQ(colWidth(r.fixed), 40);
-    CHECK(contains(r.fixed, "2/5"));
-    CHECK(!contains(r.fixed, "% ("));
-    CHECK(!contains(r.fixed, "(1,1)"));
+    int col = 0;
+    for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, 40);
+    CHECK(r.fixed.find("2/5") != std::string::npos);
+    CHECK(!(r.fixed.find("% (") != std::string::npos));
+    CHECK(!(r.fixed.find("(1,1)") != std::string::npos));
     CHECK_EQ(r.fixed.back(), '5');
 }
 
@@ -150,15 +156,20 @@ TEST(chrome_left_demasiado_largo) {
     for (int w = 12; w <= 80; w += 7) {
         Rows r = renderRows(d, w);
         // ocupa todo el ancho sin excederlo
-        CHECK_EQ(colWidth(r.fixed), w); 
-        CHECK(colWidth(r.message) <= w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
+
+        col = 0;
+        for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= w);
     }
     
     // El estado NO se sacrifica antes que el nombre: se ve entero.
     Rows r = renderRows(d, 80);
-    CHECK(contains(r.fixed, "NAVEGACION"));
-    CHECK(contains(r.fixed, "0% (1,1)"));
-    CHECK(!contains(r.fixed, longStr(80))); // el nombre completo no aparece
+    CHECK(r.fixed.find("NAVEGACION") != std::string::npos);
+    CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
+    CHECK(!(r.fixed.find(longStr(80)) != std::string::npos)); // el nombre completo no aparece
 }
 
 // path demasiado largo:
@@ -174,17 +185,22 @@ TEST(chrome_path_demasiado_largo) {
     for (int w = 20; w <= 80; w += 5) {
         Rows r = renderRows(d, w);
         // ocupa todo el ancho sin excederlo
-        CHECK_EQ(colWidth(r.fixed), w);
-        CHECK(colWidth(r.message) <= w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
+
+        col = 0;
+        for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= w);
     }
     
     // En ancho generoso el nombre queda entero y la ruta truncada al frente.
     Rows r = renderRows(d, 80);
-    CHECK(contains(r.fixed, "archivo.txt"));
-    CHECK(contains(r.fixed, "..."));            // la ruta se corto por la izquierda
-    CHECK(contains(r.fixed, "cola_final.txt")); // se conserva la cola de la ruta
-    CHECK(contains(r.fixed, "NAVEGACION"));
-    CHECK(contains(r.fixed, "0% (1,1)"));
+    CHECK(r.fixed.find("archivo.txt") != std::string::npos);
+    CHECK(r.fixed.find("...") != std::string::npos);            // la ruta se corto por la izquierda
+    CHECK(r.fixed.find("cola_final.txt") != std::string::npos); // se conserva la cola de la ruta
+    CHECK(r.fixed.find("NAVEGACION") != std::string::npos);
+    CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
 }
 
 // todos demasiado largos: 
@@ -205,8 +221,13 @@ TEST(chrome_todos_demasiado_largos) {
     for (int w = 1; w <= 100; ++w) {
         Rows r = renderRows(d, w);
         // la barra fija SIEMPRE llena el ancho
-        CHECK_EQ(colWidth(r.fixed), w);
-        CHECK(colWidth(r.message) <= w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
+
+        col = 0;
+        for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= w);
     }
 }
 
@@ -224,8 +245,13 @@ TEST(chrome_terminal_extremadamente_angosta) {
     for (int w = 1; w <= 11; ++w) {
         Rows r = renderRows(d, w);
         // llena exactamente y nunca desborda
-        CHECK_EQ(colWidth(r.fixed), w);
-        CHECK(colWidth(r.message) <= w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
+
+        col = 0;
+        for (unsigned char c : r.message) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= w);
         CHECK(!r.fixed.empty());
     }
 }
@@ -243,7 +269,9 @@ TEST(chrome_right_block_edge_layout) {
         d.statusBar.cursorLine = 2; // 2/(5-1) = 50%
         
         Rows r = renderRows(d, w);
-        CHECK_EQ(colWidth(r.fixed), w);
+        int col = 0;
+        for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+        CHECK_EQ(col, w);
         // el (fila,col) cabe entero aca
         CHECK_EQ(r.fixed.back(), ')');
     }
@@ -257,8 +285,10 @@ TEST(chrome_right_block_edge_layout) {
     d.statusBar.estado = "NAVEGACION";
     d.statusBar.totalLines = 0;
     Rows r = renderRows(d, 30);
-    CHECK_EQ(colWidth(r.fixed), 30);
-    CHECK(contains(r.fixed, "0% (1,1)"));
+    int col = 0;
+    for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, 30);
+    CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
     CHECK_EQ(r.fixed.back(), ')');
 }
 

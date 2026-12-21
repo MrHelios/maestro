@@ -79,8 +79,6 @@ namespace Ansi {
     constexpr const char* CURSOR_STEADY = "\x1b[2 q";
 }
 
-using testutil::contains;
-
 std::string docSeq(const Document& doc, const Cursor& cur, const Viewport& vp) {
     int gutterW = gutterWidth(doc.lineCount(), vp.width);
     Layout layout = computeLayout(vp.height, vp.width);
@@ -146,12 +144,12 @@ TEST(messagebar_busqueda_render_cursor_en_messagebar) {
 
     ChromeRequest chrome = makeChromeRequest(prompt, State::Busqueda);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(frame, "Find: ho"));
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(frame.find("Find: ho") != std::string::npos);
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, mbarSeq(chrome.message, vp)), 1);
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
-    CHECK(!contains(frame, Ansi::CURSOR_STEADY));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
+    CHECK(!(frame.find(Ansi::CURSOR_STEADY) != std::string::npos));
 }
 
 TEST(messagebar_irafila_render_cursor_en_messagebar) {
@@ -166,10 +164,10 @@ TEST(messagebar_irafila_render_cursor_en_messagebar) {
     ChromeRequest chrome = makeChromeRequest(prompt, State::IrAFila);
 
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, mbarSeq(chrome.message, vp)), 1);
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(messagebar_renombrar_render_cursor_en_messagebar) {
@@ -184,10 +182,10 @@ TEST(messagebar_renombrar_render_cursor_en_messagebar) {
     ChromeRequest chrome = makeChromeRequest(prompt, State::Renombrar);
     
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, mbarSeq(chrome.message, vp)), 1);
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(messagebar_saveas_render_cursor_en_messagebar_no_en_lista) {
@@ -220,10 +218,10 @@ TEST(messagebar_saveas_render_cursor_en_messagebar_no_en_lista) {
         const std::string listSeq = "\x1b[" + std::to_string(c.selected - c.scroll + 1) + ";1H";
         CHECK(listSeq != mbarSeq);
         CHECK_EQ(countOccurrences(frame, mbarSeq), 1);
-        CHECK(!contains(frame, listSeq));
-        CHECK(!contains(frame, endSeq));
+        CHECK(!(frame.find(listSeq) != std::string::npos));
+        CHECK(!(frame.find(endSeq) != std::string::npos));
         CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-        CHECK(contains(frame, Ansi::CURSOR_BLINK));
+        CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
     }
 }
 
@@ -239,23 +237,23 @@ TEST(messagebar_busqueda_editor_escribir_mueve_cursor) {
     
     std::string f0 = fullFrame(ed, sink);
     const std::string doc0 = expectedDocSeq(ed);
-    CHECK(!contains(f0, doc0));
-    CHECK(contains(f0, Ansi::CURSOR_BLINK));
+    CHECK(!(f0.find(doc0) != std::string::npos));
+    CHECK(f0.find(Ansi::CURSOR_BLINK) != std::string::npos);
     
     typeBytes(ed, "ho");
     std::string f1 = fullFrame(ed, sink);
     // Con boldPrefix solo la etiqueta va en negrita: 
     // hay un reset ANSI entre "Find: " y la query, asi que no son contiguos en el frame.
-    CHECK(contains(f1, "Find: "));
-    CHECK(contains(f1, "ho"));
-    CHECK(!contains(f1, expectedDocSeq(ed)));
+    CHECK(f1.find("Find: ") != std::string::npos);
+    CHECK(f1.find("ho") != std::string::npos);
+    CHECK(!(f1.find(expectedDocSeq(ed)) != std::string::npos));
     CHECK_EQ(countOccurrences(f1, Ansi::CURSOR_SHOW), 1);
     
     press(ed, InputEventType::Backspace);
     std::string f2 = fullFrame(ed, sink);
-    CHECK(contains(f2, "Find: "));
-    CHECK(contains(f2, "h"));
-    CHECK(!contains(f2, expectedDocSeq(ed)));
+    CHECK(f2.find("Find: ") != std::string::npos);
+    CHECK(f2.find("h") != std::string::npos);
+    CHECK(!(f2.find(expectedDocSeq(ed)) != std::string::npos));
     CHECK_EQ(countOccurrences(f2, Ansi::CURSOR_SHOW), 1);
 }
 
@@ -276,12 +274,12 @@ TEST(messagebar_busqueda_notfound_cursor_despues_de_query) {
     std::string f = fullFrame(ed, sink);
     
     // Etiqueta en negrita + resto sin negrita: no contiguos por el reset.
-    CHECK(contains(f, "Find: "));
-    CHECK(contains(f, "xyz - not found"));
+    CHECK(f.find("Find: ") != std::string::npos);
+    CHECK(f.find("xyz - not found") != std::string::npos);
     CHECK_EQ(countOccurrences(f, "\x1b[" + row + ";11H"), 1);
-    CHECK(!contains(f, "\x1b[" + row + ";23H"));
+    CHECK(!(f.find("\x1b[" + row + ";23H") != std::string::npos));
     CHECK_EQ(countOccurrences(f, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(f, Ansi::CURSOR_BLINK));
+    CHECK(f.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 // Idem con contador de matches: "Find: ho (1/2)", cursor tras "ho"
@@ -300,12 +298,12 @@ TEST(messagebar_busqueda_contador_cursor_despues_de_query) {
     const std::string row = std::to_string(vp.height + 2);
     std::string f = fullFrame(ed, sink);
     
-    CHECK(contains(f, "Find: "));
-    CHECK(contains(f, "ho (1/2)"));
+    CHECK(f.find("Find: ") != std::string::npos);
+    CHECK(f.find("ho (1/2)") != std::string::npos);
     CHECK_EQ(countOccurrences(f, "\x1b[" + row + ";10H"), 1);
-    CHECK(!contains(f, "\x1b[" + row + ";15H"));
+    CHECK(!(f.find("\x1b[" + row + ";15H") != std::string::npos));
     CHECK_EQ(countOccurrences(f, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(f, Ansi::CURSOR_BLINK));
+    CHECK(f.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(messagebar_irafila_editor_escribir_mueve_cursor) {
@@ -321,11 +319,11 @@ TEST(messagebar_irafila_editor_escribir_mueve_cursor) {
     typeBytes(ed, "2");
     std::string f1 = fullFrame(ed, sink);
     // Solo la etiqueta va en negrita (reset entre etiqueta y query).
-    CHECK(contains(f1, "ir a fila: "));
+    CHECK(f1.find("ir a fila: ") != std::string::npos);
     CHECK(ed.getGoToLineQueryForTesting() == "2");
-    CHECK(!contains(f1, expectedDocSeq(ed)));
+    CHECK(!(f1.find(expectedDocSeq(ed)) != std::string::npos));
     CHECK_EQ(countOccurrences(f1, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(f1, Ansi::CURSOR_BLINK));
+    CHECK(f1.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(messagebar_renombrar_editor_cursor_no_en_documento) {
@@ -342,10 +340,10 @@ TEST(messagebar_renombrar_editor_cursor_no_en_documento) {
     CHECK(ed.getStateForTesting() == State::Renombrar);
     
     std::string during = fullFrame(ed, sink);
-    CHECK(contains(during, "Nombre del Archivo: "));
-    CHECK(!contains(during, expectedDocSeq(ed)));
+    CHECK(during.find("Nombre del Archivo: ") != std::string::npos);
+    CHECK(!(during.find(expectedDocSeq(ed)) != std::string::npos));
     CHECK_EQ(countOccurrences(during, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(during, Ansi::CURSOR_BLINK));
+    CHECK(during.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 TEST(messagebar_saveas_editor_cursor_no_en_lista) {
@@ -373,9 +371,9 @@ TEST(messagebar_saveas_editor_cursor_no_en_lista) {
     // Cursor al final del nombre (20+9=29 cols -> CUP col 31), no al final
     // de " (Control+S para Guardar)" (54 cols -> CUP col 56).
     CHECK_EQ(countOccurrences(after, "\x1b[" + row + ";31H"), 1);
-    CHECK(!contains(after, "\x1b[" + row + ";56H"));
+    CHECK(!(after.find("\x1b[" + row + ";56H") != std::string::npos));
     CHECK_EQ(countOccurrences(after, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(after, Ansi::CURSOR_BLINK));
+    CHECK(after.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 // El CUP del MessageBar se calcula en columnas visuales, no en bytes:
@@ -398,11 +396,11 @@ TEST(messagebar_utf8_wide_cursor_en_columnas_visuales_no_bytes) {
     ChromeRequest chrome = makeChromeRequest(prompt, State::Renombrar);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
     
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, "\x1b[7;29H"), 1);
-    CHECK(!contains(frame, "\x1b[7;31H"));
+    CHECK(!(frame.find("\x1b[7;31H") != std::string::npos));
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 // Mismo texto con width=30: 
@@ -421,11 +419,11 @@ TEST(messagebar_utf8_wide_cursor_truncado_con_ancho_angosto) {
     ChromeRequest chrome = makeChromeRequest(prompt, State::Renombrar);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
     
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, "\x1b[7;28H"), 1);
-    CHECK(!contains(frame, "\x1b[7;30H"));
+    CHECK(!(frame.find("\x1b[7;30H") != std::string::npos));
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }
 
 // Solo la etiqueta del prompt va en negrita: 
@@ -442,12 +440,12 @@ TEST(messagebar_solo_etiqueta_en_negrita) {
     // la etiqueta sale en negrita y la query aparece justo tras el reset, 
     // fuera del modo bold (el estilo del sufijo en Prompt es T.message, sin negrita). 
     // Esto demuestra que el input salió del bold, no solo que el texto está presente.
-    CHECK(contains(row, T.prompt + "ir a fila: " + T.reset + T.message + "85"));
+    CHECK(row.find(T.prompt + "ir a fila: " + T.reset + T.message + "85") != std::string::npos);
     // El mensaje completo NO va en un solo tramo en negrita.
-    CHECK(!contains(row, T.prompt + "ir a fila: 85"));
+    CHECK(!(row.find(T.prompt + "ir a fila: 85") != std::string::npos));
     // Sin prefijo: comportamiento anterior (todo con el estilo del kind).
     MessageBarData legacy{std::string("ir a fila: 85"), MessageKind::Prompt};
-    CHECK(contains(chrome.renderMessageBar(40, legacy), T.prompt + "ir a fila: 85"));
+    CHECK(chrome.renderMessageBar(40, legacy).find(T.prompt + "ir a fila: 85") != std::string::npos);
 }
 
 // Terminal degeneradamente angosta (width=1): 
@@ -470,9 +468,9 @@ TEST(messagebar_terminal_angosta_cursor_clampeado_a_ultima_celda) {
     ChromeRequest chrome = makeChromeRequest(prompt, State::Renombrar);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
     
-    CHECK(!contains(frame, docSeq(doc, cur, vp)));
+    CHECK(!(frame.find(docSeq(doc, cur, vp)) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, "\x1b[7;1H"), 1);
-    CHECK(!contains(frame, "\x1b[7;2H"));
+    CHECK(!(frame.find("\x1b[7;2H") != std::string::npos));
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 }

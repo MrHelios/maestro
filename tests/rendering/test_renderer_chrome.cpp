@@ -36,9 +36,9 @@ using namespace renderertest;
 // mensajes (sin estilo). El texto del mensaje no debe estar estilizado.
 TEST(rchrome_two_rows_present) {
     std::string out = barFrame("/a/b.txt", false, "hola", State::Navegacion, 200);
-    CHECK(contains(out, kStatusBarStyle));
-    CHECK(contains(out, "hola"));
-    CHECK(!contains(out, std::string(kStatusBarStyle) + "hola"));
+    CHECK(out.find(kStatusBarStyle) != std::string::npos);
+    CHECK(out.find("hola") != std::string::npos);
+    CHECK(!(out.find(std::string(kStatusBarStyle) + "hola") != std::string::npos));
 }
 
 // <nombre> - <ruta> - <ESTADO>, en ese orden. Se compara sobre el texto plano (stripAnsi): 
@@ -46,36 +46,32 @@ TEST(rchrome_two_rows_present) {
 // (nombre blanco, estado dorado) que rompen la contiguedad cruda.
 TEST(rchrome_left_format_name_path_estado) {
     std::string out = barFrame("/home/alice/proyecto/odo.txt", false, "", State::Navegacion, 200);
-    CHECK(contains(stripAnsi(out), "odo.txt - /home/alice/proyecto - NAVEGACION"));
+    CHECK(stripAnsi(out).find("odo.txt - /home/alice/proyecto - NAVEGACION") != std::string::npos);
 }
 
 // La rama se intercala entre la ruta y el estado. Sin rama la composición
 // histórica queda intacta (sin separadores vacíos).
 TEST(rchrome_branch_appears_between_path_and_estado) {
-    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
-                               200, "main");
-    CHECK(contains(stripAnsi(out), "x.cc - /home/a - main - NAVEGACION"));
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, "main");
+    CHECK(stripAnsi(out).find("x.cc - /home/a - main - NAVEGACION") != std::string::npos);
 }
 
 TEST(rchrome_branch_without_path) {
-    std::string out = barFrame("x.cc", false, "", State::Navegacion, 200,
-                               "feature/x");
-    CHECK(contains(stripAnsi(out), "x.cc - feature/x - NAVEGACION"));
+    std::string out = barFrame("x.cc", false, "", State::Navegacion, 200, "feature/x");
+    CHECK(stripAnsi(out).find("x.cc - feature/x - NAVEGACION") != std::string::npos);
 }
 
 TEST(rchrome_branch_empty_keeps_historical_format) {
-    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
-                               200, "");
-    CHECK(contains(stripAnsi(out), "x.cc - /home/a - NAVEGACION"));
-    CHECK(!contains(stripAnsi(out), "-  -"));
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, "");
+    CHECK(stripAnsi(out).find("x.cc - /home/a - NAVEGACION") != std::string::npos);
+    CHECK(!(stripAnsi(out).find("-  -") != std::string::npos));
 }
 
 // En terminales angostas la rama se sacrifica (como la ruta) pero la barra
 // nunca desborda: el ancho visible sigue siendo exactamente `width`.
 TEST(rchrome_branch_narrow_width_never_overflows) {
     for (int w : {4, 8, 12, 20, 30, 40, 80}) {
-        std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion,
-                                   w, "main");
+        std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, w, "main");
         CHECK_EQ(barVisibleCols(out), w);
     }
 }
@@ -83,7 +79,7 @@ TEST(rchrome_branch_narrow_width_never_overflows) {
 TEST(rchrome_modified_indicator) {
     // Un cambio sin guardar agrega [*] junto al nombre
     std::string out = barFrame("/home/a/x.cc", true, "", State::Navegacion, 200);
-    CHECK(contains(stripAnsi(out), "x.cc [*] - /home/a - NAVEGACION"));
+    CHECK(stripAnsi(out).find("x.cc [*] - /home/a - NAVEGACION") != std::string::npos);
 }
 
 // Un nombre de archivo largo + modified=true: el sufijo [*]
@@ -94,26 +90,25 @@ TEST(rchrome_modified_indicator_survives_long_name) {
     const std::string nombre = "un_archivo_muy_muy_largo_para_verificar_"
                                "el_indicador_de_modificado_en_la_barra.txt";
     std::string out = barFrame("/dir/" + nombre, true, "", State::Navegacion, 200);
-
-    CHECK(contains(out, "[*]"));
-    CHECK(!contains(out, "[*" ANSI_RESET));
+    CHECK(out.find("[*]") != std::string::npos);
+    CHECK(!(out.find("[*" ANSI_RESET) != std::string::npos));
 
     // Con el mismo nombre pero sin cambios, el indicador no debe estar.
     std::string limpio = barFrame("/dir/" + nombre, false, "", State::Navegacion, 200);
-    CHECK(!contains(limpio, "[*]"));
+    CHECK(!(limpio.find("[*]") != std::string::npos));
 }
 
 TEST(rchrome_modified_marker_exact_fit) {
     std::string out = barFrame("/a/x.cc", true, "", State::Navegacion, 29);
-    CHECK(contains(out, " [*]"));
-    CHECK(contains(stripAnsi(out), "NAVEGACION"));
+    CHECK(out.find(" [*]") != std::string::npos);
+    CHECK(stripAnsi(out).find("NAVEGACION") != std::string::npos);
     CHECK_EQ(barVisibleCols(out), 29);
 }
 
 TEST(rchrome_modified_marker_no_room_uses_modified_color) {
     std::string out = barFrame("/a/x.cc", true, "", State::Navegacion, 28);
-    CHECK(!contains(stripAnsi(out), " [*]"));
-    CHECK(contains(out, std::string(kStatusBarModified)));
+    CHECK(!(stripAnsi(out).find(" [*]") != std::string::npos));
+    CHECK(out.find(std::string(kStatusBarModified)) != std::string::npos);
     CHECK_EQ(barVisibleCols(out), 28);
 }
 
@@ -145,10 +140,10 @@ TEST(rchrome_label_fills_whole_width_edge_normal) {
 TEST(rchrome_state_labels) {
     // SELECCION y COMANDO se mapean 1 a 1 con los estados Seleccion y Prefix.
     std::string sel = barFrame("/a.txt", false, "", State::Seleccion, 200);
-    CHECK(contains(stripAnsi(sel), "a.txt - / - SELECCION"));
+    CHECK(stripAnsi(sel).find("a.txt - / - SELECCION") != std::string::npos);
 
     std::string pre = barFrame("/a.txt", false, "", State::Prefix, 200);
-    CHECK(contains(stripAnsi(pre), "a.txt - / - COMANDO"));
+    CHECK(stripAnsi(pre).find("a.txt - / - COMANDO") != std::string::npos);
 }
 
 TEST(rchrome_right_block_always_visible) {
@@ -156,11 +151,10 @@ TEST(rchrome_right_block_always_visible) {
     // a la derecha, incluso en una terminal estrecha: no es un derrota del
     // sacrificio. Con un documento de una sola linea, la posicion del cursor
     // (linea 0) es 0% del archivo.
-    std::string out = barFrame(
-        "/data/muy/largo/dir/de/archivos/nombre.txt", false, "",
-        State::Navegacion, 20);
-    CHECK(contains(out, "(1,1)"));
-    CHECK(contains(stripAnsi(out), "0%"));
+    std::string out = barFrame("/data/muy/largo/dir/de/archivos/nombre.txt", false, "",
+                               State::Navegacion, 20);
+    CHECK(out.find("(1,1)") != std::string::npos);
+    CHECK(stripAnsi(out).find("0%") != std::string::npos);
 }
 
 // El bloque derecho conserva (fila,columna) y agrega la posicion vertical
@@ -185,7 +179,7 @@ TEST(rchrome_cursor_percentage_position) {
         std::string out = r.buildScreen(doc, c, v, "/a.txt", false,
                                         makeChromeRequest("", State::Navegacion),
                                         std::nullopt);
-        CHECK(contains(stripAnsi(out), std::to_string(expected) + "%"));
+        CHECK(stripAnsi(out).find(std::to_string(expected) + "%") != std::string::npos);
     }
 }
 
@@ -194,10 +188,10 @@ TEST(rchrome_cursor_percentage_position) {
 TEST(rchrome_path_sacrificed_before_name) {
     std::string out = barFrame(
         "/a/very/long/directory/chain/for/the/path/iz/archivo.txt", false, "", State::Navegacion, 55);
-    CHECK(contains(out, "archivo.txt"));     // nombre intacto
-    CHECK(contains(out, "..."));             // la ruta se corto con "..." al inicio
-    CHECK(contains(out, "NAVEGACION"));      // etiqueta de estado intacta
-    CHECK(contains(out, "(1,1)"));
+    CHECK(out.find("archivo.txt") != std::string::npos);     // nombre intacto
+    CHECK(out.find("...") != std::string::npos);             // la ruta se corto con "..." al inicio
+    CHECK(out.find("NAVEGACION") != std::string::npos);      // etiqueta de estado intacta
+    CHECK(out.find("(1,1)") != std::string::npos);
 }
 
 // El nombre se reserva primero; 
@@ -207,9 +201,9 @@ TEST(rchrome_path_sacrificed_before_name) {
 // con mas columnas la ruta mostraria mas alla de "...".)
 TEST(rchrome_path_uses_rest_after_name_reserved) {
     std::string out = barFrame("/some/verylongdirectorychainloading/ending.txt", false, "", State::Navegacion, 41);
-    CHECK(contains(stripAnsi(out), "ending.txt - ... - NAVEGACION"));
+    CHECK(stripAnsi(out).find("ending.txt - ... - NAVEGACION") != std::string::npos);
     // La ruta casi no deja componente visible: su nombre de archivo no debe colarse en el recorte.
-    CHECK(!contains(out, "verylongdirectory"));
+    CHECK(!(out.find("verylongdirectory") != std::string::npos));
 }
 
 TEST(rchrome_second_row_message_independent) {
@@ -217,11 +211,11 @@ TEST(rchrome_second_row_message_independent) {
     // ancho de la terminal (descontando el padding de la barra superior)
     // sin competir con la barra fija.
     std::string out = barFrame("/a.txt", false, "mensaje de estado", State::Navegacion, 15);
-    CHECK(contains(out, "mensaje de "));           // truncado a 11 columnas (15 - 1 izq - 3 der)
-    CHECK(!contains(out, "mensaje de estado"));    // el texto sigue alineado con la barra
+    CHECK(out.find("mensaje de ") != std::string::npos);             // truncado a 11 columnas (15 - 1 izq - 3 der)
+    CHECK(!(out.find("mensaje de estado") != std::string::npos));    // el texto sigue alineado con la barra
     // La barra fija tiene su propio ancho: en 15 columnas el bloque
     // (fila,col) cabe (no depende del mensaje).
-    CHECK(contains(out, "(1,1)"));
+    CHECK(out.find("(1,1)") != std::string::npos);
 }
 
 // Los 4 estados producen su etiqueta, mapeando State -> text.
@@ -240,9 +234,10 @@ TEST(rchrome_state_label_all_states) {
 
     for (const auto& c : cases) {
         std::string out = barFrame("/a.txt", false, "", c.s, 200);
-        CHECK(contains(out, " - " + std::string(c.label)));
+        CHECK(out.find(" - " + std::string(c.label)) != std::string::npos);
+
         std::string expected = " - " + std::string(c.label);
-        CHECK(contains(out, expected));
+        CHECK(out.find(expected) != std::string::npos);
     }
 }
 
@@ -250,16 +245,16 @@ TEST(rchrome_state_label_all_states) {
 // cuando hay [*] ambos coexisten.
 TEST(rchrome_state_label_persists_across_modified) {
     std::string out = barFrame("/a/b.txt", true, "", State::Interaccion, 200);
-    CHECK(contains(out, "[*]"));
-    CHECK(contains(out, "INTERACCION"));
+    CHECK(out.find("[*]") != std::string::npos);
+    CHECK(out.find("INTERACCION") != std::string::npos);
 }
 
 // El mensaje de estado (MessageBar, sin inverso)
 // no pisa la etiqueta de la barra fija: ambas filas coexisten.
 TEST(rchrome_state_label_not_overwritten_by_message) {
     std::string out = barFrame("/a/b.txt", false, "mensaje de estado", State::Seleccion, 200);
-    CHECK(contains(out, "SELECCION"));
-    CHECK(contains(out, "mensaje de estado"));
+    CHECK(out.find("SELECCION") != std::string::npos);
+    CHECK(out.find("mensaje de estado") != std::string::npos);
 }
 
 // Terminal angosta: 
@@ -278,7 +273,7 @@ TEST(rchrome_state_label_with_long_filename) {
     const std::string nombre = "un_archivo_absurdamente_largo_para_la_barra_"
                                "de_estado_del_editor_de_texto_en_cpp.txt";
     std::string out = barFrame("/dir/" + nombre, false, "", State::Seleccion, 200);
-    CHECK(contains(out, "SELECCION"));
+    CHECK(out.find("SELECCION") != std::string::npos);
 }
 
 // Combinacion estado + modified: 
@@ -298,7 +293,7 @@ TEST(rchrome_state_and_modified_each_state) {
     
     for (const auto& c : cases) {
         std::string out = barFrame("/a/b.txt", true, "", c.s, 200);
-        CHECK(contains(out, "[*]"));
-        CHECK(contains(out, " - " + std::string(c.label)));
+        CHECK(out.find("[*]") != std::string::npos);
+        CHECK(out.find(" - " + std::string(c.label)) != std::string::npos);
     }
 }

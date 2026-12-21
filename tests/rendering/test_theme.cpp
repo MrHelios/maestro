@@ -50,7 +50,6 @@ constexpr const char* kTestFgWhite   = "\x1b[37m";
 constexpr const char* kTestFgBlack   = "\x1b[30m";
 constexpr const char* kTestReset     = "\x1b[0m";
 
-using testutil::colWidth;
 using testutil::visibleRows;
 
 // Invariante del chrome: 
@@ -59,13 +58,24 @@ void checkChromeWidth(const std::string& out, int width) {
     const std::vector<std::string> rows = visibleRows(out);
     CHECK(!rows.empty());
     if (rows.empty()) return;
-    CHECK_EQ(colWidth(rows.front()), width);
-    for (const std::string& row : rows) CHECK(colWidth(row) <= width);
+    int col = 0;
+    for (unsigned char c : rows.front()) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, width);
+
+    for (const std::string& row : rows) {
+        col = 0;
+        for (unsigned char c : row) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
+    }
 }
 
 // Mismo invariante para un frame completo: ninguna fila visible lo excede.
 void checkRowsWithinWidth(const std::string& out, int width) {
-    for (const std::string& row : visibleRows(out)) CHECK(colWidth(row) <= width);
+    for (const std::string& row : visibleRows(out)) {
+        int col = 0;
+        for (unsigned char c : row) if ((c & 0xC0) != 0x80) col++;
+        CHECK(col <= width);
+    }
 }
 
 // Construye un frame minimo que ejercita currentLine y selection.
@@ -332,7 +342,10 @@ TEST(theme_chrome_background_covers_full_width) {
     std::string row = (nl == std::string::npos) ? out : out.substr(0, nl);
     CHECK(row.find(t.statusBar) != std::string::npos);
     checkChromeWidth(out, area.width);
-    CHECK_EQ(colWidth(testutil::stripAnsi(row)), area.width);
+
+    int col = 0;
+    for (unsigned char c : testutil::stripAnsi(row)) if ((c & 0xC0) != 0x80) col++;
+    CHECK_EQ(col, area.width);
 
     size_t pos = 0;
     int resets = 0;

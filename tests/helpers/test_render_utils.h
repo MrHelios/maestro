@@ -1,45 +1,38 @@
 #pragma once
+
 #include <string>
 #include <vector>
 
-// Constantes legacy del TtyTheme dark (valores del esquema anterior).
-// Fuente unica para los tests que verifican colores ANSI: la suite de
-// rendering (test_renderer_*.cpp), test_theme y los tests de interaction via
-// test_support.h (que incluye este helper en vez de redefinirlas).
-constexpr const char* kCurrentLineStyle =
-    "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m";
-constexpr const char* kListSelectedStyle =
-    "\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m";
-constexpr const char* kSelectionStyle =
-    "\x1b[38;2;255;255;255m\x1b[48;2;95;95;135m";
-constexpr const char* kLineNumberStyle = "\x1b[38;2;108;108;108m";
-constexpr const char* kGutterCurrentStyle =
-    "\x1b[1m\x1b[38;2;81;175;239m\x1b[48;2;58;58;58m";
-constexpr const char* kMarkerStyle = "\x1b[38;2;95;135;95m";
-constexpr const char* kEditorBackground = "\x1b[48;2;18;19;20m";
-constexpr const char* kDarkBackground = "\x1b[48;2;18;19;20m";
-constexpr const char* kDarkReset =
-    "\x1b[0m\x1b[48;2;18;19;20m\x1b[38;2;212;212;212m";
+// Constantes legacy del TtyTheme dark
+constexpr const char* kCurrentLineStyle    = "\x1b[38;2;212;212;212m\x1b[48;2;58;58;58m";
+constexpr const char* kListSelectedStyle   = "\x1b[38;2;255;255;255m\x1b[48;2;58;58;58m";
+constexpr const char* kSelectionStyle      = "\x1b[38;2;255;255;255m\x1b[48;2;95;95;135m";
+constexpr const char* kLineNumberStyle     = "\x1b[38;2;108;108;108m";
+constexpr const char* kGutterCurrentStyle  = "\x1b[1m\x1b[38;2;81;175;239m\x1b[48;2;58;58;58m";
+constexpr const char* kMarkerStyle         = "\x1b[38;2;95;135;95m";
+constexpr const char* kEditorBackground    = "\x1b[48;2;18;19;20m";
+constexpr const char* kDarkBackground      = "\x1b[48;2;18;19;20m";
+constexpr const char* kDarkReset           = "\x1b[0m\x1b[48;2;18;19;20m\x1b[38;2;212;212;212m";
 constexpr const char* kStatusBarBackground = "\x1b[48;2;25;26;27m";
-constexpr const char* kUiGrayText = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarStyle = "\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m";
-constexpr const char* kStatusBarName = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarPath = "\x1b[38;2;140;140;140m";
-constexpr const char* kStatusBarCommand = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kStatusBarModified = "\x1b[1m\x1b[38;2;221;221;0m";
-constexpr const char* kPromptStyle = "\x1b[1m\x1b[38;2;255;255;255m";
-constexpr const char* kMessageInfo = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageSuccess = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageWarning = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageError = "\x1b[38;2;212;212;212m";
-constexpr const char* kMessageReset = "\x1b[0m";
-constexpr const char* kAccentNavegacion = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentInteraccion = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentSeleccion = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentComando = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentBuffers = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentGuardar = "\x1b[1m\x1b[38;2;81;175;239m";
-constexpr const char* kAccentAbrir = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kUiGrayText          = "\x1b[38;2;140;140;140m";
+constexpr const char* kStatusBarStyle      = "\x1b[38;2;140;140;140m\x1b[48;2;25;26;27m";
+constexpr const char* kStatusBarName       = "\x1b[38;2;140;140;140m";
+constexpr const char* kStatusBarPath       = "\x1b[38;2;140;140;140m";
+constexpr const char* kStatusBarCommand    = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kStatusBarModified   = "\x1b[1m\x1b[38;2;221;221;0m";
+constexpr const char* kPromptStyle         = "\x1b[1m\x1b[38;2;255;255;255m";
+constexpr const char* kMessageInfo         = "\x1b[38;2;212;212;212m";
+constexpr const char* kMessageSuccess      = "\x1b[38;2;212;212;212m";
+constexpr const char* kMessageWarning      = "\x1b[38;2;212;212;212m";
+constexpr const char* kMessageError        = "\x1b[38;2;212;212;212m";
+constexpr const char* kMessageReset        = "\x1b[0m";
+constexpr const char* kAccentNavegacion    = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentInteraccion   = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentSeleccion     = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentComando       = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentBuffers       = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentGuardar       = "\x1b[1m\x1b[38;2;81;175;239m";
+constexpr const char* kAccentAbrir         = "\x1b[1m\x1b[38;2;81;175;239m";
 
 namespace testutil {
 
@@ -60,21 +53,6 @@ inline std::string stripAnsi(const std::string& s) {
         i++;
     }
     return out;
-}
-
-inline int colWidth(const std::string& s) {
-    int col = 0;
-    for (unsigned char c : s)
-        if ((c & 0xC0) != 0x80) col++;
-    return col;
-}
-
-inline bool startsWith(const std::string& s, const std::string& p) {
-    return s.size() >= p.size() && s.compare(0, p.size(), p) == 0;
-}
-
-inline bool contains(const std::string& hay, const std::string& needle) {
-    return hay.find(needle) != std::string::npos;
 }
 
 inline std::vector<std::string> visibleRows(const std::string& frame) {

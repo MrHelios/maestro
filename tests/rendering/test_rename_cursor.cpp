@@ -56,8 +56,6 @@ namespace Ansi {
     constexpr const char* CURSOR_BLINK = "\x1b[1 q";
 }
 
-using testutil::contains;
-
 std::string cursorMoveSeq(const Document& doc, const Cursor& cur, const Viewport& vp) {
     int gutterW = gutterWidth(doc.lineCount(), vp.width);
     Layout layout = computeLayout(vp.height, vp.width);
@@ -148,7 +146,7 @@ TEST(rename_cursor_unico_en_messagebar) {
     Message prompt{std::string("Nombre del archivo: orig.txt"), MessageKind::Prompt, std::nullopt};
     ChromeRequest chrome = makeChromeRequest(prompt, State::Renombrar);
     std::string frame = r.buildScreen(doc, cur, vp, "t", false, chrome, std::nullopt, std::nullopt);
-    CHECK(contains(frame, "Nombre del archivo:"));
+    CHECK(frame.find("Nombre del archivo:") != std::string::npos);
 
     Layout layout = computeLayout(vp.height + kChromeRows, vp.width);
     CellPos mbar = chrome::messageBarCursorCell(layout.chrome, chrome.message);
@@ -156,15 +154,15 @@ TEST(rename_cursor_unico_en_messagebar) {
 
     const std::string mbarSeq = "\x1b[" + std::to_string(mbar.row + 1) + ";" + std::to_string(mbar.col + 1) + "H";
     const std::string docSeq = cursorMoveSeq(doc, cur, vp);
-    CHECK(!contains(frame, docSeq));
+    CHECK(!(frame.find(docSeq) != std::string::npos));
     CHECK_EQ(countOccurrences(frame, mbarSeq), 1);
     CHECK_EQ(countOccurrences(frame, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(frame, Ansi::CURSOR_BLINK));
+    CHECK(frame.find(Ansi::CURSOR_BLINK) != std::string::npos);
 
     // Contraste: Navegacion sigue en el documento.
     chrome = makeChromeRequest("", State::Navegacion);
     std::string fNav = r.buildScreen(doc, cur, vp, "t", false, chrome,std::nullopt, std::nullopt);
-    CHECK(contains(fNav, docSeq));
+    CHECK(fNav.find(docSeq) != std::string::npos);
 }
 
 TEST(rename_cursor_esc_saca_prompt_y_cursor_vuelve_al_archivo) {
@@ -181,15 +179,15 @@ TEST(rename_cursor_esc_saca_prompt_y_cursor_vuelve_al_archivo) {
 
     const std::string docSeq = expectedCursorSeq(ed);
     std::string during = fullFrame(ed, sink);
-    CHECK(contains(during, "Nombre del Archivo: "));
+    CHECK(during.find("Nombre del Archivo: ") != std::string::npos);
     // Durante el prompt el cursor del documento se desactiva.
-    CHECK(!contains(during, docSeq));
+    CHECK(!(during.find(docSeq) != std::string::npos));
     CHECK_EQ(countOccurrences(during, Ansi::CURSOR_SHOW), 1);
-    CHECK(contains(during, Ansi::CURSOR_BLINK));
+    CHECK(during.find(Ansi::CURSOR_BLINK) != std::string::npos);
 
     press(ed, InputEventType::Escape);
     std::string after = fullFrame(ed, sink);
-    CHECK(!contains(after, "Nombre del archivo:"));
+    CHECK(!(after.find("Nombre del archivo:") != std::string::npos));
     CHECK_EQ(countOccurrences(after, docSeq), 1);
     CHECK_EQ(countOccurrences(after, Ansi::CURSOR_SHOW), 1);
 }
@@ -219,7 +217,7 @@ TEST(rename_cursor_enter_saca_prompt_y_cursor_vuelve_al_archivo) {
 
     const std::string seq = expectedCursorSeq(ed);
     std::string after = fullFrame(ed, sink);
-    CHECK(!contains(after, "Nombre del archivo:"));
+    CHECK(!(after.find("Nombre del archivo:") != std::string::npos));
     CHECK_EQ(countOccurrences(after, seq), 1);
     CHECK_EQ(countOccurrences(after, Ansi::CURSOR_SHOW), 1);
 

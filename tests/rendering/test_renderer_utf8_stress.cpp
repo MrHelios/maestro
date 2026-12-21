@@ -37,7 +37,7 @@ TEST(rstress_consecutive_selection_char_by_char) {
             const int to = (i + 1) * c.nbytes;
             std::string out = frame({line}, selAt({0, from}, {0, to}));
             // El bloque invertido es exactamente el caracter i.
-            CHECK(contains(out, std::string(ANSI_INV) + c.utf8 + ANSI_RESET));
+            CHECK(out.find(std::string(ANSI_INV) + c.utf8 + ANSI_RESET) != std::string::npos);
         }
     }
 }

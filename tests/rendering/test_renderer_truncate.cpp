@@ -94,11 +94,16 @@ TEST(rtrunc_never_splits_multibyte_any_width) {
     };
     
     for (const std::string& line : lines) {
-        const int total = colWidth(line);
+        int col = 0;
+        for (unsigned char c : line) if ((c & 0xC0) != 0x80) col++;
+        const int total = col;
         for (int w = 1; w <= total + 3; ++w) {
             std::string row = textRow(line, w);
             CHECK(validUtf8(row));
-            CHECK(colWidth(row) <= w);
+
+            col = 0;
+            for (unsigned char c : row) if ((c & 0xC0) != 0x80) col++;
+            CHECK(col <= w);
         }
     }
 }
