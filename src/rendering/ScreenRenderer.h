@@ -118,6 +118,23 @@ public:
                                   int height,
                                   Sink& sink) = 0;
 
+    // Lista de archivos con cambios de Git (Ctrl+K g): la MISMA lista que el
+    // selector de buffers, con chrome propio (raíz del repo como nombre y
+    // etiqueta "GIT STATUS"). `names` son rutas relativas a la raíz del repo.
+    // A diferencia del selector, SÍ pinta el MessageBar (`message`, igual que
+    // renderFileList): la vista tiene feedback propio (ayuda al entrar y
+    // avisos como "el archivo ya no existe"), que sin MessageBar quedaría
+    // invisible hasta salir del modo. Mismas precondiciones de scroll/
+    // selected que renderBufferList.
+    virtual void renderGitStatusList(const std::vector<std::string>& names,
+                                     int selected,
+                                     int scroll,
+                                     const std::string& root,
+                                     const MessageBarData& message,
+                                     int width,
+                                     int height,
+                                     Sink& sink) = 0;
+
     // Precondición FileBrowser: 0 <= scroll <= items.size(),
     // 0 <= selected < items.size() (si no vacío) y
     // selected en [scroll, scroll+height). El caller (Editor) debe

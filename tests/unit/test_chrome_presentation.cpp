@@ -151,6 +151,17 @@ TEST(chrome_presentation_renombrar_all_fields) {
     CHECK(r.cursorInMessageBar);
 }
 
+TEST(chrome_presentation_git_status_all_fields) {
+    const ChromeRequest r = makeChromeRequest(Message{}, State::GitStatusList);
+    CHECK(r.message.text.empty());
+    CHECK(r.message.kind == MessageKind::Info);
+    CHECK(r.estado == "GIT STATUS");
+    CHECK(r.accent == StyleRole::AccentBuffers);
+    CHECK(r.cursorShape == FrameCursorShape::Block);
+    CHECK(r.cursorVisibleByMode);
+    CHECK(!r.cursorInMessageBar);
+}
+
 TEST(chrome_presentation_state_count) {
-    CHECK_EQ(getStateEditor().size(), size_t(10));
+    CHECK_EQ(getStateEditor().size(), size_t(11));
 }

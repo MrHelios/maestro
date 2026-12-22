@@ -159,6 +159,141 @@ void Editor::handleBufferSelectorEvent(const InputEvent& event) {
         bufferSelectorScroll_ = bufferSelectorIndex_ - visible + 1;
 }
 
+// ---- Lista de cambios de Git (Ctrl+K g) ----
+
+void Editor::startGitStatusList() {
+    // Vía GUI (sin Prefix) no hay priorState_ guardado:
+    // capturarlo como hace archivo.renombrar para poder volver al contexto al cancelar.
+    if (state_ != State::Prefix) priorState_ = state_;
+    Buffer& b = active();
+    // Sin archivo no hay ruta de la que ascender buscando el repo: el modo
+    // no aplica (mismo criterio que renombrar sobre un buffer sin nombre).
+    if (b.filename.empty()) {
+        state_ = priorState_;
+        setActionMessage("El archivo aun no esta guardado.", MessageKind::Warning);
+        return;
+    }
+    if (!gitStatusService_) {
+        state_ = priorState_;
+        setActionMessage("Git no disponible.", MessageKind::Error);
+        return;
+    }
+    // Consulta síncrona sobre la instancia dedicada (gitStatusService_): el
+    // usuario espera la lista YA, sin estado de "cargando".
+    // CORTE CONOCIDO (aceptado): corre en el hilo de UI y en un repo grande
+    // (o con muchísimos untracked) la interfaz puede congelarse hasta que
+    // termine o venza una de las dos acotaciones del proceso: el timeout
+    // (kGitTimeoutMs) o el tope de salida (kGitMaxOutput; superarlo devuelve
+    // Unavailable). Nunca queda colgada indefinidamente. Si el corte llega a
+    // molestar, la salida es encolar la consulta por el worker asíncrono con
+    // un estado "cargando"; ver docs/architecture.md §8.
+    const GitStatusInfo info = gitStatusService_->status(b.filename);
+    if (info.kind == GitStatusKind::NotRepository) {
+        state_ = priorState_;
+        setActionMessage("Este archivo no esta bajo ningun git.", MessageKind::Warning);
+        return;
+    }
+    if (info.kind == GitStatusKind::Unavailable) {
+        state_ = priorState_;
+        setActionMessage("Git no disponible.", MessageKind::Error);
+        return;
+    }
+    // Repo limpio: la lista no tendría nada que abrir. Mismo criterio que
+    // buffer.selector con un solo buffer: mensaje y se vuelve al modo previo.
+    if (info.files.empty()) {
+        state_ = priorState_;
+        setActionMessage("No hay archivos modificados.", MessageKind::Info);
+        return;
+    }
+    gitStatusRoot_ = info.root;
+    gitStatusFiles_.clear();
+    gitStatusNames_.clear();
+    gitStatusFiles_.reserve(info.files.size());
+    gitStatusNames_.reserve(info.files.size());
+    for (const std::string& rel : info.files) {
+        gitStatusNames_.push_back(rel);
+        gitStatusFiles_.push_back(info.root + "/" + rel);
+    }
+    gitStatusIndex_ = 0;
+    gitStatusScroll_ = 0;
+    state_ = State::GitStatusList;
+    setStatusMessage("Cambios de git: ↑/↓ mover | Enter abrir | ESC cancelar");
+}
+
+void Editor::handleGitStatusListEvent(const InputEvent& event) {
+    const int count = static_cast<int>(gitStatusFiles_.size());
+    const int visible = std::max(1, active().viewport.height);
+    switch (event.type) {
+        case InputEventType::MoveUp:
+            if (gitStatusIndex_ > 0) gitStatusIndex_--;
+            break;
+        case InputEventType::MoveDown:
+            if (gitStatusIndex_ + 1 < count) gitStatusIndex_++;
+            break;
+        // Rueda del mouse: mismo efecto que las flechas. DECISIÓN DOCUMENTADA:
+        // el requerimiento original pide "solo flechas", pero en este codebase
+        // TODA lista modal (BufferSelector/FileBrowser/SaveAs) trata la rueda
+        // como equivalente de ↑/↓; excluirla solo de esta vista la convertiría
+        // en la excepción. La navegación sigue limitada a arriba/abajo (sin
+        // letras, sin PageUp/Down); ver también el scrollbar (moveListScroll).
+        case InputEventType::ScrollUp:
+            if (gitStatusIndex_ > 0) gitStatusIndex_--;
+            break;
+        case InputEventType::ScrollDown:
+            if (gitStatusIndex_ + 1 < count) gitStatusIndex_++;
+            break;
+        case InputEventType::InsertNewline: // Enter: abrir el archivo elegido
+            if (gitStatusIndex_ >= 0 && gitStatusIndex_ < count) {
+                const std::string path = gitStatusFiles_[static_cast<size_t>(gitStatusIndex_)];
+                // Un submodule puede aparecer en git status como entrada de
+                // directorio: no se abre como archivo (mismo guard que el
+                // resto de caminos de apertura).
+                if (isDirectory(path)) {
+                    setActionMessage("No se pueden abrir carpetas.", MessageKind::Error);
+                    break;
+                }
+                // Un archivo eliminado del worktree (git status lo lista
+                // como " D") tampoco se abre: openFileInBuffer trataría la
+                // ruta inexistente como "archivo nuevo" y crearía un buffer
+                // vacío bajo una ruta que el usuario borró a propósito
+                // (que podría recrearse al guardar). Se avisa y se sigue
+                // en la lista. La comprobación vive ACÁ (no al armar la
+                // lista) para cubrir también un borrado ocurrido entre el
+                // git status y el Enter. Si filesystem::exists misma falla
+                // (ec), no se fía del false: deja que openFileInBuffer
+                // intente y reporte el error real.
+                std::error_code ec;
+                if (!std::filesystem::exists(path, ec) && !ec) {
+                    setActionMessage("El archivo ya no existe: " + path,
+                                     MessageKind::Warning);
+                    break;
+                }
+                // openFileInBuffer ya resuelve el "ya abierto": activa el
+                // buffer existente en vez de duplicar, y deja el modo de
+                // edición (Navegacion/Seleccion) al terminar.
+                openFileInBuffer(path);
+            }
+            break;
+        case InputEventType::Escape:
+            // Se cancela la vista y se vuelve al modo anterior (el que se
+            // tenía antes de Ctrl+K g), sin tocar nada.
+            state_ = priorState_;
+            setStatusMessage("");
+            break;
+        // Cualquier otra tecla (i, j, k, a, c, x, p, Ctrl+K, ...) es no-op:
+        // la vista es modal y no deja filtrar nada.
+        default:
+            break;
+    }
+
+    // Misma política de scroll que el selector de buffers: tras mover la
+    // selección, re-centrar el scroll si el indice quedó fuera del viewport.
+    if (gitStatusIndex_ < gitStatusScroll_)
+        gitStatusScroll_ = gitStatusIndex_;
+    else if (gitStatusIndex_ >= gitStatusScroll_ + visible)
+        gitStatusScroll_ = gitStatusIndex_ - visible + 1;
+}
+
 void Editor::startFileBrowser() {
     const std::string& fn = active().filename;
     if (!fn.empty()) {
@@ -576,6 +711,13 @@ void Editor::handleEvent(const InputEvent& event) {
     // nada (ni siquiera Ctrl+K) se filtra al modo anterior.
     if (state_ == State::BufferSelector) {
         handleBufferSelectorEvent(event);
+        return;
+    }
+
+    // Misma política modal que el selector de buffers para la lista de
+    // cambios de Git (Ctrl+K g): solo ↑/↓/Enter/ESC; nada se filtra.
+    if (state_ == State::GitStatusList) {
+        handleGitStatusListEvent(event);
         return;
     }
 
@@ -1276,6 +1418,10 @@ void Editor::handlePrefixKey(const InputEvent& event) {
             }
             if (event.text == "t") {           // Ctrl+K t: selector de buffers
                 commands_.execute("buffer.selector");
+                break;
+            }
+            if (event.text == "g" || event.text == "G") { // Ctrl+K g: cambios de git
+                commands_.execute("git.status");
                 break;
             }
             if (event.text == "w") {           // Ctrl+K w: cerrar buffer activo

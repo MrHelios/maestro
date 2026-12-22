@@ -342,6 +342,31 @@ TEST(chrome_list_screens_use_their_roles) {
     CHECK(file.find(t.statusBarAccent) == std::string::npos);
 }
 
+// La lista de cambios de git (Ctrl+K g) tiene chrome propio: raíz del repo
+// como nombre, etiqueta "GIT STATUS", el mismo accent de las listas y
+// MessageBar poblado (a diferencia del selector de buffers, que no lo pinta).
+TEST(chrome_git_status_list_screen_chrome) {
+    TtyTheme t = defaultTheme();
+    t.accentBuffers = "\x1b[31m";
+    TtyRenderer tr;
+    tr.setTheme(t);
+
+    const MessageBarData msg{std::string("El archivo ya no existe: /repo/x"),
+                             MessageKind::Warning};
+    const std::string buf = tr.buildGitStatusListScreen(
+        {"a.txt", "sub/b.txt"}, 1, 0, "/repo", msg, 80, 5);
+    CHECK(buf.find("GIT STATUS") != std::string::npos);
+    CHECK(buf.find("/repo") != std::string::npos);
+    CHECK(buf.find("2/2") != std::string::npos);
+    CHECK(buf.find("a.txt") != std::string::npos);
+    CHECK(buf.find("sub/b.txt") != std::string::npos);
+    CHECK(buf.find(t.accentBuffers) != std::string::npos);
+    // No es el chrome del selector de buffers.
+    CHECK(buf.find("SELECCIONAR") == std::string::npos);
+    // El aviso de la vista se pinta en el MessageBar.
+    CHECK(buf.find("El archivo ya no existe: /repo/x") != std::string::npos);
+}
+
 // el indicador "[*]" se pinta con statusBarModified, 
 TEST(chrome_modified_indicator_styled) {
     TtyTheme t = defaultTheme();

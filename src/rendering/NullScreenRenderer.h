@@ -55,6 +55,10 @@ public:
     void renderBufferList(const std::vector<std::string>&, int, int, int, int,
                           Sink&) override {}
 
+    void renderGitStatusList(const std::vector<std::string>&, int, int,
+                             const std::string&, const MessageBarData&, int,
+                             int, Sink&) override {}
+
     void renderFileList(const std::vector<FileListItem>&, int, int,
                         const std::string&, const MessageBarData&, int, int,
                         Sink&) override {}

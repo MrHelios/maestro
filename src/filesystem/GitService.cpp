@@ -144,6 +144,8 @@ public:
         cache_.erase(absolutePath);
     }
 
+    GitStatusInfo status(const std::string& absolutePath) override;
+
 private:
     struct CachedInspection {
         std::string root;
@@ -393,6 +395,94 @@ GitFileInfo CliGitService::inspect(const std::string& absolutePath) {
     return info;
 }
 
+// Parsea la salida de `git status --porcelain=v1 -z`. Cada registro es
+// "XY <ruta>" terminado en NUL. Los renames/copies (R/C en cualquiera de los
+// dos flags) emiten DOS campos NUL-terminados: primero la ruta NUEVA (el
+// archivo que existe) y después la VIEJA; se conserva la primera y se descarta
+// la segunda. Sin -z los nombres con espacios/UTF-8 llegarían crudos, así que
+// el formato -z es el único seguro para rutas arbitrarias.
+void parsePorcelainZStatus(const std::string& out,
+                           std::vector<std::string>& files) {
+    size_t pos = 0;
+    while (pos < out.size()) {
+        const size_t nul = out.find('\0', pos);
+        const size_t end = (nul == std::string::npos) ? out.size() : nul;
+        const std::string record = out.substr(pos, end - pos);
+        pos = (nul == std::string::npos) ? out.size() : nul + 1;
+        // Defensivo: un registro corto ("XY" sin ruta) no aporta nada.
+        if (record.size() < 3) continue;
+        const char x = record[0];
+        const char y = record[1];
+        std::string path = record.substr(3);
+        if (x == 'R' || x == 'C' || y == 'R' || y == 'C') {
+            // Rename/copy: el segundo campo NUL es la ruta vieja. Se descarta
+            // (lo que se abre es el archivo destino, que sí existe).
+            const size_t nul2 = out.find('\0', pos);
+            pos = (nul2 == std::string::npos) ? out.size() : nul2 + 1;
+        }
+        if (!path.empty()) files.push_back(std::move(path));
+    }
+}
+
+GitStatusInfo CliGitService::status(const std::string& absolutePath) {
+    GitStatusInfo info;
+    std::error_code ec;
+    fs::path filePath = fs::absolute(absolutePath, ec);
+    if (ec) filePath = absolutePath;
+
+    // Mismo criterio que inspect(): ascender buscando .git decide si el
+    // archivo está bajo algún git.
+    fs::path gitDirCandidate;
+    if (!findGitDir(filePath, gitDirCandidate)) {
+        info.kind = GitStatusKind::NotRepository;
+        return info;
+    }
+
+    // Raíz autoritativa.
+    const fs::path startDir = filePath.has_filename() ? filePath.parent_path() : filePath;
+    ProcessResult rootRes = runGit(startDir.string(), {"rev-parse", "--show-toplevel"}, false);
+    if (spawnOrTimeoutFailed(rootRes)) {
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "git rev-parse failed: " + (rootRes.timedOut ? std::string("timeout") : rootRes.stderrText);
+        return info;
+    }
+    if (!rootRes.ok) {
+        info.kind = GitStatusKind::NotRepository;
+        return info;
+    }
+    const std::string root = trimNewline(rootRes.stdoutText);
+    if (root.empty()) {
+        info.kind = GitStatusKind::NotRepository;
+        return info;
+    }
+    info.root = root;
+
+    // -uall: untracked se lista archivo por archivo (el modo normal colapsa
+    // carpetas en "dir/", que no se podrían abrir). Los ignorados no salen
+    // (sin --ignored), igual que git status.
+    // COSTO: -uall en un repo con muchísimos untracked escanea y emite mucho;
+    // la consulta es síncrona (ver IGitService::status: el Editor la sirve
+    // desde el hilo de UI). Queda acotada por kGitTimeoutMs y kGitMaxOutput
+    // (runProcess mata el proceso y devuelve outputTooLarge/timedOut →
+    // spawnOrTimeoutFailed → Unavailable acá abajo).
+    ProcessResult stRes = runGit(root, {"status", "--porcelain=v1", "-z",
+                                        "--untracked-files=all"}, false);
+    if (spawnOrTimeoutFailed(stRes)) {
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "git status failed: " + (stRes.timedOut ? std::string("timeout") : stRes.stderrText);
+        return info;
+    }
+    if (!stRes.ok) {
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "git status failed";
+        return info;
+    }
+
+    parsePorcelainZStatus(stRes.stdoutText, info.files);
+    info.kind = GitStatusKind::Ok;
+    return info;
+}
+
 class NullGitService : public IGitService {
 public:
     GitFileInfo inspect(const std::string&) override {
@@ -402,6 +492,12 @@ public:
         return info;
     }
     void forget(const std::string&) override {}
+    GitStatusInfo status(const std::string&) override {
+        GitStatusInfo info;
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "git service disabled";
+        return info;
+    }
 };
 
 } // namespace

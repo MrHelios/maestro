@@ -30,6 +30,7 @@
 //   chrome_pure_gui_contenido_highlight_busqueda_como_selection
 //   chrome_pure_gui_contenido_bracket_match_en_snapshot
 //   chrome_pure_gui_modal_buffer_selector_lineas_y_cursor
+//   chrome_pure_gui_modal_git_status_lineas_y_chrome
 //   chrome_pure_gui_modal_file_browser_scroll_y_carpetas
 //   chrome_pure_gui_modal_saveas_comparte_lista_cursor_en_messagebar
 //   chrome_pure_gui_modal_tilde_real_no_es_relleno
@@ -659,6 +660,40 @@ TEST(chrome_pure_gui_modal_buffer_selector_lineas_y_cursor) {
     CHECK_EQ(gui.lastListSelected(), 1);
     CHECK(gui.lastCursor().visible);
     CHECK_EQ(gui.lastCursor().cell.row, gui.lastLayout().content.row + 1);
+}
+
+// Lista de cambios de git (Ctrl+K g): la MISMA lista que el selector de
+// buffers (filas + cursor + scroll) con chrome propio: raíz del repo como
+// nombre, etiqueta "GIT STATUS" y MessageBar poblado (a diferencia del
+// selector, que no lo pinta).
+TEST(chrome_pure_gui_modal_git_status_lineas_y_chrome) {
+    GuiRenderer gui;
+    NullTestSink sink;
+    std::vector<std::string> names = {"a.txt", "sub/b.txt"};
+    MessageBarData msg{std::string("El archivo ya no existe: /repo/x"),
+                       MessageKind::Warning};
+    gui.renderGitStatusList(names, 1, 0, "/repo/proy", msg, 40, 5, sink);
+
+    CHECK_EQ(gui.lastChrome().statusBar.estado, "GIT STATUS");
+    // El nombre es la raíz del repo (sin HOME que colapsar acá).
+    CHECK_EQ(gui.lastChrome().statusBar.name, "/repo/proy");
+    CHECK_EQ(gui.lastChrome().statusBar.right, "2/2");
+    // El aviso de la vista viaja en el MessageBar del chrome.
+    CHECK_EQ(gui.lastChrome().message.text, "El archivo ya no existe: /repo/x");
+    CHECK(gui.lastChrome().message.kind == MessageKind::Warning);
+    // height=5 son filas de contenido: 2 items + 3 de relleno.
+    CHECK_EQ(static_cast<int>(gui.lastListLines().size()), 5);
+    CHECK_EQ(gui.lastListLines()[0].text, "  a.txt");
+    CHECK(!gui.lastListLines()[0].filler);
+    CHECK_EQ(gui.lastListLines()[1].text, "  sub/b.txt");
+    CHECK(!gui.lastListLines()[1].filler);
+    CHECK_EQ(gui.lastListLines()[2].text, "  ~");
+    CHECK(gui.lastListLines()[2].filler);
+    CHECK_EQ(gui.lastListSelected(), 1);
+    CHECK(gui.lastCursor().visible);
+    CHECK_EQ(gui.lastCursor().cell.row, gui.lastLayout().content.row + 1);
+    // Mismo acento que el selector de buffers (familia de listas).
+    CHECK(gui.lastAccent() == StyleRole::AccentBuffers);
 }
 
 // FileBrowser respeta scroll, marca carpetas con "/" y expone DTO.

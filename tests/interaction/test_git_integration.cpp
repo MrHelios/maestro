@@ -43,6 +43,13 @@ public:
         return fallback;
     }
     void forget(const std::string& path) override { byPath.erase(path); }
+    // Este fake no modela `git status` (la lista de cambios no se prueba acá).
+    GitStatusInfo status(const std::string&) override {
+        GitStatusInfo info;
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "fake";
+        return info;
+    }
 };
 
 // Inspector con resultados diferidos: registra cada solicitud

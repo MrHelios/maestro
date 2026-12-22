@@ -326,11 +326,17 @@ void Editor::registerCommands() {
             setStatusMessage("Buffers: ↑/↓ mover | Enter abrir | ESC cancelar");
         }
     });
+    // Ctrl+K g: lista de archivos con cambios según git status del archivo activo
+    // (vista modal igual al selector de buffers).
+    // La semantica completa (repo, mensajes, entrada al modo)
+    commands_.registerCommand("git.status", [this] {
+        startGitStatusList();
+    });
     commands_.registerCommand("buffer.cerrar", [this] {
         closeActiveBuffer();
     });
-    // Ctrl+K Ctrl+W: cerrar el buffer activo aunque tenga cambios sin
-    // guardar. En el ultimo buffer se mantiene la invariante de Ctrl+K w
+    // Ctrl+K Ctrl+W: cerrar el buffer activo aunque tenga cambios sin guardar
+    // En el ultimo buffer se mantiene la invariante de Ctrl+K w
     // (se reinicia vacio y sin nombre, nunca desaparece).
     commands_.registerCommand("buffer.cerrar.forzado", [this] {
         closeActiveBuffer(true);
@@ -988,9 +994,22 @@ void Editor::setGitInspectorForTesting(std::unique_ptr<IGitInspector> inspector)
     gitInspector_ = std::move(inspector);
 }
 
+void Editor::setGitStatusServiceForTesting(std::unique_ptr<IGitService> service) {
+    gitStatusService_ = std::move(service);
+}
+
 void Editor::enableGitIntegration() {
-    if (gitInspector_) return;
-    gitInspector_ = std::make_unique<AsyncGitInspector>(makeCliGitService());
+    // Cada dependencia tiene su propia condición de inicialización: un
+    // inspector inyectado antes (setGitInspectorForTesting) no debe dejar sin
+    // servicio a la lista de cambios. Idempotente: llamarlo dos veces no
+    // duplica ninguna de las dos.
+    if (!gitInspector_)
+        gitInspector_ = std::make_unique<AsyncGitInspector>(makeCliGitService());
+    // Servicio dedicado a la consulta síncrona de `git status` (Ctrl+K g):
+    // instancia propia del hilo de UI. La del worker no se comparte (su cache
+    // solo lo toca el worker).
+    if (!gitStatusService_)
+        gitStatusService_ = makeCliGitService();
 }
 
 int Editor::gitMarkerColsFor(int, const std::string&) const {
@@ -1454,7 +1473,7 @@ void Editor::renderFrame() {
     // invalida el diff al entrar Y al salir (una sola vez por transición, no por frame). 
     // Adentro del modal el cache ya está invalidado y ningún camino lo revalida; 
     // al salir, el primer frame del editor es rebuild total.
-    const bool isModal = (state_ == State::BufferSelector || state_ == State::FileBrowser || state_ == State::SaveAsFileBrowser);
+    const bool isModal = (state_ == State::BufferSelector || state_ == State::GitStatusList || state_ == State::FileBrowser || state_ == State::SaveAsFileBrowser);
     if (isModal != wasModal_) {
         renderer_->invalidateCache();
         wasModal_ = isModal;
@@ -1472,6 +1491,21 @@ void Editor::renderFrame() {
         renderer_->renderBufferList(bufferNames(), bufferSelectorIndex_,
                                     bufferSelectorScroll_,
                                     b.viewport.width, b.viewport.height, sink());
+    } else if (state_ == State::GitStatusList) {
+        // Vista de cambios de git (Ctrl+K g): misma lista que el selector de
+        // buffers (chrome propio: raíz del repo + etiqueta), con los archivos
+        // que git status reporta como modificados. Mismo clamp defensivo de
+        // scroll que el selector. A diferencia del selector, el MessageBar se
+        // pinta (toMessageBar): la ayuda de entrada y los avisos de la vista
+        // ("el archivo ya no existe") necesitan verse dentro del modo.
+        const int n = static_cast<int>(gitStatusFiles_.size());
+        const int visible = std::max(1, b.viewport.height);
+        const int maxScroll = std::max(0, n - visible);
+        gitStatusScroll_ = std::clamp(gitStatusScroll_, 0, maxScroll);
+        renderer_->renderGitStatusList(gitStatusNames_, gitStatusIndex_,
+                                       gitStatusScroll_, gitStatusRoot_,
+                                       toMessageBar(statusMessage_),
+                                       b.viewport.width, b.viewport.height, sink());
     } else if (state_ == State::FileBrowser) {
         // Nota: no se re-normaliza scroll_ desde index_ aca. El scroll movido
         // por el scrollbar (Editor::moveListScroll -> setViewportTop) es
@@ -1768,8 +1802,8 @@ void Editor::renderFrame() {
 
         // Modales: sin marcas ni rama.
         const bool isModal =
-            (state_ == State::BufferSelector || state_ == State::FileBrowser ||
-             state_ == State::SaveAsFileBrowser);
+            (state_ == State::BufferSelector || state_ == State::GitStatusList ||
+             state_ == State::FileBrowser || state_ == State::SaveAsFileBrowser);
         const GitMarks* modalMarks = isModal ? nullptr : gitMarks;
         const std::string& modalBranch = isModal ? std::string{} : gitBranch;
 
@@ -2716,15 +2750,21 @@ Editor::ScrollInfo Editor::scrollInfo() {
 Editor::ScrollInfo Editor::scrollInfoForCurrentState() {
     // Modos lista: la fuente de scroll es del listado, no del viewport del
     // buffer. Para el selector de buffers es el scroll del selector
-    // (bufferSelectorScroll_, desacoplado del indice seleccionado); para el
-    // explorador (load/save-as) es el scroll del FileBrowser. La regla de oro
-    // del scrollbar (visible > 0 && total > visible => overflow) se mantiene:
+    // (bufferSelectorScroll_, desacoplado del indice seleccionado); para la
+    // lista de cambios de git es gitStatusScroll_; para el explorador
+    // (load/save-as) es el scroll del FileBrowser. La regla de oro del
+    // scrollbar (visible > 0 && total > visible => overflow) se mantiene:
     // visible = filas del viewport, total = cantidades del listado.
     if (isScrollableListState(state_)) {
         if (state_ == State::BufferSelector) {
             const int n = buffers.count();
             const int visible = std::max(0, active().viewport.height);
             return ScrollInfo{bufferSelectorScroll_, visible, n};
+        }
+        if (state_ == State::GitStatusList) {
+            const int n = static_cast<int>(gitStatusFiles_.size());
+            const int visible = std::max(0, active().viewport.height);
+            return ScrollInfo{gitStatusScroll_, visible, n};
         }
         const int n = static_cast<int>(fileBrowser.entries_.size());
         const int visible = std::max(0, active().viewport.height);
@@ -2776,24 +2816,33 @@ void Editor::setViewportTop(int top) {
 
 bool Editor::isScrollableListState(State s) const {
     // Modos con un "contenido" desplazable que tiene su propio scroll: los
-    // listados modales del chrome (selector de buffers / explorador / guardar
-    // como). Comparten la regla de oro del scrollbar (solo si no caben las
-    // filas) pero con fuente propia: el scroll del modo lista.
-    return s == State::BufferSelector || s == State::FileBrowser ||
-           s == State::SaveAsFileBrowser;
+    // listados modales del chrome (selector de buffers / lista de cambios de
+    // git / explorador / guardar como). Comparten la regla de oro del
+    // scrollbar (solo si no caben las filas) pero con fuente propia: el scroll
+    // del modo lista.
+    return s == State::BufferSelector || s == State::GitStatusList ||
+           s == State::FileBrowser || s == State::SaveAsFileBrowser;
 }
 
 void Editor::moveListScroll(int top) {
     // Mueve la fuente del scroll del modo lista actual desde una posicion
     // cruda (`top`, ya resuelta por el scrollbar: 0..maxTop). En BufferSelector
     // la fuente es bufferSelectorScroll_ (la primera fila visible del
-    // listado, desacoplada del indice seleccionado); en
-    // FileBrowser/SaveAsFileBrowser es el offset del scroll del listado.
+    // listado, desacoplada del indice seleccionado); en GitStatusList es
+    // gitStatusScroll_; en FileBrowser/SaveAsFileBrowser es el offset del
+    // scroll del listado.
     if (state_ == State::BufferSelector) {
         const int n = buffers.count();
         const int visible = std::max(1, active().viewport.height);
         const int maxScroll = std::max(0, n - visible);
         bufferSelectorScroll_ = std::clamp(top, 0, maxScroll);
+        return;
+    }
+    if (state_ == State::GitStatusList) {
+        const int n = static_cast<int>(gitStatusFiles_.size());
+        const int visible = std::max(1, active().viewport.height);
+        const int maxScroll = std::max(0, n - visible);
+        gitStatusScroll_ = std::clamp(top, 0, maxScroll);
         return;
     }
     const int n = static_cast<int>(fileBrowser.entries_.size());

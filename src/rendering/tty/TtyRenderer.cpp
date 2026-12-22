@@ -204,9 +204,10 @@ void TtyRenderer::renderChrome(std::string& out, const Rect& area,
     encoder_.appendChrome(out, area, data, accent);
 }
 
-std::string TtyRenderer::buildBufferListScreen(
+std::string TtyRenderer::buildListScreen(
     const std::vector<std::string>& names, int selected, int scroll, int width,
-    int height) {
+    int height, const std::string& listName, const char* estado,
+    StyleRole accent, const MessageBarData& message) {
     std::string out;
     encoder_.beginFrame(out);
 
@@ -221,11 +222,12 @@ std::string TtyRenderer::buildBufferListScreen(
     renderBufferListContent(out, names, selected, top, layout.content);
 
     ChromeData data;
-    data.statusBar.name = "Buffers";
-    data.statusBar.estado = "SELECCIONAR";
+    data.statusBar.name = listName;
+    data.statusBar.estado = estado;
     data.statusBar.right = std::to_string(std::min(selected + 1, total)) + "/" +
                  std::to_string(total);
-    renderChrome(out, layout.chrome, data, StyleRole::AccentBuffers);
+    data.message = message;
+    renderChrome(out, layout.chrome, data, accent);
 
     // El cursor solo se coloca cuando la seleccion esta dentro del viewport
     // visible. Si el indice esta fuera (por scrollbar arrastrado), no se
@@ -240,6 +242,27 @@ std::string TtyRenderer::buildBufferListScreen(
 
     encoder_.endFrame(out);
     return out;
+}
+
+std::string TtyRenderer::buildBufferListScreen(
+    const std::vector<std::string>& names, int selected, int scroll, int width,
+    int height) {
+    // El selector de buffers no tiene MessageBar: message vacío (comportamiento
+    // histórico; sus avisos se ven al salir del modo).
+    return buildListScreen(names, selected, scroll, width, height, "Buffers",
+                           "SELECCIONAR", StyleRole::AccentBuffers,
+                           MessageBarData{});
+}
+
+std::string TtyRenderer::buildGitStatusListScreen(
+    const std::vector<std::string>& names, int selected, int scroll,
+    const std::string& root, const MessageBarData& message, int width,
+    int height) {
+    // El chrome muestra la raíz del repo (igual que el FileBrowser muestra el
+    // directorio navegado); sin raíz no hay nada que colapsar.
+    const std::string name = root.empty() ? std::string("/") : chrome::collapseHome(root);
+    return buildListScreen(names, selected, scroll, width, height, name,
+                           "GIT STATUS", StyleRole::AccentBuffers, message);
 }
 
 void TtyRenderer::renderBufferListContent(
@@ -271,6 +294,16 @@ void TtyRenderer::renderBufferList(const std::vector<std::string>& names,
                                    int height, Sink& sink) {
     std::string buffer = buildBufferListScreen(names, selected, scroll, width,
                                                height);
+    sink.writeStdout(buffer);
+}
+
+void TtyRenderer::renderGitStatusList(const std::vector<std::string>& names,
+                                      int selected, int scroll,
+                                      const std::string& root,
+                                      const MessageBarData& message, int width,
+                                      int height, Sink& sink) {
+    std::string buffer = buildGitStatusListScreen(names, selected, scroll, root,
+                                                  message, width, height);
     sink.writeStdout(buffer);
 }
 

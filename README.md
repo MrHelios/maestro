@@ -23,8 +23,9 @@ Mayoritariamente *vibecode* con supervisión del creador.
 
 ## Características
 
-- Editor modal (Navegación / Interacción / Selección / Prefijo / BufferSelector / SaveAs / FileBrowser / Búsqueda)
+- Editor modal (Navegación / Interacción / Selección / Prefijo / BufferSelector / GitStatusList / SaveAs / FileBrowser / Búsqueda)
 - Multi-buffer 
+- Lista de cambios de Git (`Ctrl+K g`: archivos modificados según `git status`, con acceso rápido)
 - File browser
 - Búsqueda incremental (`Busqueda`)
 - Undo/Redo (la escritura continua se deshace por corrida de caracteres no separadores)
@@ -230,8 +231,9 @@ Runner imprime cada caso y resumen `N tests, M failure(s)`; exit 0 solo si todo 
 | **Navegación**        | por defecto                   | No se escribe. Comandos `i`/`s`/`j`/`k`/`c`/`x`/`p`. Flechas mueven sin seleccionar
 | **Interacción**       | `i` en Navegación             | Edición libre, todo inserta. `Esc` vuelve a Navegación
 | **Selección**         | `s` en Navegación             | Flechas/`j`/`k`/RePag/AvPag extienden selección (anchor fijo). `c`/`x`/`Esc` salen
-| **Prefijo**           | `Ctrl+K`                      | Siguiente tecla decide: `s` guardar, `Ctrl+S` guardar en otra ubicación, `q` salir verificando guardado, `Ctrl+Q` salir forzado, `n`/`t`/`w`/`o`/`Ctrl+W` buffers/archivos (Ctrl+W cierra descartando cambios)
+| **Prefijo**           | `Ctrl+K`                      | Siguiente tecla decide: `s` guardar, `Ctrl+S` guardar en otra ubicación, `q` salir verificando guardado, `Ctrl+Q` salir forzado, `n`/`t`/`w`/`o`/`g`/`Ctrl+W` buffers/archivos/git (Ctrl+W cierra descartando cambios)
 | **BufferSelector**    | `Ctrl+K t`                    | Lista modal de buffers (`↑`/`↓`, `Enter`, `Esc`, `w`/`Ctrl+W` cierran el buffer bajo el cursor)
+| **GitStatusList**     | `Ctrl+K g`                    | Lista modal de los archivos con cambios según `git status` del archivo activo (trackeados y no trackeados). La navegación es solo con `↑`/`↓` (la rueda del mouse equivale a las flechas, como en el resto de los modales de lista), `Enter` abre el archivo —o redirige al buffer que ya lo tenga— y `Esc` cancela; todo lo demás es no-op. Si el archivo no está bajo ningún git, avisa y no entra al modo; un archivo eliminado del worktree avisa y no se abre. No reemplaza al multibuffer
 | **SaveAs**            | `Ctrl+K s` sin nombre / `Ctrl+K Ctrl+S` | Prompt `Guardar archivo:` (`↑`/`↓`/RePag/AvPag en la lista, `Enter` guarda, `Esc` cancela; en `Ctrl+K Ctrl+S` la ruta inicial es editable)
 | **FileBrowser**       | `Ctrl+K o`                    | Explorador modal (`↑`/`↓`/RePag/AvPag, `Enter` carpeta/archivo, `Esc`); arranca en el directorio del archivo activo o en el directorio de trabajo si el buffer no tiene ruta
 | **Búsqueda**          | `Ctrl+K f` / `/`              | Búsqueda incremental, `Enter`/`Esc`
@@ -258,6 +260,7 @@ Runner imprime cada caso y resumen `N tests, M failure(s)`; exit 0 solo si todo 
 | `Ctrl+K n`                | Buffer nuevo sin nombre
 | `Ctrl+K o`                | Explorador de archivos (directorio del archivo activo, o cwd si sin ruta)
 | `Ctrl+K t`                | Selector de buffers
+| `Ctrl+K g`                | Lista de archivos modificados según `git status` del repo del archivo activo (vista tipo multibuffer; `Enter` abre el archivo bajo el cursor)
 | `w` (en el selector)      | Cierra el buffer bajo el cursor (bloquea si tiene cambios sin guardar)
 | `Ctrl+W` (en el selector) | Cierra el buffer bajo el cursor descartando cambios sin guardar; si solo queda uno, sale al único archivo abierto
 | `Ctrl+K w`                | Cerrar buffer activo (bloquea si tiene cambios sin guardar)

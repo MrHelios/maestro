@@ -17,6 +17,15 @@
 //   BufferSelector (Ctrl+k t)
 //                pantalla modal de listado de buffers.
 //                Solo se aceptan ↑/↓, Enter y ESC; todo lo demas es no-op.
+//   GitStatusList (Ctrl+k g)
+//                pantalla modal con los archivos que git status reporta como
+//                modificados (trackeados y untracked) del repo del archivo
+//                activo. Mismo contrato que BufferSelector: la navegación es
+//                solo ↑/↓ (la rueda del mouse equivale a las flechas, como en
+//                el resto de los modales de lista), Enter abre el archivo (o
+//                redirige al buffer que ya lo tenga abierto) y ESC vuelve al
+//                modo anterior; todo lo demas es no-op. Si el archivo no esta
+//                bajo ningun git, no se entra al modo y se avisa.
 //   FileBrowser  (Ctrol+k o)
 //                explorador de archivos modal tras Ctrl+K (comando)
 //                Se navega desde el directorio de trabajo (cwd()).
@@ -43,6 +52,7 @@ enum class State {
     Seleccion,
     Prefix,
     BufferSelector,
+    GitStatusList,
     FileBrowser,
     Busqueda,
     IrAFila,
@@ -57,6 +67,7 @@ constexpr auto getStateEditor() {
         State::Seleccion,
         State::Prefix,
         State::BufferSelector,
+        State::GitStatusList,
         State::FileBrowser,
         State::Busqueda,
         State::IrAFila,

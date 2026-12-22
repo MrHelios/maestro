@@ -372,12 +372,12 @@ inline void assertStateConsistent(Editor& ed){
     CHECK(ed.state_==State::Navegacion || ed.state_==State::Interaccion || ed.state_==State::Seleccion || 
           ed.state_==State::Prefix || ed.state_==State::BufferSelector || ed.state_==State::SaveAsFileBrowser || 
           ed.state_==State::FileBrowser || ed.state_==State::Busqueda || ed.state_==State::IrAFila || 
-          ed.state_==State::Renombrar);
+          ed.state_==State::Renombrar || ed.state_==State::GitStatusList);
 
     if(ed.hasSelection()) 
         CHECK(ed.state_==State::Seleccion || ed.state_==State::Prefix || ed.state_==State::BufferSelector || 
               ed.state_==State::SaveAsFileBrowser || ed.state_==State::FileBrowser || ed.state_==State::Busqueda || 
-              ed.state_==State::IrAFila||ed.state_==State::Renombrar);
+              ed.state_==State::IrAFila||ed.state_==State::Renombrar||ed.state_==State::GitStatusList);
               
     if(ed.state_==State::Seleccion) 
         CHECK(ed.active().selection.has_value());

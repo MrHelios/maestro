@@ -172,10 +172,18 @@ public:
 
     // Inyecta un inspector Git (para tests usar InlineGitInspector).
     void setGitInspectorForTesting(std::unique_ptr<IGitInspector> inspector);
-    // Habilita la integración Git de producción (worker AsyncGitInspector +
-    // servicio CLI). Idempotente. El punto de composición la llama al
-    // arrancar; sin ella, el Editor no ejecuta procesos Git.
+
+    // Habilita la integración Git de producción (worker AsyncGitInspector + servicio CLI)
+    // Idempotente: cada dependencia (inspector y servicio de `git status` para Ctrl+K g) 
+    // tiene su propia condición de inicialización, así que inyectar un inspector de testing 
+    // primero no deja sin servicio a la lista de cambios.
+    // El punto de composición la llama al arrancar; sin ella, el Editor no ejecuta procesos Git.
     void enableGitIntegration();
+
+    // Inyecta el servicio Git usado por la lista de cambios (Ctrl+K g).
+    // Para tests: un fake determinista sin procesos Git.
+    // En prod lo crea enableGitIntegration().
+    void setGitStatusServiceForTesting(std::unique_ptr<IGitService> service);
 
     // ---- Geometría Git (fuente única) ----
     // Columna reservada permanentemente al marcador, independientemente del
@@ -321,6 +329,18 @@ private:
     void handleBufferSelectorClick(CellPos cell);
     void handleFileBrowserClick(CellPos cell, bool directoryOnly);
 
+    // ---- Lista de cambios de Git (Ctrl+K g) ----
+    // Consulta `git status` del archivo activo y, si hay cambios, entra en
+    // State::GitStatusList con la lista (rutas relativas a la raíz para
+    // mostrar, absolutas para abrir). Si el archivo no está bajo ningún git,
+    // no entra al modo y avisa.
+    void startGitStatusList();
+
+    // Procesa la entrada mientras se muestra la lista de cambios de Git.
+    // Solo ↑/↓, Enter y ESC; todo lo demás es no-op (modal puro, igual que
+    // el selector de buffers).
+    void handleGitStatusListEvent(const InputEvent& event);
+
     // Devuelve el índice de la entrada ubicada en `cell`, o -1 si no hay ninguna.
     int listIndexAtCell(CellPos cell, int scroll, int count) const;
 
@@ -403,6 +423,17 @@ private:
 
     // Primera fila visible del selector de buffers.
     int bufferSelectorScroll_ = 0;
+
+    // ---- Lista de cambios de Git (Ctrl+K g) ----
+    // Snapshot de `git status` al entrar al modo: las rutas ABSOLUTAS se
+    // usan para abrir (Enter) y las RELATIVAS a la raíz para mostrar. Se
+    // reconstruyen en cada entrada al modo (git status es barato y el usuario
+    // espera ver el estado actual, no el de cuando se abrió la vista).
+    std::vector<std::string> gitStatusFiles_;
+    std::vector<std::string> gitStatusNames_;
+    std::string gitStatusRoot_;
+    int gitStatusIndex_ = 0;
+    int gitStatusScroll_ = 0;
 
     // ---- Explorador de archivos ----
     // Estado y navegación del explorador de archivos.
@@ -599,6 +630,12 @@ private:
     std::unique_ptr<FileWatcher> watcher_;
     std::unordered_set<std::string> watchedFiles_;
     std::unordered_map<int, GitBufferState> gitStates_;
+    // Servicio Git DEDICADO a la consulta síncrona de `git status`
+    // (Ctrl+K g): instancia propia del hilo de UI, separada de la que usa el
+    // worker de inspección asíncrona (ese servicio nunca se toca desde acá).
+    // Lo crea enableGitIntegration(); sin integración Git queda nulo y el
+    // comando avisa "Git no disponible.".
+    std::unique_ptr<IGitService> gitStatusService_;
     // Generación global monotónica de solicitudes Git. Vive en el Editor, no
     // en GitBufferState, para sobrevivir al borrado del estado al cerrar o
     // reiniciar un buffer: un resultado pendiente de una inspección anterior

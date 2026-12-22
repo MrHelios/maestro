@@ -144,7 +144,22 @@ La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
   usa con `--stdin -z` porque ese subcomando no admite `--literal-pathspecs`.
 - `filesystem/GitService` (`IGitService`): única capa que ejecuta la CLI de
   Git. `tracked = (en índice) OR (en HEAD)`; el baseline es el blob de `HEAD`
-  y un error de proceso es `Unavailable`, nunca `Untracked`.
+  y un error de proceso es `Unavailable`, nunca `Untracked`. Además expone
+  `status()` (`git status --porcelain=v1 -z --untracked-files=all`): una
+  consulta SÍNCRONA y sin estado (no toca el cache de `inspect()`) con los
+  archivos modificados del work tree. La sirve al hilo de UI el Editor desde
+  una instancia DEDICADA (`gitStatusService_`, la crea `enableGitIntegration()`)
+  para la lista de cambios (`Ctrl+K g`, `State::GitStatusList`); la instancia
+  del worker sigue siendo de uso exclusivo del worker. Un rename/copy del
+  porcelain `-z` emite dos campos (ruta nueva y vieja): se conserva la nueva.
+  CORTE CONOCIDO (diseño aceptado): al ser síncrona sobre el hilo de UI, en un
+  repo grande (o con muchísimos untracked, que `-uall` lista archivo por
+  archivo) la interfaz puede congelarse durante la consulta, hasta que termine
+  o hasta las acotaciones del proceso (timeout `kGitTimeoutMs` o tope de salida
+  `kGitMaxOutput`; este último devuelve `Unavailable`). Se elige a propósito
+  sobre el worker asíncrono para mostrar la lista sin pantalla de carga; si el
+  corte molesta en la práctica, la salida es encolar la consulta por
+  `IGitInspector` con un estado "cargando" en la vista.
 - `app/GitInspector` (`IGitInspector`): ejecuta `inspect()` en un worker
   (`AsyncGitInspector`) y despierta el run loop por `eventfd`. Los tests usan
   `InlineGitInspector` para la lógica síncrona y también ejercitan el worker

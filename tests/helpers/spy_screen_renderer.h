@@ -29,6 +29,7 @@ struct SpyScreenRenderer : public ScreenRenderer {
     // un render de SaveAs no debe contaminar la métrica del FileBrowser).
     int renderScreenDiffCount = 0;
     int renderBufferListCount = 0;
+    int renderGitStatusListCount = 0;
     int renderFileListCount = 0;
     int renderSaveAsFileListCount = 0;
 
@@ -74,6 +75,9 @@ struct SpyScreenRenderer : public ScreenRenderer {
 
     int lastBufferListSelected = -1;
     std::vector<std::string> lastBufferNames;
+    int lastGitStatusListSelected = -1;
+    std::vector<std::string> lastGitStatusNames;
+    std::string lastGitStatusRoot;
     int lastFileListSelected = -1;
     int lastFileListScroll = -1;
     std::vector<FileListItem> lastFileItems;
@@ -127,6 +131,9 @@ struct SpyScreenRenderer : public ScreenRenderer {
         // Snapshot del ÚLTIMO frame: las otras clases de render quedan vacías.
         lastBufferListSelected = -1;
         lastBufferNames.clear();
+        lastGitStatusListSelected = -1;
+        lastGitStatusNames.clear();
+        lastGitStatusRoot.clear();
         lastFileListSelected = -1;
         lastFileListScroll = -1;
         lastFileItems.clear();
@@ -166,6 +173,9 @@ struct SpyScreenRenderer : public ScreenRenderer {
         // Snapshot del ÚLTIMO frame: las otras clases de render quedan vacías.
         lastBufferListSelected = -1;
         lastBufferNames.clear();
+        lastGitStatusListSelected = -1;
+        lastGitStatusNames.clear();
+        lastGitStatusRoot.clear();
         lastFileListSelected = -1;
         lastFileListScroll = -1;
         lastFileItems.clear();
@@ -191,10 +201,46 @@ struct SpyScreenRenderer : public ScreenRenderer {
         lastSelection.reset();
         lastSearchHighlight.reset();
         lastBracketPair.reset();
+        lastGitStatusListSelected = -1;
+        lastGitStatusNames.clear();
+        lastGitStatusRoot.clear();
         lastFileListSelected = -1;
         lastFileListScroll = -1;
         lastFileItems.clear();
         lastFilePath.clear();
+    }
+
+    void renderGitStatusList(const std::vector<std::string>& names,
+                             int selected,
+                             int,
+                             const std::string& root,
+                             const MessageBarData& message,
+                             int,
+                             int,
+                             Sink&) override 
+    {
+        ++renderGitStatusListCount;
+        pendingInvalidation = false;
+        lastGitStatusNames = names;
+        lastGitStatusListSelected = selected;
+        lastGitStatusRoot = root;
+
+        // Limpieza cruzada: el snapshot describe solo el último frame.
+        lastChrome = ChromeRequest{};
+        lastFilename.clear();
+        lastModified = false;
+        lastSelection.reset();
+        lastSearchHighlight.reset();
+        lastBracketPair.reset();
+        lastBufferListSelected = -1;
+        lastBufferNames.clear();
+        lastFileListSelected = -1;
+        lastFileListScroll = -1;
+        lastFileItems.clear();
+        lastFilePath.clear();
+        // El message del MessageBar de la vista se conserva para observarlo
+        // (igual que renderFileList/renderSaveAsFileList).
+        lastChrome.message = message;
     }
 
     void renderFileList(const std::vector<FileListItem>& items,
@@ -223,6 +269,9 @@ struct SpyScreenRenderer : public ScreenRenderer {
         lastBracketPair.reset();
         lastBufferListSelected = -1;
         lastBufferNames.clear();
+        lastGitStatusListSelected = -1;
+        lastGitStatusNames.clear();
+        lastGitStatusRoot.clear();
     }
 
     void renderSaveAsFileList(const std::vector<FileListItem>& items,
@@ -255,5 +304,8 @@ struct SpyScreenRenderer : public ScreenRenderer {
         lastBracketPair.reset();
         lastBufferListSelected = -1;
         lastBufferNames.clear();
+        lastGitStatusListSelected = -1;
+        lastGitStatusNames.clear();
+        lastGitStatusRoot.clear();
     }
 };

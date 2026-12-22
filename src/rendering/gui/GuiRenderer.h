@@ -280,6 +280,16 @@ public:
     // Publico para tests.
     ChromeData bufferListChrome(const std::vector<std::string>& names,int selected) const;
 
+    // Chrome de la lista de cambios de git (Ctrl+K g): misma forma que
+    // bufferListChrome, pero el nombre es la raíz del repo (colapsada con ~),
+    // la etiqueta "GIT STATUS" y el MessageBar poblado (`message`: ayuda al
+    // entrar y avisos de la vista, como "el archivo ya no existe"). Publico
+    // para tests.
+    ChromeData gitStatusListChrome(const std::vector<std::string>& names,
+                                   int selected,
+                                   const std::string& root,
+                                   const MessageBarData& message) const;
+
     ChromeData fileListChrome(const std::string& path,
                               const MessageBarData& message,
                               const std::vector<FileListItem>& items,
@@ -467,6 +477,19 @@ public:
                           int width,
                           int height,
                           Sink& sink) override;
+
+    // Lista de cambios de git (Ctrl+K g): la MISMA lista que el selector de
+    // buffers (mismas filas, cursor y scrollbar), con chrome propio
+    // (gitStatusListChrome, que incluye el MessageBar). `names` son rutas
+    // relativas a la raíz del repo.
+    void renderGitStatusList(const std::vector<std::string>& names,
+                             int selected,
+                             int scroll,
+                             const std::string& root,
+                             const MessageBarData& message,
+                             int width,
+                             int height,
+                             Sink& sink) override;
 
     void renderFileList(const std::vector<FileListItem>& items,
                         int selected,
@@ -748,6 +771,12 @@ private:
                           StyleRole accent, const Layout& layout,
                           const FrameCursor& next, int selectedRow,
                           int selSnapshot, int scrollSnapshot);
+    // Núcleo compartido de las listas de strings (selector de buffers y
+    // lista de cambios de git): layout + scrollbar + filas + cursor +
+    // renderListCommon. Solo varían el chrome y el accent.
+    void renderNameList(const std::vector<std::string>& names, int selected,
+                        int scroll, const ChromeData& chrome, StyleRole accent,
+                        int width, int height);
     // Calcula y almacena la geometría de pintado del chrome inferior para
     // ambos modos (anclado y legacy). Única fuente de verdad para el overlay.
     void updateChromeGeometry(const Layout& layout, int outW, int outH);

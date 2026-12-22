@@ -23,6 +23,29 @@ enum class GitKind {
     Tracked,       // en índice y/o en HEAD
 };
 
+// ---------------------------------------------------------------------------
+// Resultado de `git status` sobre el work tree que contiene un archivo.
+// Vive acá (junto a IGitService) porque es la misma capa que ejecuta la CLI.
+// ---------------------------------------------------------------------------
+
+enum class GitStatusKind {
+    Ok,            // repo válido: `files` trae los cambios (puede estar vacío)
+    NotRepository, // el archivo no está bajo ningún git
+    Unavailable,   // git ausente, timeout, error de proceso
+};
+
+struct GitStatusInfo {
+    GitStatusKind kind = GitStatusKind::Unavailable;
+
+    std::string root;   // raíz del repo (solo Ok)
+    std::string error;  // diagnóstico de Unavailable
+
+    // Rutas RELATIVAS a `root`, en el orden que las emite git status:
+    // modificados/borrados trackeados + untracked (uno por archivo, sin
+    // colapsar carpetas). Los ignorados por .gitignore no aparecen.
+    std::vector<std::string> files;
+};
+
 struct GitFileInfo {
     GitKind kind = GitKind::Unavailable;
 
@@ -54,6 +77,24 @@ public:
 
     // Libera el cache de una ruta al cerrar/renombrar el buffer.
     virtual void forget(const std::string& absolutePath) = 0;
+
+    // Estado del work tree que contiene `absolutePath` (git status).
+    // Consulta SÍNCRONA y sin estado: no usa ni toca el cache de inspect(),
+    // por lo que una instancia dedicada puede servirla desde el hilo de UI
+    // (así lo hace el Editor con gitStatusService_, instancia separada de la
+    // que usa el worker de inspección; el worker sigue siendo el único dueño
+    // de la suya).
+    //
+    // CORTE CONOCIDO (diseño aceptado): al correr en el hilo de UI, en un
+    // repo grande (o con muchísimos untracked — que -uall lista archivo por
+    // archivo) la interfaz puede congelarse durante la consulta, hasta que
+    // termine o hasta las acotaciones del proceso: timeout (kGitTimeoutMs en
+    // GitService.cpp) o tope de salida (kGitMaxOutput; superarlo es
+    // Unavailable, no un colgado). El diseño es a propósito: el usuario aprieta
+    // Ctrl+K g y espera la lista YA, sin pantalla de carga. Si algún día duele
+    // en la práctica, la salida de diseño es encolar la consulta por el worker
+    // asíncrono (IGitInspector) con un estado "cargando" en la vista.
+    virtual GitStatusInfo status(const std::string& absolutePath) = 0;
 };
 
 std::unique_ptr<IGitService> makeCliGitService();

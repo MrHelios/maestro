@@ -578,6 +578,28 @@ ChromeData GuiRenderer::bufferListChrome(
     return data;
 }
 
+ChromeData GuiRenderer::gitStatusListChrome(
+    const std::vector<std::string>& names, int selected,
+    const std::string& root, const MessageBarData& message) const {
+    ChromeData data;
+    // La raíz del repo ocupa el lugar del "Buffers" habitual (igual que el
+    // FileBrowser muestra el directorio navegado).
+    data.statusBar.name =
+        root.empty() ? std::string("/") : chrome::collapseHome(root);
+    data.statusBar.estado = "GIT STATUS";
+    const int total = static_cast<int>(names.size());
+    // Mismo display defensivo que bufferListChrome.
+    int pos = selected + 1;
+    if (pos < 0) pos = 0;
+    if (pos > total) pos = total;
+    data.statusBar.right =
+        std::to_string(pos) + "/" + std::to_string(total);
+    // A diferencia del selector de buffers, esta vista SÍ tiene MessageBar:
+    // ayuda al entrar y avisos ("el archivo ya no existe", etc.).
+    data.message = message;
+    return data;
+}
+
 ChromeData GuiRenderer::fileListChrome(
     const std::string& path, const MessageBarData& message,
     const std::vector<FileListItem>& items, int selected, int scroll,
@@ -2754,10 +2776,10 @@ void GuiRenderer::renderListCommon(std::vector<ListLine> lines,
     listLines_ = std::move(lines);
 }
 
-void GuiRenderer::renderBufferList(const std::vector<std::string>& names,
-                                   int selected, int scroll, int width,
-                                   int height, Sink& sink) {
-    (void)sink;
+void GuiRenderer::renderNameList(const std::vector<std::string>& names,
+                                 int selected, int scroll,
+                                 const ChromeData& chrome, StyleRole accent,
+                                 int width, int height) {
     const Layout baseLayout = frameBuilder_.calculateLayout(height, width);
     const int total = static_cast<int>(names.size());
     // `visible` es la altura de contenido del layout base; el rail del
@@ -2790,10 +2812,29 @@ void GuiRenderer::renderBufferList(const std::vector<std::string>& names,
         next.visible = false;
         next.cell = CellPos{};
     }
-    renderListCommon(std::move(lines),
-                     bufferListChrome(names, selected),
-                     StyleRole::AccentBuffers, layout, next, selectedRow,
-                     ok ? selected : -1, top);
+    renderListCommon(std::move(lines), chrome, accent, layout, next,
+                     selectedRow, ok ? selected : -1, top);
+}
+
+void GuiRenderer::renderBufferList(const std::vector<std::string>& names,
+                                   int selected, int scroll, int width,
+                                   int height, Sink& sink) {
+    (void)sink;
+    renderNameList(names, selected, scroll, bufferListChrome(names, selected),
+                   StyleRole::AccentBuffers, width, height);
+}
+
+void GuiRenderer::renderGitStatusList(const std::vector<std::string>& names,
+                                      int selected, int scroll,
+                                      const std::string& root,
+                                      const MessageBarData& message, int width,
+                                      int height, Sink& sink) {
+    (void)sink;
+    // Misma lista y navegación que el selector de buffers; solo cambia el
+    // chrome (raíz del repo + "GIT STATUS" + MessageBar).
+    renderNameList(names, selected, scroll,
+                   gitStatusListChrome(names, selected, root, message),
+                   StyleRole::AccentBuffers, width, height);
 }
 
 void GuiRenderer::renderFileList(const std::vector<FileListItem>& items,

@@ -16,6 +16,7 @@ inline StyleRole accentRoleFor(State state) {
         case State::Seleccion:         return StyleRole::AccentSeleccion;
         case State::Prefix:            return StyleRole::AccentComando;
         case State::BufferSelector:    return StyleRole::AccentBuffers;
+        case State::GitStatusList:     return StyleRole::AccentBuffers;
         case State::FileBrowser:       return StyleRole::AccentAbrir;
         case State::IrAFila:           return StyleRole::AccentNavegacion;
         case State::Busqueda:          
@@ -62,6 +63,7 @@ inline std::string stateLabelForPresentation(State state) {
         case State::Seleccion:         return "SELECCION";
         case State::Prefix:            return "COMANDO";
         case State::BufferSelector:    return "BUFFERS";
+        case State::GitStatusList:     return "GIT STATUS";
         case State::FileBrowser:       return "ABRIR";
         case State::Busqueda:          return "BUSQUEDA";
         case State::IrAFila:           return "IR A FILA";

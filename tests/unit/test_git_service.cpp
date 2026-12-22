@@ -487,6 +487,160 @@ TEST(gitservice_forget_does_not_break) {
     CHECK(first.headLines.get() != second.headLines.get());
 }
 
+// ---------------------------------------------------------------------------
+// IGitService::status (git status para la lista de cambios, Ctrl+K g)
+// ---------------------------------------------------------------------------
+
+bool hasFile(const std::vector<std::string>& files, const std::string& name) {
+    for (const auto& f : files)
+        if (f == name) return true;
+    return false;
+}
+
+TEST(gitservice_status_not_repository) {
+    // Directorio sin .git: el archivo no está bajo ningún git.
+    GitTempRepo repo("status_notrepo");
+    const std::string p = repo.write("a.txt", "a\n");
+    auto svc = makeCliGitService();
+    auto info = svc->status(p);
+    CHECK(info.kind == GitStatusKind::NotRepository);
+    CHECK(info.files.empty());
+}
+
+TEST(gitservice_status_clean_repo) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_clean");
+    CHECK(initRepo(repo));
+    repo.write("a.txt", "a\n");
+    CHECK(commitAll(repo, "first"));
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/a.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    CHECK(!info.root.empty());
+    CHECK(info.files.empty());
+}
+
+TEST(gitservice_status_lists_modified_and_untracked_not_ignored) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_mixed");
+    CHECK(initRepo(repo));
+    repo.write(".gitignore", "*.log\n");
+    repo.write("tracked.txt", "uno\n");
+    CHECK(commitAll(repo, "first"));
+
+    // Trackeado modificado + untracked + ignorado.
+    repo.write("tracked.txt", "uno\ndos\n");
+    repo.write("nuevo.txt", "x\n");
+    repo.write("build.log", "ignorado\n");
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/tracked.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    CHECK_EQ(info.files.size(), size_t(2));
+    CHECK(hasFile(info.files, "tracked.txt"));
+    CHECK(hasFile(info.files, "nuevo.txt"));
+    CHECK(!hasFile(info.files, "build.log")); // ignorado: git status no lo lista
+}
+
+TEST(gitservice_status_rename_keeps_new_path) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_rename");
+    CHECK(initRepo(repo));
+    repo.write("viejo.txt", "v\n");
+    CHECK(commitAll(repo, "first"));
+    CHECK(repo.git({"mv", "viejo.txt", "nuevo.txt"}));
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/nuevo.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    // El rename se emite como `R  <nuevo>\0<viejo>\0`: se queda la ruta
+    // NUEVA (la que existe y se puede abrir), nunca la vieja.
+    CHECK_EQ(info.files.size(), size_t(1));
+    CHECK_EQ(info.files[0], std::string("nuevo.txt"));
+}
+
+TEST(gitservice_status_deleted_file_listed) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_deleted");
+    CHECK(initRepo(repo));
+    repo.write("a.txt", "a\n");
+    repo.write("b.txt", "b\n");
+    CHECK(commitAll(repo, "first"));
+    CHECK(repo.git({"rm", "-q", "a.txt"}));
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/b.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    // Un borrado del work tree también es un cambio de git status.
+    CHECK(hasFile(info.files, "a.txt"));
+}
+
+TEST(gitservice_status_untracked_files_listed_individually) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_uall");
+    CHECK(initRepo(repo));
+    repo.write("a.txt", "a\n");
+    CHECK(commitAll(repo, "first"));
+
+    // Carpeta entera untracked: -uall la lista archivo por archivo (el modo
+    // normal la colapsaría en "dir/").
+    std::error_code ec;
+    fs::create_directories(repo.path + "/sub", ec);
+    repo.write("sub/one.txt", "1\n");
+    repo.write("sub/two.txt", "2\n");
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/a.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    CHECK_EQ(info.files.size(), size_t(2));
+    CHECK(hasFile(info.files, "sub/one.txt"));
+    CHECK(hasFile(info.files, "sub/two.txt"));
+}
+
+TEST(gitservice_status_paths_with_spaces_and_utf8) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_unicode");
+    CHECK(initRepo(repo));
+    const std::string name = "archivo con espacios ñandú.txt";
+    repo.write(name, "uno\n");
+    CHECK(commitAll(repo, "unicode"));
+    repo.write(name, "uno\ndos\n");
+
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/" + name);
+    CHECK(info.kind == GitStatusKind::Ok);
+    // El formato -z no cita ni escapa nombres: llega crudo.
+    CHECK_EQ(info.files.size(), size_t(1));
+    CHECK_EQ(info.files[0], name);
+}
+
+TEST(gitservice_status_file_in_subdirectory) {
+    if (!gitAvailable()) SKIP("git no disponible");
+
+    GitTempRepo repo("status_subdir");
+    CHECK(initRepo(repo));
+    std::error_code ec;
+    fs::create_directories(repo.path + "/sub", ec);
+    repo.write("sub/x.txt", "x\n");
+    CHECK(commitAll(repo, "first"));
+    repo.write("sub/x.txt", "x\ny\n");
+
+    // Se consulta desde un archivo del subdirectorio: la raíz se detecta
+    // ascendiendo y las rutas son relativas a ella.
+    auto svc = makeCliGitService();
+    auto info = svc->status(repo.path + "/sub/x.txt");
+    CHECK(info.kind == GitStatusKind::Ok);
+    CHECK_EQ(info.files.size(), size_t(1));
+    CHECK_EQ(info.files[0], std::string("sub/x.txt"));
+}
+
 TEST(processrunner_exit_codes) {
     auto ok = runProcess({"/bin/true"}, "", 5000, 4096);
     CHECK(ok.ok);

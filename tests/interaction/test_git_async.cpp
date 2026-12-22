@@ -57,6 +57,14 @@ public:
     }
 
     void forget(const std::string&) override {}
+
+    // Este fake no modela `git status` (la lista de cambios no se prueba acá).
+    GitStatusInfo status(const std::string&) override {
+        GitStatusInfo info;
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "fake";
+        return info;
+    }
 };
 
 // Servicio cuya primera inspección queda bloqueada hasta que el test la libera.
@@ -77,6 +85,14 @@ public:
         calls_.push_back("forget:" + path);
         ++forgetCount_;
         cv_.notify_all();
+    }
+
+    // Este fake no modela `git status` (la lista de cambios no se prueba acá).
+    GitStatusInfo status(const std::string&) override {
+        GitStatusInfo info;
+        info.kind = GitStatusKind::Unavailable;
+        info.error = "fake";
+        return info;
     }
 
     bool waitStarted() {

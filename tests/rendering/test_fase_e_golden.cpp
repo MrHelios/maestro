@@ -78,6 +78,7 @@ const std::string& accentForState(const TtyTheme& t, State s) {
         case State::Seleccion:         return t.accentSeleccion;
         case State::Prefix:            return t.accentComando;
         case State::BufferSelector:    return t.accentBuffers;
+        case State::GitStatusList:     return t.accentBuffers;
         case State::SaveAsFileBrowser: return t.accentGuardar;
         case State::FileBrowser:       return t.accentAbrir;
         case State::Busqueda:          return t.accentGuardar;

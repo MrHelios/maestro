@@ -142,12 +142,33 @@ public:
                                       int width,
                                       int height);
 
+    // Lista de cambios de git (Ctrl+K g): la MISMA lista que el selector de
+    // buffers (mismo render de filas), con chrome propio: el nombre es la
+    // raíz del repo (colapsada con ~), la etiqueta "GIT STATUS" y el
+    // MessageBar poblado (`message`: ayuda al entrar y avisos de la vista).
+    std::string buildGitStatusListScreen(const std::vector<std::string>& names,
+                                         int selected,
+                                         int scroll,
+                                         const std::string& root,
+                                         const MessageBarData& message,
+                                         int width,
+                                         int height);
+
     void renderBufferList(const std::vector<std::string>& names,
                           int selected,
                           int scroll,
                           int width,
                           int height,
                           Sink& sink) override;
+
+    void renderGitStatusList(const std::vector<std::string>& names,
+                             int selected,
+                             int scroll,
+                             const std::string& root,
+                             const MessageBarData& message,
+                             int width,
+                             int height,
+                             Sink& sink) override;
 
     // Precondición FileBrowser: 0 <= scroll <= items.size(), 0 <= selected < items.size() (si no vacío)
     // y selected en [scroll, scroll+height). El caller (Editor) debe clampear antes de renderizar.
@@ -239,6 +260,19 @@ private:
                                  int selected,
                                  int scroll,
                                  const Rect& area);
+    // Núcleo compartido del selector de buffers y la lista de cambios de
+    // git: lista + chrome + cursor. Solo varían el nombre/estado del chrome,
+    // el accent y el message del MessageBar; las filas y la navegación son
+    // idénticas.
+    std::string buildListScreen(const std::vector<std::string>& names,
+                                int selected,
+                                int scroll,
+                                int width,
+                                int height,
+                                const std::string& listName,
+                                const char* estado,
+                                StyleRole accent,
+                                const MessageBarData& message);
     // Requiere las mismas invariantes de scroll/selected que buildFileListScreen().
     void renderFileListContent(std::string& out,
                                const std::vector<FileListItem>& items,
