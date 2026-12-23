@@ -47,42 +47,15 @@
 #include "rendering/tty/TtyEncoder.h"
 #include "syntax/SyntaxLanguage.h"
 
-namespace {
-
-Document makeDoc() {
+TEST(frame_sin_ansi_y_con_roles) {
     Document doc;
     doc.restore({"int main() {", "  return áé\tfin;", "}", "", "(selección)"});
-    return doc;
-}
 
-Viewport makeVp(int top = 0, int left = 0, int height = 5) {
     Viewport vp;
-    vp.top = top;
-    vp.left = left;
-    vp.height = height;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 5;
     vp.width = 40;
-    return vp;
-}
-
-bool hasRole(const Frame& f, StyleRole role) {
-    for (const auto& r : f.contentRows)
-        for (const auto& s : r.segs)
-            if (s.role == role) return true;
-    return false;
-}
-
-bool segTextHasEsc(const Frame& f) {
-    for (const auto& r : f.contentRows)
-        for (const auto& s : r.segs)
-            if (s.text.find('\x1b') != std::string::npos) return true;
-    return false;
-}
-
-} // namespace
-
-TEST(frame_sin_ansi_y_con_roles) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp();
     Cursor cur;
     cur.line = 1;
     cur.col = 3;
@@ -90,9 +63,11 @@ TEST(frame_sin_ansi_y_con_roles) {
     Selection sel;
     sel.anchor = Position{0, 0};
     sel.position = Position{1, 4};
+
     Selection search;
     search.anchor = Position{0, 4};
     search.position = Position{0, 8};
+
     // "(selección)": '(' byte 0, ')' byte 11 (ó ocupa 2 bytes).
     BracketPair br{{4, 0}, {4, 11}};
 
@@ -101,45 +76,76 @@ TEST(frame_sin_ansi_y_con_roles) {
     // cache interno frío el isValidThrough heredado salta el primer ensure).
     b.activeCache().setLanguage(SyntaxLanguage::Cpp);
     b.activeCache().ensureValid(doc, doc.lineCount());
-    Frame f = b.buildFrame(doc, cur, vp, "a.cpp", true,
-                           makeChromeRequest(Message("hola", MessageKind::Info, std::nullopt),
-                                             State::Navegacion),
-                           sel, search, br);
-
+    auto chrome = makeChromeRequest(Message("hola", MessageKind::Info, std::nullopt),State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "a.cpp", true, chrome, sel, search, br);
     // Regla arquitectónica: ni un solo ESC en el Frame.
     CHECK(!f.hasAnsi());
-    CHECK(!segTextHasEsc(f));
     // El accent va como rol aparte, no como ANSI en el DTO.
     CHECK(f.statusAccent == StyleRole::AccentNavegacion);
     CHECK(f.cursor.visible);
 
     // Roles esperados, no secuencias.
-    CHECK(hasRole(f, StyleRole::GutterCurrent));
-    CHECK(hasRole(f, StyleRole::Gutter));
-    CHECK(hasRole(f, StyleRole::Selection));
-    CHECK(hasRole(f, StyleRole::BracketMatch));
-    bool hasSyntax = hasRole(f, StyleRole::SyntaxKeyword) ||
-                     hasRole(f, StyleRole::SyntaxType) ||
-                     hasRole(f, StyleRole::SyntaxNumber);
+    bool hasEsc = false;
+    bool hasGutterCurrent = false;
+    bool hasGutter = false;
+    bool hasSelection = false;
+    bool hasBracketMatch = false;
+    bool hasSyntax = false;
+    for (const auto& r : f.contentRows) {
+        for (const auto& s : r.segs) {
+            if (s.text.find('\x1b') != std::string::npos) hasEsc = true;
+            if (s.role == StyleRole::GutterCurrent) hasGutterCurrent = true;
+            if (s.role == StyleRole::Gutter) hasGutter = true;
+            if (s.role == StyleRole::Selection) hasSelection = true;
+            if (s.role == StyleRole::BracketMatch) hasBracketMatch = true;
+            if (s.role == StyleRole::SyntaxKeyword ||
+                s.role == StyleRole::SyntaxType    ||
+                s.role == StyleRole::SyntaxNumber) hasSyntax = true;
+        }
+    }
+    CHECK(!hasEsc);
+    CHECK(hasGutterCurrent);
+    CHECK(hasGutter);
+    CHECK(hasSelection);
+    CHECK(hasBracketMatch);
     CHECK(hasSyntax);
 }
 
 TEST(frame_markdown_inline_sobre_heading) {
     Document doc;
     doc.restore({"# Head **bold**"});
-    Viewport vp = makeVp(0, 0, 1);
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 1;
+    vp.width = 40;
     Cursor cur;
     FrameBuilder b;
     ChromeRequest chrome = makeChromeRequest(Message("", MessageKind::Info, std::nullopt), State::Navegacion);
     
     Frame f = b.buildFrame(doc, cur, vp, "a.md", false, chrome, std::nullopt);
-    CHECK(hasRole(f, StyleRole::SyntaxHeading));
-    CHECK(hasRole(f, StyleRole::SyntaxBold));
+    bool hasHeading = false;
+    bool hasBold = false;
+    for (const auto& r : f.contentRows) {
+        for (const auto& s : r.segs) {
+            if (s.role == StyleRole::SyntaxHeading) hasHeading = true;
+            if (s.role == StyleRole::SyntaxBold) hasBold = true;
+        }
+    }
+    CHECK(hasHeading);
+    CHECK(hasBold);
 }
 
 TEST(frame_busqueda_cursor_en_messagebar) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp();
+    Document doc;
+    doc.restore({"int main() {", "  return áé\tfin;", "}", "", "(selección)"});
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 5;
+    vp.width = 40;
     Cursor cur;
     FrameBuilder b;
     Message prompt{std::string("Find: ho"), MessageKind::Prompt, std::nullopt};
@@ -180,8 +186,14 @@ TEST(frame_encode_parity_con_buildscreen) {
     
     for (const TtyTheme& theme : {darkTheme(), lightTheme()}) {
         for (const auto& c : cases) {
-            Document doc = makeDoc();
-            Viewport vp = makeVp(c.top, c.left);
+            Document doc;
+            doc.restore({"int main() {", "  return áé\tfin;", "}", "", "(selección)"});
+
+            Viewport vp;
+            vp.top = c.top;
+            vp.left = c.left;
+            vp.height = 5;
+            vp.width = 40;
             Cursor cur;
             cur.line = 1;
             cur.col = 4;
@@ -192,6 +204,7 @@ TEST(frame_encode_parity_con_buildscreen) {
             Selection search;
             search.anchor = Position{0, 4};
             search.position = Position{0, 8};
+
             BracketPair br{{4, 0}, {4, 11}};
             Message msg("nota", MessageKind::Info, std::nullopt);
 
@@ -214,12 +227,12 @@ TEST(frame_encode_parity_con_buildscreen) {
             r2.activeCache().ensureValid(doc, doc.lineCount());
             
             auto state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
-            const std::string legacy = r.buildScreen(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
-                                                     state_ , search, br);
+            auto chromeMSG = makeChromeRequest(msg, c.state);
+            const std::string legacy = r.buildScreen(doc, cur, vp, c.filename, c.modified, chromeMSG, state_ , search, br);
 
             state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
-            Frame f = b.buildFrame(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
-                                   state_ , search, br);
+            chromeMSG = makeChromeRequest(msg, c.state);
+            Frame f = b.buildFrame(doc, cur, vp, c.filename, c.modified, chromeMSG, state_ , search, br);
             CHECK(!f.hasAnsi());
             
             TtyEncoder enc(theme);
@@ -228,20 +241,12 @@ TEST(frame_encode_parity_con_buildscreen) {
 
             // Primer diff frame (rebuild total) == full screen.
             state_ = c.state == State::Seleccion ? std::optional<Selection>(sel): std::nullopt;
-            const std::string diff = r2.buildDiffFrame(doc, cur, vp, c.filename, c.modified, makeChromeRequest(msg, c.state), 
-                                                       state_,search, br);
+            chromeMSG = makeChromeRequest(msg, c.state);
+            const std::string diff = r2.buildDiffFrame(doc, cur, vp, c.filename, c.modified, chromeMSG, state_,search, br);
             CHECK(legacy == diff);
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Regresiones del layout completo (anclado/legacy): FrameBuilder::buildFrame
-// con const Layout& debe producir un Frame cuyo content+chrome llenen
-// EXACTAMENTE las filas totales, sin alternancia.
-// Invariante central: content.height + chrome.height == rows,
-// por tanto 0 <= rows % ch < ch y anchored == true en todo resize normal.
-// ---------------------------------------------------------------------------
 
 // rows=1: content=1, chrome=0 
 // (anchored=false legítimo, mínimo)
@@ -340,12 +345,6 @@ TEST(frame_buildFrame_transicion_resize) {
     CHECK_EQ(f3b.layout.content.height, 1);
     CHECK_EQ(f3b.layout.chrome.height, 2);
 }
-
-// Regresión para TTY: 
-// buildDiffFrame con const Layout& debe preservar la geometría completa (content + chrome) 
-// sin traducir a viewport.height + kChromeRows
-// Usa una misma instancia de TtyDiff (con caché) para verificar transiciones reales y fast paths 
-// (cursor move / scroll de una fila).
 
 // 3 filas: content=1, chrome=2
 // 2 filas: content=1, chrome=1

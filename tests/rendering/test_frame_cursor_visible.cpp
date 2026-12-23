@@ -38,23 +38,6 @@
 
 namespace {
 
-Document makeDoc(int lines = 100) {
-    Document doc;
-    std::vector<std::string> v;
-    for (int i = 0; i < lines; ++i) v.push_back("line " + std::to_string(i));
-    doc.restore(v);
-    return doc;
-}
-
-Viewport makeVp(int top, int height = 10, int width = 80) {
-    Viewport vp;
-    vp.top = top;
-    vp.left = 0;
-    vp.height = height;
-    vp.width = width;
-    return vp;
-}
-
 // Invariante comun a todos los casos: 
 // visibilidad y validez de la celda son la misma cosa, 
 // y una celda visible siempre cae dentro del contenido o del chrome del layout.
@@ -80,8 +63,17 @@ void checkCursorContract(const Frame& f) {
 // la fila visual es cursor.line - viewport.top y la celda coincide con el resolver. 
 // En Navegacion la forma es bloque.
 TEST(frame_cursor_visible_inside_viewport) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(20);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 20;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 25;
     cur.col = 0;
@@ -104,8 +96,17 @@ TEST(frame_cursor_visible_inside_viewport) {
 // el viewport paso de 20 a 17 y el cursor queda fuera por abajo. 
 // Debe ocultarse, no clamparse.
 TEST(frame_cursor_hidden_below_viewport_wheel_case) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(17);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 17;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 29;
     cur.col = 0;
@@ -124,8 +125,17 @@ TEST(frame_cursor_hidden_below_viewport_wheel_case) {
 // Cursor arriba del viewport: 
 // la fila visual seria negativa; se oculta en lugar de recortarse al borde superior.
 TEST(frame_cursor_hidden_above_viewport) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(23);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 23;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 20;
     cur.col = 0;
@@ -145,9 +155,16 @@ TEST(frame_cursor_hidden_above_viewport) {
 // viewport.left=50 deja col 0 fuera del area visible. 
 // No se recorta al borde; el Frame queda oculto.
 TEST(frame_cursor_hidden_horizontal_offscreen) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(0);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 0;
     vp.left = 50;
+    vp.height = 10;
     vp.width = 80;
     Cursor cur;
     cur.line = 0;
@@ -170,8 +187,10 @@ TEST(frame_cursor_hidden_horizontal_offscreen) {
 TEST(frame_cursor_hidden_right_offscreen) {
     Document doc;
     doc.restore({std::string(200, 'x')});
-    Viewport vp = makeVp(0);
+    Viewport vp;
+    vp.top = 0;
     vp.left = 0;
+    vp.height = 10;
     vp.width = 30;
     Cursor cur;
     cur.line = 0;
@@ -193,8 +212,17 @@ TEST(frame_cursor_hidden_right_offscreen) {
 // el cursor vivo esta en el MessageBar, en la celda compartida con messageBarCursorCell, 
 // y con forma de barra.
 TEST(frame_cursor_busqueda_en_messagebar_aunque_documento_visible) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(0);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 0;
     cur.col = 0;
@@ -223,8 +251,17 @@ TEST(frame_cursor_busqueda_en_messagebar_aunque_documento_visible) {
 // Navegacion -> Block, Interaccion -> Bar.
 // En ambos casos el cursor sigue visible dentro del viewport.
 TEST(frame_cursor_shape_follows_state) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(0);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     FrameBuilder b;
 
@@ -242,8 +279,17 @@ TEST(frame_cursor_shape_follows_state) {
 // editorCursorPos no clampa en silencio: 
 // fuera del viewport devuelve false y deja la salida invalida, incluso si el llamador la habia prellenado.
 TEST(frame_cursor_editorCursorPos_no_silent_clamp) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(17);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 17;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 29;
     cur.col = 0;
@@ -260,8 +306,17 @@ TEST(frame_cursor_editorCursorPos_no_silent_clamp) {
 // un Frame con cursor oculto no emite ni estilo de cursor ni show;
 // el cursor queda oculto (hide de beginFrame).
 TEST(frame_cursor_tty_hides_when_not_visible) {
-    Document doc = makeDoc();
-    Viewport vp = makeVp(17);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
+    doc.restore(v);
+
+    Viewport vp;
+    vp.top = 17;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 29;
     cur.col = 0;

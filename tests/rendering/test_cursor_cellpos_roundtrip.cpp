@@ -41,43 +41,42 @@
 
 namespace {
 
-// Parsea el último CUP "\x1b[{Y};{X}H" del buffer a 1-based.
+// CUP: Cursor Position
+// Busca y extrae la última secuencia CUP ("\x1b[{Y};{X}H") del buffer.
+// Devuelve la fila y columna en formato 1-based.
+// Retorna false si no encuentra una secuencia válida o si sus coordenadas
+// no pueden convertirse a enteros positivos.
 bool lastCup(const std::string& out, int& row1, int& col1) {
+    // Busca el último 'H', que marca el final de una secuencia CUP.
     const std::size_t h = out.rfind('H');
-    if (h == std::string::npos) return false;
+    if (h == std::string::npos)
+        return false;
+
+    // Busca el inicio de la secuencia de escape correspondiente.
     const std::size_t e = out.rfind("\x1b[", h);
-    if (e == std::string::npos) return false;
+    if (e == std::string::npos)
+        return false;
+
+    // Busca el separador entre la fila (Y) y la columna (X).
     const std::size_t semi = out.find(';', e);
-    if (semi == std::string::npos || semi > h) return false;
+    if (semi == std::string::npos || semi > h)
+        return false;
+
     try {
+        // Extrae y convierte la fila (Y) y la columna (X).
         row1 = std::stoi(out.substr(e + 2, semi - e - 2));
         col1 = std::stoi(out.substr(semi + 1, h - semi - 1));
     } catch (const std::exception&) {
+        // Alguno de los valores no contiene un entero válido.
         return false;
     }
+
+    // Las coordenadas CUP son 1-based: ambas deben ser positivas.
     return row1 >= 1 && col1 >= 1;
 }
 
-Document numberedDoc(int lines) {
-    Document doc;
-    std::vector<std::string> v;
-    for (int i = 0; i < lines; ++i)
-        v.push_back("line " + std::to_string(1000 + i));
-    doc.restore(v);
-    return doc;
-}
-
-Viewport contentVp(int top, int height, int width = 80) {
-    Viewport vp;
-    vp.top = top;
-    vp.left = 0;
-    vp.height = height;
-    vp.width = width;
-    return vp;
-}
-
-// Vuelta completa: celda -> CUP -> SGR press -> celda. Devuelve la celda
-// decodificada y exige paridad CUP == cell+1 en el camino.
+// Vuelta completa: celda -> CUP -> SGR press -> celda.
+// Devuevle la celda decodificada y exige paridad CUP == cell+1 en el camino.
 CellPos roundtrip(CellPos cell) {
     TtyEncoder enc;
     std::string out;
@@ -86,9 +85,9 @@ CellPos roundtrip(CellPos cell) {
     CHECK(lastCup(out, row1, col1));
     CHECK_EQ(row1, cell.row + 1);
     CHECK_EQ(col1, cell.col + 1);
+
     // Mismo 1-based por el camino inverso (press, sin modificadores).
-    const std::string sgr =
-        "[<0;" + std::to_string(col1) + ";" + std::to_string(row1) + "M";
+    const std::string sgr = "[<0;" + std::to_string(col1) + ";" + std::to_string(row1) + "M";
     InputEvent e;
     CellPos back;
     CHECK(decodeMouseSgr(sgr, e, back));
@@ -115,9 +114,18 @@ TEST(cursor_cellpos_cup_directo_bordes) {
 // El cursor ubicado en la primera fila del viewport se resuelve
 // en la fila visual 0 y la posición puede convertirse de ida y vuelta.
 TEST(cursor_cellpos_roundtrip_primera_fila_visible) {
-    Document doc = numberedDoc(100);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i)
+        v.push_back("line " + std::to_string(1000 + i));
+    doc.restore(v);
+
     FrameBuilder b;
-    Viewport vp = contentVp(20, 10);
+    Viewport vp;
+    vp.top = 20;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
 
     Cursor cur;
     cur.line = 20;
@@ -133,10 +141,19 @@ TEST(cursor_cellpos_roundtrip_primera_fila_visible) {
 // El cursor ubicado en la última fila visible se resuelve
 // en la última fila del viewport.
 TEST(cursor_cellpos_roundtrip_ultima_fila_visible) {
-    Document doc = numberedDoc(100);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i)
+        v.push_back("line " + std::to_string(1000 + i));
+    doc.restore(v);
+
     FrameBuilder b;
     const int h = 10;
-    Viewport vp = contentVp(20, h);
+    Viewport vp;
+    vp.top = 20;
+    vp.left = 0;
+    vp.height = h;
+    vp.width = 80;
 
     Cursor cur;
     cur.line = 20 + h - 1;
@@ -152,14 +169,21 @@ TEST(cursor_cellpos_roundtrip_ultima_fila_visible) {
 // La posición horizontal del cursor aumenta según su columna,
 // independientemente del ancho del gutter.
 TEST(cursor_cellpos_columna_desplaza_posicion_horizontal) {
-    Document doc = numberedDoc(100);
-    FrameBuilder b;
-    Viewport vp = contentVp(20, 10);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i)
+        v.push_back("line " + std::to_string(1000 + i));
+    doc.restore(v);
 
+    FrameBuilder b;
+    Viewport vp;
+    vp.top = 20;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur0;
     cur0.line = 20;
     cur0.col = 0;
-
     CellPos c0;
     CHECK(b.editorCursorPos(doc, cur0, vp, c0));
     CHECK(c0.valid());
@@ -179,9 +203,18 @@ TEST(cursor_cellpos_columna_desplaza_posicion_horizontal) {
 // si editorCursorPos da una celda válida, Frame.cursor es visible y la
 // usa tal cual (no la recalcula por otro camino).
 TEST(cursor_cellpos_resolver_acuerda_con_frame) {
-    Document doc = numberedDoc(100);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i)
+        v.push_back("line " + std::to_string(1000 + i));
+    doc.restore(v);
+
     FrameBuilder b;
-    Viewport vp = contentVp(20, 10);
+    Viewport vp;
+    vp.top = 20;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 25;
     cur.col = 2;
@@ -201,34 +234,35 @@ TEST(cursor_cellpos_borde_derecho_resolver) {
     Document doc;
     std::vector<std::string> v;
     v.push_back(std::string(300, 'x'));
-    for (int i = 1; i < 100; ++i) v.push_back("line " + std::to_string(i));
+    for (int i = 1; i < 100; ++i) 
+        v.push_back("line " + std::to_string(i));
     doc.restore(v);
+
     FrameBuilder b;
-    Viewport vp = contentVp(0, 10, 80);
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
 
     const auto g = b.editorGeometry(doc, vp);
     const int lastC = g.layout.content.width - 1 - g.gutterW;
     CHECK(lastC > 0);
     CHECK(lastC + 1 < static_cast<int>(v[0].size()));
-    {
-        Cursor cur;
-        cur.line = 0;
-        cur.col = lastC;
-        CellPos cell;
-        CHECK(b.editorCursorPos(doc, cur, vp, cell));
-        CHECK_EQ(cell.row, 0);
-        CHECK_EQ(cell.col, vp.width - 1);  // colHi exacto
-        CHECK(roundtrip(cell) == cell);
-    }
 
-    {
-        Cursor cur;
-        cur.line = 0;
-        cur.col = lastC + 1;
-        CellPos cell;
-        CHECK(!b.editorCursorPos(doc, cur, vp, cell));
-        CHECK(!cell.valid());
-    }
+    Cursor cur;
+    cur.line = 0;
+    cur.col = lastC;
+    CellPos cell;
+    CHECK(b.editorCursorPos(doc, cur, vp, cell));
+    CHECK_EQ(cell.row, 0);
+    CHECK_EQ(cell.col, vp.width - 1);  // colHi exacto
+    CHECK(roundtrip(cell) == cell);
+
+    cur.col = lastC + 1;
+    CellPos invalid;
+    CHECK(!b.editorCursorPos(doc, cur, vp, invalid));
+    CHECK(!invalid.valid());
 }
 
 // Invariancia que sostiene al cursor Block GUI:
@@ -241,23 +275,21 @@ TEST(cursor_visual_siempre_en_inicio_de_celda) {
 
     // Inicios de celda visuales con la misma expansión de tab que el pintor.
     std::vector<int> starts;
-    {
-        int col = 0, i = 0;
-        starts.push_back(0);
-        while (i < n) {
-            if (line[i] == '\t') {
-                col += utf8::TAB_WIDTH - (col % utf8::TAB_WIDTH);
-                ++i;
-            } else {
-                int w = utf8::cellWidth(line, i, n);
-                if (w <= 0) w = 1;
-                int len = utf8::cellLen(line, i, n);
-                if (len <= 0) len = 1;
-                col += w;
-                i += len;
-            }
-            starts.push_back(col);
+    int col = 0, i = 0;
+    starts.push_back(0);
+    while (i < n) {
+        if (line[i] == '\t') {
+            col += utf8::TAB_WIDTH - (col % utf8::TAB_WIDTH);
+            ++i;
+        } else {
+            int w = utf8::cellWidth(line, i, n);
+            if (w <= 0) w = 1;
+            int len = utf8::cellLen(line, i, n);
+            if (len <= 0) len = 1;
+            col += w;
+            i += len;
         }
+        starts.push_back(col);
     }
     // La línea tiene segundas mitades e interiores de tab reales
     // (2 y 6 no son inicios; el tab interior tampoco)
@@ -267,6 +299,7 @@ TEST(cursor_visual_siempre_en_inicio_de_celda) {
     auto isStart = [&](int v) {
         return std::find(starts.begin(), starts.end(), v) != starts.end();
     };
+
     // Ida (teclado/programa): todo byte resuelve a inicio de celda.
     Cursor cur;
     cur.line = 0;
@@ -274,6 +307,7 @@ TEST(cursor_visual_siempre_en_inicio_de_celda) {
         cur.col = b;
         CHECK(isStart(cur.visualColumn(line)));
     }
+
     // Vuelta (mouse): todo target visual mapea a byte alineado...
     const int totalW = starts.back();
     for (int t = 0; t <= totalW + 1; ++t) {
@@ -283,21 +317,25 @@ TEST(cursor_visual_siempre_en_inicio_de_celda) {
         cur.col = byte;
         CHECK(isStart(cur.visualColumn(line)));
     }
+
     // El resolver del cursor GUI consume esta misma columna (+ gutter).
-    {
-        Document doc;
-        doc.restore({line});
-        FrameBuilder b;
-        Viewport vp = contentVp(0, 5);
-        const auto g = b.editorGeometry(doc, vp);
-        for (int byte = 0; byte <= n; ++byte) {
-            Cursor c;
-            c.line = 0;
-            c.col = byte;
-            CellPos cell;
-            if (!b.editorCursorPos(doc, c, vp, g, cell)) continue;
-            CHECK(isStart(cell.col - g.layout.content.col - g.gutterW));
-        }
+    Document doc;
+    doc.restore({line});
+    FrameBuilder b;
+    Viewport vp;
+    vp.top = 0;
+    vp.left = 0;
+    vp.height = 5;
+    vp.width = 80;
+    const auto g = b.editorGeometry(doc, vp);
+    for (int byte = 0; byte <= n; ++byte) {
+        Cursor c;
+        c.line = 0;
+        c.col = byte;
+        CellPos cell;
+        if (!b.editorCursorPos(doc, c, vp, g, cell))
+            continue;
+        CHECK(isStart(cell.col - g.layout.content.col - g.gutterW));
     }
 }
 
@@ -305,9 +343,18 @@ TEST(cursor_visual_siempre_en_inicio_de_celda) {
 // buildFrame deja Frame.cursor invisible y el encoder no emite la
 // secuencia de mostrar cursor.
 TEST(cursor_cellpos_fuera_de_viewport_no_pinta) {
-    Document doc = numberedDoc(100);
+    Document doc;
+    std::vector<std::string> v;
+    for (int i = 0; i < 100; ++i)
+        v.push_back("line " + std::to_string(1000 + i));
+    doc.restore(v);
+
     FrameBuilder b;
-    Viewport vp = contentVp(17, 10);
+    Viewport vp;
+    vp.top = 17;
+    vp.left = 0;
+    vp.height = 10;
+    vp.width = 80;
     Cursor cur;
     cur.line = 29;  // debajo del viewport (caso rueda)
     cur.col = 0;
@@ -315,8 +362,8 @@ TEST(cursor_cellpos_fuera_de_viewport_no_pinta) {
     CHECK(!b.editorCursorPos(doc, cur, vp, cell));
     CHECK(!cell.valid());
 
-    Frame f = b.buildFrame(doc, cur, vp, "t", false,
-                           makeChromeRequest("", State::Navegacion), std::nullopt);
+    auto chrome = makeChromeRequest("", State::Navegacion);
+    Frame f = b.buildFrame(doc, cur, vp, "t", false, chrome, std::nullopt);
     CHECK(!f.cursor.visible);
 
     TtyEncoder enc;
