@@ -19,7 +19,7 @@
 namespace {
 
 using guichrome::BottomChromeGeometry;
-using guichrome::bottomChromeGeometry;
+using guichrome::calculateBottomChromeGeometry;
 
 constexpr int kCw   = 10;
 constexpr int kCh   = 19;
@@ -146,7 +146,7 @@ TEST(chrome_anchored_e2e_release_in_gap_ends_gesture_cleanly) {
 // Clic en el centro del StatusBar -> fila lógica = layout.chrome.row
 TEST(chrome_anchored_mouse_click_statusbar_center) {
     const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
     const CellPos cell = anchoredMouseCell(40 * kCw, geom.statusTop + kCh / 2, lo, geom, false);
@@ -158,7 +158,7 @@ TEST(chrome_anchored_mouse_click_statusbar_center) {
 // Clic en el centro del MessageBar -> fila lógica = layout.chrome.row + 1
 TEST(chrome_anchored_mouse_click_messagebar_center) {
     const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
     const CellPos cell = anchoredMouseCell(40 * kCw, geom.messageTop + kCh / 2, lo, geom, false);
@@ -170,7 +170,7 @@ TEST(chrome_anchored_mouse_click_messagebar_center) {
 // Clic en el espacio residual -> CellPos{} inválido (no es chrome)
 TEST(chrome_anchored_mouse_click_gap_residual_invalid) {
     const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
     CHECK(geom.gapPx > 0);
 
@@ -182,7 +182,7 @@ TEST(chrome_anchored_mouse_click_gap_residual_invalid) {
 // inmediatamente debajo del contenido (permite autoscroll)
 TEST(chrome_anchored_mouse_drag_gap_as_bottom_autoscroll) {
     const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
     CHECK(geom.gapPx > 0);
 
@@ -195,7 +195,7 @@ TEST(chrome_anchored_mouse_drag_gap_as_bottom_autoscroll) {
 // Soltar en el espacio residual -> release usa gapAsBottom=false -> inválido
 TEST(chrome_anchored_mouse_release_gap_invalid) {
     const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
     CHECK(geom.gapPx > 0);
 
@@ -207,7 +207,7 @@ TEST(chrome_anchored_mouse_release_gap_invalid) {
 TEST(chrome_anchored_mouse_chrome_row_uses_layout_chrome_row) {
     Layout lo = makeLayout(20);
     lo.chrome.row = 22;         // hipotético: chrome desacoplado de content.height
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
     const CellPos cell = anchoredMouseCell(40 * kCw, geom.statusTop + kCh / 2, lo, geom, false);

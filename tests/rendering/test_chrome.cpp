@@ -41,26 +41,6 @@ struct Rows {
     std::string message; // MessageBar (fila inferior)
 };
 
-Rows rowsOf(const std::string& out) {
-    std::string plain = stripAnsi(out);
-    
-    size_t sep = plain.find("\r\n");
-    if (sep == std::string::npos) return {plain, ""};
-    return {plain.substr(0, sep), plain.substr(sep + 2)};
-}
-
-// Renderiza con un area 2 filas x `w` columnas y devuelve el par de filas.
-Rows renderRows(const ChromeData& data, int w) {
-    Rect area;
-    
-    area.width = w; area.height = 2;
-    return rowsOf(TtyChrome().render(area, data));
-}
-
-std::string longStr(int n, char c = 'n') {
-    return std::string(static_cast<size_t>(n), c);
-}
-
 } // namespace
 
 // left corto: 
@@ -73,7 +53,9 @@ TEST(chrome_left_corto) {
     d.statusBar.estado = "NAVEGACION";
     d.statusBar.totalLines = 1;
 
-    Rows r = renderRows(d, 80);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 80, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     
     // La fila fija ocupa exactamente el ancho del area 
     // (anclado a la derecha: el bloque "pct% (fila,col)" termina en el ultimo caracter).
@@ -105,7 +87,9 @@ TEST(chrome_center_corto) {
     // -> caben nombre + " - " + estado.
     // El relleno central queda en cero o una columna de sobra.
     for (int w = 35; w <= 37; ++w) {
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         // la fila ocupa todo el ancho y nunca lo excede
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
@@ -117,7 +101,9 @@ TEST(chrome_center_corto) {
     }
     
     // El bloque derecho nunca se pisa con el izquierdo: (1,1) pegado al borde.
-    Rows r = renderRows(d, 35);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 35, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     CHECK(r.fixed.find("archivo.txt - SELECCION") != std::string::npos);
     CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
     CHECK_EQ(r.fixed.back(), ')');
@@ -133,7 +119,9 @@ TEST(chrome_right_corto) {
     d.statusBar.right = "2/5";               // override: sin documento no hay (fila,col)
     d.statusBar.totalLines = 0;
 
-    Rows r = renderRows(d, 40);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 40, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     int col = 0;
     for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
     CHECK_EQ(col, 40);
@@ -149,12 +137,14 @@ TEST(chrome_right_corto) {
 // se trunca y nunca desborda el ancho.
 TEST(chrome_left_demasiado_largo) {
     ChromeData d;
-    d.statusBar.name = longStr(80);     // muy por encima de kNameMax
+    d.statusBar.name = std::string(80, 'n');     // muy por encima de kNameMax
     d.statusBar.estado = "NAVEGACION";
     d.statusBar.totalLines = 1;
 
     for (int w = 12; w <= 80; w += 7) {
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         // ocupa todo el ancho sin excederlo
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
@@ -166,10 +156,12 @@ TEST(chrome_left_demasiado_largo) {
     }
     
     // El estado NO se sacrifica antes que el nombre: se ve entero.
-    Rows r = renderRows(d, 80);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 80, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     CHECK(r.fixed.find("NAVEGACION") != std::string::npos);
     CHECK(r.fixed.find("0% (1,1)") != std::string::npos);
-    CHECK(!(r.fixed.find(longStr(80)) != std::string::npos)); // el nombre completo no aparece
+    CHECK(!(r.fixed.find(std::string(80, 'n')) != std::string::npos)); // el nombre completo no aparece
 }
 
 // path demasiado largo:
@@ -178,12 +170,14 @@ TEST(chrome_left_demasiado_largo) {
 TEST(chrome_path_demasiado_largo) {
     ChromeData d;
     d.statusBar.name = "archivo.txt";
-    d.statusBar.path = "/" + longStr(80) + "/cola_final.txt"; // muy larga
+    d.statusBar.path = "/" + std::string(80, 'n') + "/cola_final.txt"; // muy larga
     d.statusBar.estado = "NAVEGACION";
     d.statusBar.totalLines = 1;
 
     for (int w = 20; w <= 80; w += 5) {
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         // ocupa todo el ancho sin excederlo
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
@@ -195,7 +189,9 @@ TEST(chrome_path_demasiado_largo) {
     }
     
     // En ancho generoso el nombre queda entero y la ruta truncada al frente.
-    Rows r = renderRows(d, 80);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 80, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     CHECK(r.fixed.find("archivo.txt") != std::string::npos);
     CHECK(r.fixed.find("...") != std::string::npos);            // la ruta se corto por la izquierda
     CHECK(r.fixed.find("cola_final.txt") != std::string::npos); // se conserva la cola de la ruta
@@ -209,17 +205,19 @@ TEST(chrome_path_demasiado_largo) {
 TEST(chrome_todos_demasiado_largos) {
     ChromeData d;
     
-    d.statusBar.name = longStr(80);
-    d.statusBar.path = "/" + longStr(80) + "/x.txt";
-    d.statusBar.estado = longStr(40);
-    d.message = longStr(120, 'm');
-    d.statusBar.right = longStr(40);
+    d.statusBar.name = std::string(80, 'n');
+    d.statusBar.path = "/" + std::string(80, 'n') + "/x.txt";
+    d.statusBar.estado = std::string(40, 'n');
+    d.message = std::string(120, 'm');
+    d.statusBar.right = std::string(40, 'n');
     d.statusBar.totalLines = 1000;
     d.statusBar.cursorLine = 256;
     d.statusBar.cursorCol = 512;
 
     for (int w = 1; w <= 100; ++w) {
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         // la barra fija SIEMPRE llena el ancho
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
@@ -236,14 +234,16 @@ TEST(chrome_todos_demasiado_largos) {
 TEST(chrome_terminal_extremadamente_angosta) {
     ChromeData d;
     
-    d.statusBar.name = longStr(80);
-    d.statusBar.path = "/" + longStr(80);
-    d.statusBar.estado = longStr(30);
-    d.message = longStr(120, 'm');
+    d.statusBar.name = std::string(80, 'n');
+    d.statusBar.path = "/" + std::string(80, 'n');
+    d.statusBar.estado = std::string(30, 'n');
+    d.message = std::string(120, 'm');
     d.statusBar.totalLines = 1;
 
     for (int w = 1; w <= 11; ++w) {
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         // llena exactamente y nunca desborda
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
@@ -268,7 +268,9 @@ TEST(chrome_right_block_edge_layout) {
         d.statusBar.totalLines = 5;
         d.statusBar.cursorLine = 2; // 2/(5-1) = 50%
         
-        Rows r = renderRows(d, w);
+        std::string plain = stripAnsi(TtyChrome().render({0, 0, w, 2}, d));
+        size_t sep = plain.find("\r\n");
+        Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
         int col = 0;
         for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
         CHECK_EQ(col, w);
@@ -284,7 +286,9 @@ TEST(chrome_right_block_edge_layout) {
     d.statusBar.name = "a.txt";
     d.statusBar.estado = "NAVEGACION";
     d.statusBar.totalLines = 0;
-    Rows r = renderRows(d, 30);
+    std::string plain = stripAnsi(TtyChrome().render({0, 0, 30, 2}, d));
+    size_t sep = plain.find("\r\n");
+    Rows r = sep == std::string::npos ? Rows{plain, ""} : Rows{plain.substr(0, sep), plain.substr(sep + 2)};
     int col = 0;
     for (unsigned char c : r.fixed) if ((c & 0xC0) != 0x80) col++;
     CHECK_EQ(col, 30);
@@ -443,8 +447,12 @@ TEST(chrome_status_and_message_change_isolated_rows) {
     CHECK_EQ(bar.renderMessageBar(80, onlyStatusBar.message),
              bar.renderMessageBar(80, base.message));
              
-    Rows rs = rowsOf(bar.render({0, 0, 80, 2}, onlyStatusBar));
-    Rows r0 = rowsOf(bar.render({0, 0, 80, 2}, base));
+    std::string plainRs = stripAnsi(bar.render({0, 0, 80, 2}, onlyStatusBar));
+    size_t sepRs = plainRs.find("\r\n");
+    Rows rs = sepRs == std::string::npos ? Rows{plainRs, ""} : Rows{plainRs.substr(0, sepRs), plainRs.substr(sepRs + 2)};
+    std::string plainR0 = stripAnsi(bar.render({0, 0, 80, 2}, base));
+    size_t sepR0 = plainR0.find("\r\n");
+    Rows r0 = sepR0 == std::string::npos ? Rows{plainR0, ""} : Rows{plainR0.substr(0, sepR0), plainR0.substr(sepR0 + 2)};
     CHECK(rs.fixed != r0.fixed);
     CHECK_EQ(rs.message, r0.message);
 
@@ -456,7 +464,9 @@ TEST(chrome_status_and_message_change_isolated_rows) {
     CHECK(bar.renderMessageBar(80, onlyMsg.message) !=
           bar.renderMessageBar(80, base.message));
           
-    Rows rm = rowsOf(bar.render({0, 0, 80, 2}, onlyMsg));
+    std::string plainRm = stripAnsi(bar.render({0, 0, 80, 2}, onlyMsg));
+    size_t sepRm = plainRm.find("\r\n");
+    Rows rm = sepRm == std::string::npos ? Rows{plainRm, ""} : Rows{plainRm.substr(0, sepRm), plainRm.substr(sepRm + 2)};
     CHECK_EQ(rm.fixed, r0.fixed);
     CHECK(rm.message != r0.message);
 }

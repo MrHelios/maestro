@@ -785,7 +785,7 @@ int GuiRunLoop::run() {
         // Obtener layout actual para calcular geometría del chrome anclado
         const Layout layout = gui_ ? gui_->lastLayout() : Layout{};
         const guichrome::BottomChromeGeometry chromeGeom =
-            guichrome::bottomChromeGeometry(contentH, ch,
+            guichrome::calculateBottomChromeGeometry(contentH, ch,
                                             layout.content.height,
                                             layout.chrome.height);
         

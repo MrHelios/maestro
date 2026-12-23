@@ -1691,7 +1691,7 @@ TEST(gui_sdl_franja_bajo_grilla_fondo_messagebar) {
     SDL_GetRendererOutputSize(sdl.ren, &outW, &outH);
     const int inset = gui.contentTopInset();
     const guichrome::BottomChromeGeometry geom =
-        guichrome::bottomChromeGeometry(outH - inset, ch, lo.content.height, lo.chrome.height);
+        guichrome::calculateBottomChromeGeometry(outH - inset, ch, lo.content.height, lo.chrome.height);
     if (!geom.anchored) SKIP("ventana múltiplo de la celda (sin residuo)");
     const int xMid = outW / 2;
 
@@ -1756,7 +1756,7 @@ TEST(gui_sdl_messagebar_texto_centrado_en_banda_visible) {
     SDL_GetRendererOutputSize(sdl.ren, &outW, &outH);
     const int inset = gui.contentTopInset();
     const int H = outH - inset;
-    const guichrome::BottomChromeGeometry geom = guichrome::bottomChromeGeometry(H, ch, lo.content.height, lo.chrome.height);
+    const guichrome::BottomChromeGeometry geom = guichrome::calculateBottomChromeGeometry(H, ch, lo.content.height, lo.chrome.height);
     if (!geom.anchored) SKIP("modo legacy inesperado");
 
     // Banda del MessageBar en coordenadas absolutas de pantalla.
@@ -1814,7 +1814,7 @@ TEST(gui_sdl_messagebar_cursor_bar_centrado_en_banda_visible) {
     SDL_GetRendererOutputSize(sdl.ren, &outW, &outH);
     const int inset = gui.contentTopInset();
     const int H = outH - inset;
-    const guichrome::BottomChromeGeometry geom = guichrome::bottomChromeGeometry(H, ch, lo.content.height, lo.chrome.height);
+    const guichrome::BottomChromeGeometry geom = guichrome::calculateBottomChromeGeometry(H, ch, lo.content.height, lo.chrome.height);
     if (!geom.anchored) SKIP("modo legacy inesperado");
 
     // Banda del MessageBar en coordenadas absolutas de pantalla.
@@ -1931,7 +1931,7 @@ TEST(gui_sdl_chrome_limites_de_fila_y_borde_inferior) {
     const int inset = gui.contentTopInset();
     const int usableH = outH - inset;
     const guichrome::BottomChromeGeometry geom =
-        guichrome::bottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
+        guichrome::calculateBottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
     // Columna dentro del área del chrome, cerca de su borde derecho,
     // para evitar el texto centrado del MessageBar y asegurar que cae dentro del
@@ -2043,7 +2043,7 @@ TEST(gui_sdl_chrome_con_titulo_inset) {
     const int inset = gui.contentTopInset();
     const int usableH = outH - inset;
     const guichrome::BottomChromeGeometry geom =
-        guichrome::bottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
+        guichrome::calculateBottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
     
     // Columna dentro del área del chrome, cerca de su borde derecho,
@@ -2108,7 +2108,7 @@ TEST(gui_sdl_chrome_legacy_no_toca_borde_inferior) {
     const int inset = gui.contentTopInset();
     const int usableH = outH - inset;
     const guichrome::BottomChromeGeometry geom =
-                    guichrome::bottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
+                    guichrome::calculateBottomChromeGeometry(usableH, ch, lo.content.height, lo.chrome.height);
     CHECK(!geom.anchored);
     
     // Columna dentro del área del chrome, cerca de su borde derecho,
@@ -2280,7 +2280,7 @@ TEST(gui_sdl_chrome_no_residuos_framebuffer_resize) {
                              std::nullopt, std::nullopt, std::nullopt);
         const Layout lo = gui.lastLayout();
         const guichrome::BottomChromeGeometry geom =
-            guichrome::bottomChromeGeometry(outH - inset, ch, lo.content.height, lo.chrome.height);
+            guichrome::calculateBottomChromeGeometry(outH - inset, ch, lo.content.height, lo.chrome.height);
         CHECK(geom.anchored);
 
         // Columnas del chrome ocupadas solo por espacios: 
@@ -2860,7 +2860,7 @@ TEST(gui_sdl_frame_pixels_pseudo_fila_columna_y_capacidad) {
           guichrome::currentLineBackground(gui.isDarkTheme()));
     CHECK(winPx(cw / 2, inset + contentRows * ch + gapY / 2) == bg);
     const guichrome::BottomChromeGeometry chrome =
-        guichrome::bottomChromeGeometry(usableH, ch, contentRows, chromeRows);
+        guichrome::calculateBottomChromeGeometry(usableH, ch, contentRows, chromeRows);
     CHECK(chrome.anchored);
     CHECK(winPx(cw / 2, inset + chrome.statusTop + ch / 2) ==
           guichrome::statusBackground(gui.isDarkTheme()));

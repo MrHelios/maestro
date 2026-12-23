@@ -5,7 +5,7 @@
 #include "rendering/gui/GuiChromePixels.h"
 
 using guichrome::BottomChromeGeometry;
-using guichrome::bottomChromeGeometry;
+using guichrome::calculateBottomChromeGeometry;
 
 /*
 -  Este test verifica la altura de la geometria de chrome cuando gap = 0
@@ -18,7 +18,7 @@ TEST(chrome_pixels_height_anchored_gap_zero) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 418;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
 
     CHECK_EQ(g.anchored, true);
     CHECK_EQ(g.contentBottom, 20 * celdas_height_pixeles);
@@ -41,7 +41,7 @@ TEST(chrome_pixels_height_anchored_gap_mid) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 428;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
 
     CHECK_EQ(g.anchored, true);
     CHECK_EQ(g.contentBottom, 20 * celdas_height_pixeles);
@@ -63,7 +63,7 @@ TEST(chrome_pixels_height_anchored_gap_max) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 436;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
 
     CHECK_EQ(g.anchored, true);
     CHECK_EQ(g.contentBottom, 20 * celdas_height_pixeles);
@@ -86,7 +86,7 @@ TEST(chrome_pixels_not_anchored_gap_equals_ch) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 437;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
     CHECK(!g.anchored);
 }
 
@@ -99,7 +99,7 @@ TEST(chrome_pixels_not_anchored_negative_gap) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 417;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
     CHECK(!g.anchored);
 }
 
@@ -112,7 +112,7 @@ TEST(chrome_pixels_not_anchored_small_drawableHeight) {
     constexpr int chrome_filas = 2;
     int drawableHeight = 10;
     int filasContenido = 5;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
     CHECK(!g.anchored);
 }
 
@@ -124,7 +124,7 @@ TEST(chrome_pixels_not_anchored_chrome_filas_zero) {
     constexpr int celdas_height_pixeles = 19;
     int drawableHeight = 418;
     int filasContenido = 20;
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, 0);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, 0);
     CHECK(!g.anchored);
 }
 
@@ -136,7 +136,7 @@ TEST(chrome_pixels_chrome_filas_one) {
     constexpr int celdas_height_pixeles = 19;
     int filasContenido = 20;
     int drawableHeight = filasContenido * celdas_height_pixeles + celdas_height_pixeles; // 399
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, 1);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, 1);
 
     CHECK(g.anchored);
     // statusTop tiene que ser de la altura del chrome.
@@ -156,7 +156,7 @@ TEST(chrome_pixels_filas_contenido_zero) {
     constexpr int chrome_filas = 2;
     int filasContenido = 0;
     int drawableHeight = 2 * celdas_height_pixeles; // 38
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
 
     CHECK(g.anchored);
     CHECK_EQ(g.contentBottom, 0);
@@ -181,7 +181,7 @@ TEST(chrome_pixels_consecutive_heights) {
     int prevChromeTop = -1;
 
     for (int drawableHeight = baseH; drawableHeight < baseH + celdas_height_pixeles; ++drawableHeight) {
-        auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+        auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
         CHECK(g.anchored);
 
         if (prevChromeTop >= 0) {
@@ -204,7 +204,7 @@ TEST(chrome_pixels_gap_is_background_between_content_and_chrome) {
     constexpr int chrome_filas = 2;
     int filasContenido = 20;
     int drawableHeight = 428; // gap = 10
-    auto g = bottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
+    auto g = calculateBottomChromeGeometry(drawableHeight, celdas_height_pixeles, filasContenido, chrome_filas);
 
     CHECK(g.anchored);
     CHECK_EQ(g.gapTop, g.contentBottom);

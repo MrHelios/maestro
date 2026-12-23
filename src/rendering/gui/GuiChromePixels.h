@@ -101,17 +101,16 @@ struct BottomChromeGeometry {
 // contentH  : layout.content.height (filas de contenido reales)
 // chromeH   : layout.chrome.height (filas de chrome reales, 0/1/2)
 // Retorna geometría con anchored=true solo cuando 0 <= r < ch.
-inline BottomChromeGeometry bottomChromeGeometry(int H, int ch,
-                                                 int contentH, int chromeH) {
+inline BottomChromeGeometry calculateBottomChromeGeometry(int H, int ch,int contentH, int chromeH) {
     BottomChromeGeometry g;
-    if (ch <= 0 || chromeH <= 0 || H < chromeH * ch) {
+    if (ch <= 0 || chromeH <= 0 || H < chromeH * ch)
         return g; // anchored=false, camino legacy
-    }
+
     const int Nlayout = contentH + chromeH;
     const int r = H - Nlayout * ch;
-    if (r < 0 || r >= ch) {
+    if (r < 0 || r >= ch)
         return g; // layout más chico que la ventana o residuo >= ch
-    }
+
     g.anchored = true;
     g.contentBottom = contentH * ch;
     g.gapTop = g.contentBottom;
@@ -157,7 +156,7 @@ inline ChromePaintGeometry chromePaintGeometry(const Layout& layout, int W,
     if (ch <= 0 || layout.chrome.height <= 0) return p;
 
     const BottomChromeGeometry g =
-        bottomChromeGeometry(H, ch, layout.content.height, layout.chrome.height);
+        calculateBottomChromeGeometry(H, ch, layout.content.height, layout.chrome.height);
     p.anchored = g.anchored;
     if (g.anchored) {
         p.gapTop = g.gapTop;

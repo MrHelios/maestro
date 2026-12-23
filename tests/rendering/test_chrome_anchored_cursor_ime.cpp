@@ -25,7 +25,7 @@
 #include "rendering/gui/GuiChromePixels.h"
 
 using guichrome::BottomChromeGeometry;
-using guichrome::bottomChromeGeometry;
+using guichrome::calculateBottomChromeGeometry;
 
 namespace {
 
@@ -34,62 +34,28 @@ constexpr int kCh = 19;
 constexpr int kH = 428;        // anclado
 constexpr int kHLegacy = 437;  // 437 % 19 == 0 -> NO anclado
 
-Layout makeLayout(int contentH, int chromeH = 2) {
-    Layout lo;
-    lo.content = {0, 0, 80, contentH};
-    lo.chrome = {0, contentH, 80, chromeH};
-    return lo;
-}
-
-FrameCursor makeCursor(int row, int col, FrameCursorShape shape = FrameCursorShape::Block) {
-    FrameCursor c;
-    c.cell = CellPos{col, row};
-    c.shape = shape;
-    c.visible = true;
-    return c;
-}
-
-// Fila visual (en píxeles) de una celda lógica.
-// Es la lógica compartida por cursorPixelRect() e imeRectPx():
-// ambos deben consultar la misma geometría.
-// El topInset se suma UNA sola vez, aquí.
+// resuelve la coordenada vertical de una celda teniendo en cuenta que las filas del Chrome inferior pueden tener posiciones distintas a las de la grilla normal.
 int cellTopPx(const FrameCursor& cur, const Layout& lo, const BottomChromeGeometry& geom, int topInset) {
+    // calcula posicion normal de la fila
     int y = cur.cell.row * kCh;
+    // comprueba si estamos en una fila inferior de chrome
     if (geom.anchored && cur.cell.row >= lo.chrome.row) {
         const int chromeRow = cur.cell.row - lo.chrome.row;
         if (chromeRow == 0) y = geom.statusTop;
         else if (chromeRow == 1) y = geom.messageTop;
     }
+    // suma el desplazamiento superior
     return y + topInset;
-}
-
-GuiPixelRect cursorRect(const FrameCursor& cur, const Layout& lo, const BottomChromeGeometry& geom, int topInset) {
-    GuiPixelRect r;
-    r.x = cur.cell.col * kCw;
-    r.y = cellTopPx(cur, lo, geom, topInset);
-    r.w = (cur.shape == FrameCursorShape::Bar) ? 2 : kCw;
-    r.h = kCh;
-    r.valid = true;
-    return r;
-}
-
-GuiPixelRect imeRect(const FrameCursor& cur, const Layout& lo, const BottomChromeGeometry& geom, int topInset) {
-    GuiPixelRect r;
-    r.x = cur.cell.col * kCw;
-    r.y = cellTopPx(cur, lo, geom, topInset);
-    r.w = kCw;
-    r.h = kCh;
-    r.valid = true;
-    return r;
 }
 
 } // namespace
 
 // verificamos que se crea un cursor en el messagebar
 TEST(chrome_anchored_cursor_rect) {
-    const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
-
+    Layout lo;
+    lo.content = {0, 0, 80, 20};
+    lo.chrome = {0, 20, 80, 2};
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
     struct Case {
@@ -106,8 +72,16 @@ TEST(chrome_anchored_cursor_rect) {
     };
 
     for (const auto& tc : cases) {
-        const FrameCursor cur = makeCursor(tc.row, tc.col, tc.shape);
-        const GuiPixelRect r = cursorRect(cur, lo, geom, 0);
+        FrameCursor cur;
+        cur.cell = CellPos{tc.col, tc.row};
+        cur.shape = tc.shape;
+        cur.visible = true;
+        GuiPixelRect r;
+        r.x = cur.cell.col * kCw;
+        r.y = cellTopPx(cur, lo, geom, 0);
+        r.w = (cur.shape == FrameCursorShape::Bar) ? 2 : kCw;
+        r.h = kCh;
+        r.valid = true;
 
         CHECK(r.valid);
         CHECK_EQ(r.y, tc.expectedY);
@@ -119,10 +93,10 @@ TEST(chrome_anchored_cursor_rect) {
 
 // IME en StatusBar -> misma celda visual que el cursor
 TEST(chrome_anchored_ime_rect_matches_cursor) {
-    const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom =
-        bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
-
+    Layout lo;
+    lo.content = {0, 0, 80, 20};
+    lo.chrome = {0, 20, 80, 2};
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
     struct Case {
@@ -137,9 +111,22 @@ TEST(chrome_anchored_ime_rect_matches_cursor) {
     };
 
     for (const auto& tc : cases) {
-        const FrameCursor cur = makeCursor(tc.row, tc.col);
-        const GuiPixelRect ime = imeRect(cur, lo, geom, 0);
-        const GuiPixelRect cr = cursorRect(cur, lo, geom, 0);
+        FrameCursor cur;
+        cur.cell = CellPos{tc.col, tc.row};
+        cur.shape = FrameCursorShape::Block;
+        cur.visible = true;
+        GuiPixelRect ime;
+        ime.x = cur.cell.col * kCw;
+        ime.y = cellTopPx(cur, lo, geom, 0);
+        ime.w = kCw;
+        ime.h = kCh;
+        ime.valid = true;
+        GuiPixelRect cr;
+        cr.x = cur.cell.col * kCw;
+        cr.y = cellTopPx(cur, lo, geom, 0);
+        cr.w = (cur.shape == FrameCursorShape::Bar) ? 2 : kCw;
+        cr.h = kCh;
+        cr.valid = true;
 
         CHECK(ime.valid);
         CHECK(cr.valid);
@@ -154,23 +141,58 @@ TEST(chrome_anchored_ime_rect_matches_cursor) {
 // El inset de la barra de título se aplica una sola vez
 TEST(chrome_anchored_title_inset_applied_once) {
     const int topInset = 28;
-    const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
-
+    Layout lo;
+    lo.content = {0, 0, 80, 20};
+    lo.chrome = {0, 20, 80, 2};
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kH, kCh, lo.content.height, lo.chrome.height);
     CHECK(geom.anchored);
 
-    const FrameCursor cur = makeCursor(lo.chrome.row + 1, 7);
-    CHECK_EQ(cursorRect(cur, lo, geom, topInset).y, geom.messageTop + topInset);
-    CHECK_EQ(imeRect(cur, lo, geom, topInset).y, geom.messageTop + topInset);
+    FrameCursor cur;
+    cur.cell = CellPos{7, lo.chrome.row + 1};
+    cur.shape = FrameCursorShape::Block;
+    cur.visible = true;
+    GuiPixelRect cr;
+    cr.x = cur.cell.col * kCw;
+    cr.y = cellTopPx(cur, lo, geom, topInset);
+    cr.w = (cur.shape == FrameCursorShape::Bar) ? 2 : kCw;
+    cr.h = kCh;
+    cr.valid = true;
+    CHECK_EQ(cr.y, geom.messageTop + topInset);
+
+    GuiPixelRect ime;
+    ime.x = cur.cell.col * kCw;
+    ime.y = cellTopPx(cur, lo, geom, topInset);
+    ime.w = kCw;
+    ime.h = kCh;
+    ime.valid = true;
+    CHECK_EQ(ime.y, geom.messageTop + topInset);
 }
 
 // Geometría no anclada -> comportamiento legacy (fila * ch)
 TEST(chrome_anchored_legacy_not_anchored_keeps_old_behavior) {
-    const Layout lo = makeLayout(20);
-    const BottomChromeGeometry geom = bottomChromeGeometry(kHLegacy, kCh, lo.content.height, lo.chrome.height);
+    Layout lo;
+    lo.content = {0, 0, 80, 20};
+    lo.chrome = {0, 20, 80, 2};
+    const BottomChromeGeometry geom = calculateBottomChromeGeometry(kHLegacy, kCh, lo.content.height, lo.chrome.height);
     CHECK(!geom.anchored);
 
-    const FrameCursor cur = makeCursor(lo.chrome.row + 1, 5);
-    CHECK_EQ(cursorRect(cur, lo, geom, 0).y, (lo.chrome.row + 1) * kCh);
-    CHECK_EQ(imeRect(cur, lo, geom, 0).y, (lo.chrome.row + 1) * kCh);
+    FrameCursor cur;
+    cur.cell = CellPos{5, lo.chrome.row + 1};
+    cur.shape = FrameCursorShape::Block;
+    cur.visible = true;
+    GuiPixelRect cr;
+    cr.x = cur.cell.col * kCw;
+    cr.y = cellTopPx(cur, lo, geom, 0);
+    cr.w = (cur.shape == FrameCursorShape::Bar) ? 2 : kCw;
+    cr.h = kCh;
+    cr.valid = true;
+    CHECK_EQ(cr.y, (lo.chrome.row + 1) * kCh);
+
+    GuiPixelRect ime;
+    ime.x = cur.cell.col * kCw;
+    ime.y = cellTopPx(cur, lo, geom, 0);
+    ime.w = kCw;
+    ime.h = kCh;
+    ime.valid = true;
+    CHECK_EQ(ime.y, (lo.chrome.row + 1) * kCh);
 }
