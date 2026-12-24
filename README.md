@@ -127,6 +127,13 @@ el avance de `'M'`.
 #### Otras variables de entorno
 
 - `SDL_VIDEODRIVER` — Fuerza driver SDL (`x11`, `wayland`, `dummy` para tests)
+- `MAESTRO_BRANCH_ICON` — Glifo del ícono git delante de la rama en la
+  StatusBar (TTY). Default:  (U+E0A0, glifo Nerd Font; un terminal sin
+  Nerd Font muestra su `.notdef`). `plain`: `├` (U+251C, box-drawing
+  presente en toda fuente monoespaciada). La app no puede detectar la fuente
+  del terminal, así que el fallback se declara acá. La GUI ignora esta
+  variable: su fallback es de píxeles (`paintBranchIconPixels`) e
+  independiente de la fuente.
 
 #### Atajos GUI adicionales
 

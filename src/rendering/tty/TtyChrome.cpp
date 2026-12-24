@@ -27,6 +27,34 @@ const std::string& messageStyle(const TtyTheme& theme, MessageKind kind) {
 // (Composición del StatusBar en rendering/ChromeLayout.h, compartida con la
 // GUI: layoutStatusLeft + statusRightBlock + statusLeftPlainText.)
 
+// Emite el fragmento de rama reemplazando el glifo del ícono por el del tema
+// cuando difiere del compartido (U+E0A0): MAESTRO_BRANCH_ICON=plain emite
+// ├ (U+251C, box-drawing en toda fuente monoespaciada) para terminales sin
+// Nerd Font, donde U+E0A0 sería .notdef. Ambos glifos ocupan 1 columna: el
+// presupuesto de layoutStatusLeft no cambia. left.branch viene de
+// layoutStatusLeft y su prefijo es SIEMPRE el ícono cuando hay rama.
+// Vacío/igual al compartido: emite tal cual (camino default, sin copia).
+void appendBranchFragment(std::string& out, const TtyTheme& T,
+                          const std::string& branch) {
+    const std::string_view glyph = T.statusBranchIconGlyph;
+    if (glyph.empty() || glyph == chrome::kStatusBranchIcon) {
+        out += branch;
+        return;
+    }
+    // Contrato del tema: el glifo ocupa 1 columna (como U+E0A0); cualquier
+    // otro ancho rompería el presupuesto compartido.
+    assert(colCount(glyph) == 1);
+    if (branch.size() >= chrome::kStatusBranchIcon.size() &&
+        branch.compare(0, chrome::kStatusBranchIcon.size(),
+                       chrome::kStatusBranchIcon) == 0) {
+        out += glyph;
+        out.append(branch.data() + chrome::kStatusBranchIcon.size(),
+                   branch.size() - chrome::kStatusBranchIcon.size());
+    } else {
+        out += branch;  // defensivo: sin ícono al frente (no debería ocurrir)
+    }
+}
+
 } // namespace
 
 std::string TtyChrome::renderStatusBar(int width, const StatusBarData& status,
@@ -126,7 +154,7 @@ void TtyChrome::appendStatusBar(std::string& out, int width,
         if (!left.branch.empty()) {
             out += T.statusBarBranch;
             out.append(kStatusSeparator.data(), kStatusSeparator.size());
-            out += left.branch;
+            appendBranchFragment(out, T, left.branch);
             out += T.reset;
             out += T.statusBar;
         }

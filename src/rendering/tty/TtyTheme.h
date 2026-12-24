@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdlib>
 #include <string>
+#include <string_view>
 
+#include "rendering/ChromeLayout.h"
 #include "rendering/Style.h"
 #include "rendering/Theme.h"
 
@@ -24,6 +27,12 @@ struct TtyTheme {
     std::string statusBarBranch;
     std::string statusBarAccent;
     std::string statusBarModified;
+    // Glifo del ícono git de la rama en la StatusBar (1 columna). Vacío o
+    // igual a chrome::kStatusBranchIcon: se emite U+E0A0 tal cual (default,
+    // paridad con la GUI). Otro glifo (p. ej. ├ con MAESTRO_BRANCH_ICON=plain)
+    // se emite en su lugar: la fuente del terminal puede no tener U+E0A0 y
+    // no existe forma de detectar su cobertura desde la app.
+    std::string statusBranchIconGlyph;
     std::string message;
     std::string prompt;
     std::string success;
@@ -77,6 +86,21 @@ inline std::string styleFor(const ThemeStyle& s) {
 
 }  // namespace ttytheme_detail
 
+// Política del ícono de rama en TTY (MAESTRO_BRANCH_ICON): la app no puede
+// detectar la fuente del terminal (ningún estándar lo expone), así que el
+// usuario la declara. Valores reconocidos:
+//   plain -> ├ (U+251C, box-drawing presente en toda fuente monoespaciada)
+//   otros / vacío / sin definir -> default:  U+E0A0 (glifo Nerd Font;
+//            un terminal sin Nerd Font muestra su .notdef).
+// Se lee en cada construcción de tema (defaultTheme/toggle respetan
+// cambios). La GUI ignora esta variable: su fallback es de píxeles
+// (paintBranchIconPixels en GuiRenderer.cpp), independiente de la fuente.
+inline std::string ttyBranchIconGlyphFromEnv() {
+    const char* e = std::getenv("MAESTRO_BRANCH_ICON");
+    if (e && std::string_view(e) == "plain") return "\xE2\x94\x9C";  // ├
+    return std::string(chrome::kStatusBranchIcon);
+}
+
 inline TtyTheme ttyThemeFrom(const ThemePalette& p) {
     using ttytheme_detail::bg;
     using ttytheme_detail::fg;
@@ -107,6 +131,7 @@ inline TtyTheme ttyThemeFrom(const ThemePalette& p) {
                         fgFor(themeFgFor(p, StyleRole::StatusAccentDefault));
     t.statusBarModified = (p.statusModifiedBold ? "\x1b[1m" : "") +
                           fgFor(themeFgFor(p, StyleRole::StatusModified));
+    t.statusBranchIconGlyph = ttyBranchIconGlyphFromEnv();
     t.message = fgFor(themeFgFor(p, StyleRole::MsgInfo));
     t.prompt = (p.promptBold ? "\x1b[1m" : "") +
                fgFor(themeFgFor(p, StyleRole::MsgPrompt));

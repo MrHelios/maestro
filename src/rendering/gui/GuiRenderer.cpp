@@ -630,7 +630,7 @@ ChromeData GuiRenderer::fileListChrome(
 // paintText/paintGridText.
 #ifdef HAVE_SDL2
 int paintGridText(SDL_Renderer*, GuiFont&, std::string_view, const GuiColor&,
-                  int, int, int, int);
+                  int, int, int, int, bool chromeIcons = false);
 int paintText(SDL_Renderer*, GuiFont&, std::string_view, const GuiColor&,
               int, int);
 #endif
@@ -1009,6 +1009,70 @@ void paintGitMarker(SDL_Renderer* r, bool dark, const Layout& layout,
     }
 }
 
+// Ícono git de la rama en la StatusBar (GUI): fallback de PÍXELES cuando la
+// fuente no trae el glifo. Las fuentes default de la GUI (DejaVu/Liberation/
+// Noto Sans Mono) no incluyen el glifo Nerd Font de chrome::kStatusBranchIcon
+// y paintGridText dejaría la celda en blanco; acá se dibuja un mini grafo de
+// rama —tronco vertical con nodo al pie y diagonal hasta el nodo superior
+// derecho— con el fg del segmento dentro de la caja de la celda. Mismo
+// precedente que paintGitMarker: la geometría git de la GUI no depende de la
+// fuente. paintGridText SOLO invoca esto cuando la fuente principal y la de
+// emoji carecen del glifo Y el pintado es del StatusBar (chromeIcons): con
+// una Nerd Font se pinta el glifo real; un U+E0A0 dentro del contenido de un
+// documento o del texto del usuario del MessageBar queda como cualquier
+// glifo ausente (celda en blanco), no como el ícono git.
+void paintBranchIconPixels(SDL_Renderer* r, const GuiColor& fg, int px, int py,
+                           int cols, int cw, int ch) {
+    if (cols <= 0 || cw <= 0 || ch <= 0) return;
+    const int boxW = cols * cw;
+    // Celdas degeneradas (tallas de fuente extremas): con menos de 4 px de
+    // ancho/alto ningún trazo ni nodo cabe entero sin invadir celdas
+    // vecinas; se deja la celda en blanco (comportamiento histórico) en vez
+    // de desbordar la caja. Con la celda default (9x18) y cualquier
+    // --font-size razonable esto nunca se activa.
+    if (boxW < 4 || ch < 4) return;
+    SDL_SetRenderDrawColor(r, fg.r, fg.g, fg.b, fg.a);
+
+    // Trazo y nodo proporcionales a la celda. El nodo es más ancho que el
+    // trazo para leerse como commit y no como un engrosamiento del tronco.
+    const int stroke = std::max(2, boxW / 5);
+    const int ds = std::max(3, std::min(boxW * 2 / 5, ch / 4));
+
+    // Tronco (rama principal): vertical, centrado al 30% del ancho. Llega
+    // hasta el nodo del pie (se solapan, nunca quedan separados).
+    const int trunkCx = px + boxW * 30 / 100;
+    const int trunkTop = py + ch * 25 / 100;
+    const int trunkBot = py + ch * 67 / 100;
+    SDL_Rect trunk{trunkCx - stroke / 2, trunkTop, stroke,
+                   trunkBot - trunkTop};
+    SDL_RenderFillRect(r, &trunk);
+
+    // Nodo al pie del tronco (commit de la main).
+    const int botCy = py + ch * 71 / 100;
+    SDL_Rect nBot{trunkCx - ds / 2, botCy - ds / 2, ds, ds};
+    SDL_RenderFillRect(r, &nBot);
+
+    // Diagonal (la rama que se separa): banda de `stroke` px fila por fila,
+    // del medio del tronco hasta el borde inferior del nodo superior
+    // derecho (encajan sin hueco y sin fundirse: el nodo sigue viéndose
+    // como cuadrado entero).
+    const int tipCx = px + boxW * 72 / 100;
+    const int tipCy = py + ch * 27 / 100;
+    const int diagFromY = py + ch * 49 / 100;
+    const int diagToX = tipCx - ds / 2;
+    const int diagToY = tipCy + ds / 2;
+    const int dy = std::max(1, diagFromY - diagToY);
+    for (int y = diagToY; y <= diagFromY; ++y) {
+        const int x = trunkCx + (diagToX - trunkCx) * (diagFromY - y) / dy;
+        SDL_Rect seg{x - stroke / 2, y, stroke, 1};
+        SDL_RenderFillRect(r, &seg);
+    }
+
+    // Nodo en la punta de la rama.
+    SDL_Rect nTip{tipCx - ds / 2, tipCy - ds / 2, ds, ds};
+    SDL_RenderFillRect(r, &nTip);
+}
+
 // Contenido del editor: filas del Frame con gutter + sintaxis + Selection
 // (selección y highlight de búsqueda comparten rol) + BracketMatch +
 // fondo de línea actual. Sin SDL es no-op (el snapshot ya se guardó).
@@ -1220,7 +1284,8 @@ void paintStatusBarAt(SDL_Renderer* r, GuiFont& font, bool dark,
             if (!onlySpaces) {
                 const GuiColor fg = guichrome::colorFor(sg.role, dark);
                 paintGridText(r, font, sg.text, fg,
-                              baseX + consumed * cw, y, cw, ch);
+                              baseX + consumed * cw, y, cw, ch,
+                              /*chromeIcons=*/true);
             }
             consumed += cols;
         }
@@ -1271,6 +1336,10 @@ void paintMessageBarOverlay(SDL_Renderer* r, GuiFont& font, bool dark,
                 sg.text.find_first_not_of(' ') == std::string::npos;
             if (!onlySpaces) {
                 const GuiColor fg = guichrome::colorFor(sg.role, dark);
+                // SIN chromeIcons: el MessageBar puede contener texto del
+                // usuario (prompts con input: Búsqueda, Ir a fila, Guardar
+                // como, Renombrar) y un U+E0A0 ahí es un carácter más, no el
+                // ícono git. El fallback de íconos es solo del StatusBar.
                 paintGridText(r, font, sg.text, fg,
                               baseX + consumed * cw,
                               topInset + geometry.messageTextTop, cw, ch);
@@ -1412,6 +1481,13 @@ void paintContentCursorFromSnapshot(SDL_Renderer* r, GuiFont& font, bool dark,
 // esta en la fuente principal pero sí en la fuente auxiliar de emoji, se
 // renderiza desde alla; si no esta en ninguna, se deja solo el fondo
 // (placeholder). Devuelve el total de columnas visuales consumidas.
+// `chromeIcons` (hoy solo lo activa el StatusBar): habilita el fallback de
+// píxeles de los íconos chrome (paintBranchIconPixels) para glifos ausentes.
+// En el contenido de un documento Y en el texto del usuario del MessageBar
+// (prompts) el fallback NUNCA se aplica: un U+E0A0 tecleado/pegado ahí es un
+// carácter más (celda en blanco como cualquier glifo ausente), no el ícono
+// git. Si el MessageBar llegara a necesitar íconos propios, se habilitarían
+// explícitamente solo para los segmentos que los necesiten.
 //
 // AGRUPACIÓN (perf): los tramos contiguos de glifos de 1 columna cubiertos
 // por la fuente principal se renderizan con una sola textura y una llamada
@@ -1424,7 +1500,8 @@ void paintContentCursorFromSnapshot(SDL_Renderer* r, GuiFont& font, bool dark,
 // la fuente con kerning desactivado, de modo que los glifos dentro del tramo
 // también quedan en su celda (no solo el ancho total).
 int paintGridText(SDL_Renderer* r, GuiFont& font, std::string_view text,
-                  const GuiColor& fg, int px, int py, int cw, int ch) {
+                  const GuiColor& fg, int px, int py, int cw, int ch,
+                  bool chromeIcons) {
     if (text.empty() || !font.ok() || cw <= 0 || ch <= 0)
         return chrome::colCount(text);
     const int totalCols = chrome::colCount(text);
@@ -1471,9 +1548,16 @@ int paintGridText(SDL_Renderer* r, GuiFont& font, std::string_view text,
             void* tex = font.emojiTexture(r, cp, fg.r, fg.g, fg.b);
             t = static_cast<SDL_Texture*>(tex);
         }
-        // Glifo sin textura (ausente en ambas fuentes): solo fill, sin
-        // textura que desalinee la grilla.
-        if (t) drawInCellBox(t, atX, w);
+        // Glifo sin textura (ausente en ambas fuentes): íconos chrome con
+        // fallback de píxeles (paintBranchIconPixels) SOLO en el pintado del
+        // chrome (chromeIcons); el resto queda solo fill, sin textura que
+        // desalinee la grilla. En contenido, U+E0A0 es un carácter más.
+        if (t) {
+            drawInCellBox(t, atX, w);
+        } else if (chromeIcons &&
+                   cp == static_cast<uint32_t>(chrome::kStatusBranchIconCp)) {
+            paintBranchIconPixels(r, fg, atX, py, w, cw, ch);
+        }
     };
 
     while (i < n) {
@@ -1547,9 +1631,9 @@ int paintText(SDL_Renderer* r, GuiFont& font, std::string_view text,
 // Solo tests: expone paintGridText para verificar el pintado por celdas.
 int paintGridTextForTests(void* sdlRenderer, GuiFont& font,
                           std::string_view text, const GuiColor& fg,
-                          int px, int py, int cw, int ch) {
+                          int px, int py, int cw, int ch, bool chromeIcons) {
     return paintGridText(static_cast<SDL_Renderer*>(sdlRenderer), font,
-                         text, fg, px, py, cw, ch);
+                         text, fg, px, py, cw, ch, chromeIcons);
 }
 #endif
 

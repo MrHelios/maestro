@@ -120,10 +120,12 @@ struct SDL_Texture;
 #ifdef HAVE_SDL2
 // Solo tests: expone paintGridText para verificar el pintado por celdas.
 // Llama al helper productivo. Permite probar el pintor real en lugar de
-// reproducir el pintado en el test.
+// reproducir el pintado en el test. `chromeIcons` activa el fallback de
+// íconos chrome (default false = pintado de contenido).
 int paintGridTextForTests(void* sdlRenderer, GuiFont& font,
                           std::string_view text, const GuiColor& fg,
-                          int px, int py, int cw, int ch);
+                          int px, int py, int cw, int ch,
+                          bool chromeIcons = false);
 #endif
 
 class GuiTitleBar;

@@ -423,6 +423,9 @@ TEST(chrome_pure_branch_statusline_paridad_con_tty) {
 }
 
 TEST(chrome_pure_branch_statusline_order) {
+    // El icono git (glifo powerline U+E0A0) se congela como literal: si
+    // cambia chrome::kStatusBranchIcon este test debe fallar.
+    constexpr const char* kIcon = "\xEE\x82\xA0";
     StatusBarData st;
     st.name = "x.cc";
     st.path = "/home/a";
@@ -430,13 +433,16 @@ TEST(chrome_pure_branch_statusline_order) {
     st.estado = "NAVEGACION";
     st.totalLines = 1;
     const std::string line = guichrome::statusLine(st, 200);
-    CHECK(contains(line, "x.cc - /home/a - main - NAVEGACION"));
+    const std::string expected =
+        std::string("x.cc - /home/a - ") + kIcon + " main - NAVEGACION";
+    CHECK(contains(line, expected));
 
-    // Sin rama no quedan separadores vacíos.
+    // Sin rama no quedan separadores vacíos ni el icono.
     st.branch.clear();
     const std::string sin = guichrome::statusLine(st, 200);
     CHECK(contains(sin, "x.cc - /home/a - NAVEGACION"));
     CHECK(!contains(sin, "-  -"));
+    CHECK(!contains(sin, kIcon));
 }
 
 // MessageBar angosto + input largo: 

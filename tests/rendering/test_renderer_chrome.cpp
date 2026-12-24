@@ -11,6 +11,8 @@
 // Casos que cubre:
 //   - presencia de las dos filas y estilo de la barra fija;
 //   - formato "nombre - ruta - ESTADO" y los cuatro estados;
+//   - la rama con su icono git delante (y su truncado de cola) entre la ruta
+//     y el estado; sin rama (fuera de git) no hay icono ni separadores vacios;
 //   - indicador [*] (reserva, ajuste exacto y sin espacio disponible);
 //   - relleno hasta el ancho completo y terminales muy angostas;
 //   - bloque derecho (fila,columna) y porcentaje vertical;
@@ -32,6 +34,11 @@
 
 using namespace renderertest;
 
+// Icono git de la rama: glifo powerline U+E0A0 que ChromeLayout antepone a
+// la rama (chrome::kStatusBranchIcon) solo cuando hay rama (archivo bajo
+// git). Se replica aqui como literal para que el test congele el byte.
+constexpr const char* kBranchIcon = "\xEE\x82\xA0";  // U+E0A0
+
 // Debe haber exactamente una fila fija (fondo gris 60%) y una fila de mensajes (sin estilo). 
 // El texto del mensaje no debe estar estilizado.
 TEST(rchrome_two_rows_present) {
@@ -49,22 +56,45 @@ TEST(rchrome_left_format_name_path_estado) {
     CHECK(stripAnsi(out).find("odo.txt - /home/alice/proyecto - NAVEGACION") != std::string::npos);
 }
 
-// La rama se intercala entre la ruta y el estado. Sin rama la composición
-// histórica queda intacta (sin separadores vacíos).
+// La rama se intercala entre la ruta y el estado, con su ícono git delante
+// (" <rama>"). Sin rama la composición histórica queda intacta (sin
+// separadores vacíos ni ícono).
 TEST(rchrome_branch_appears_between_path_and_estado) {
     std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, "main");
-    CHECK(stripAnsi(out).find("x.cc - /home/a - main - NAVEGACION") != std::string::npos);
+    const std::string expected =
+        std::string("x.cc - /home/a - ") + kBranchIcon + " main - NAVEGACION";
+    CHECK(stripAnsi(out).find(expected) != std::string::npos);
 }
 
 TEST(rchrome_branch_without_path) {
     std::string out = barFrame("x.cc", false, "", State::Navegacion, 200, "feature/x");
-    CHECK(stripAnsi(out).find("x.cc - feature/x - NAVEGACION") != std::string::npos);
+    const std::string expected =
+        std::string("x.cc - ") + kBranchIcon + " feature/x - NAVEGACION";
+    CHECK(stripAnsi(out).find(expected) != std::string::npos);
 }
 
 TEST(rchrome_branch_empty_keeps_historical_format) {
     std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, "");
     CHECK(stripAnsi(out).find("x.cc - /home/a - NAVEGACION") != std::string::npos);
     CHECK(!(stripAnsi(out).find("-  -") != std::string::npos));
+    // Sin rama (archivo fuera de git) no se antepone ícono alguno.
+    CHECK(!(stripAnsi(out).find(kBranchIcon) != std::string::npos));
+}
+
+// Rama larga: el ícono queda al frente y el nombre se trunca desde el final
+// (kStatusBranchMax = 40 columnas para el fragmento completo icono+espacio+nombre).
+TEST(rchrome_branch_long_name_truncates_tail_keeps_icon) {
+    const std::string rama = std::string(60, 'r');
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, rama);
+    const std::string plain = stripAnsi(out);
+    const std::string head = std::string("x.cc - /home/a - ") + kBranchIcon + " ";
+    CHECK(plain.find(head) != std::string::npos);
+    // El nombre queda recortado a 38 columnas (40 - ícono - espacio):
+    // el fragmento completo no supera kStatusBranchMax.
+    CHECK(plain.find(std::string(38, 'r')) != std::string::npos);
+    CHECK(plain.find(std::string(39, 'r')) == std::string::npos);
+    // Y la barra sigue midiendo exactamente el ancho pedido.
+    CHECK_EQ(barVisibleCols(out), 200);
 }
 
 // En terminales angostas la rama se sacrifica (como la ruta) pero la barra

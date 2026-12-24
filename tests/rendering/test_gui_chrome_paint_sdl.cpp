@@ -20,6 +20,9 @@
 //   gui_sdl_chrome_paint_once_lista_full
 //   gui_sdl_chrome_paint_once_lista_parcial
 //   gui_sdl_chrome_paint_once_lista_fallback_sin_framebuffer
+//   gui_sdl_chrome_status_branch_icon_pintado
+//   gui_sdl_paintgridtext_fallback_solo_chrome
+//   gui_sdl_messagebar_input_icono_sin_fallback
 //   gui_sdl_frame_pixels_pseudo_fila_columna_y_capacidad
 //
 // Invariantes:
@@ -41,6 +44,9 @@
 #include <SDL2/SDL.h>
 
 #include <cstdlib>
+#include <filesystem>
+
+#include "rendering/gui/FontOrder.h"
 #endif
 
 #ifdef HAVE_SDL2
@@ -949,5 +955,288 @@ TEST(gui_sdl_frame_pixels_pseudo_fila_columna_y_capacidad) {
     CHECK(fg5.exact);
     CHECK_EQ(fg5.width, outW5);
     CHECK_EQ(fg5.height, outH5 - inset);
+#endif
+}
+
+// El ícono git de la rama se pinta en la StatusBar aunque la fuente no traiga
+// el glifo: el test FUERZA ese escenario (fuente sin U+E0A0 vía
+// GuiOptions.fontPath/loadWithPath: el primer candidato del sistema que
+// exista — DejaVu/Liberation/Noto Sans Mono, ninguno incluye PUA) y ejercita
+// el fallback de píxeles (paintBranchIconPixels) de punta a punta.
+// Determinista en cualquier máquina: el fallback pinta con color EXACTO
+// (rectángulos, sin el antialiasing de un glifo real), así que toda la tinta
+// de la celda del ícono es el fg del segmento y no queda ni un píxel
+// intermedio. La autoverificación (hasGlyph/hasEmojiGlyph sobre una fuente
+// probeada de la misma ruta) garantiza que el test solo pasa si de verdad
+// ejercitó el fallback; si una máquina exoticamente trajera el glifo, SKIP
+// en vez de pasar por el camino del glifo real. El congelado del texto (el
+// ícono viaja en los segmentos) está en chrome_pure_branch_statusline_order.
+TEST(gui_sdl_chrome_status_branch_icon_pintado) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummy sdl(800, 600);
+    if (!sdl.ok) SKIP("sin video dummy");
+
+    // Fuente sin el glifo: el primer candidato del sistema que exista (el
+    // contrato de FontOrder; ninguno de los tres incluye PUA).
+    std::string fontPath;
+    for (const char* c : kSystemFontCandidates)
+        if (std::filesystem::exists(c)) {
+            fontPath = c;
+            break;
+        }
+    if (fontPath.empty()) SKIP("sin fuente del sistema para el test");
+
+    // Autoverificación del escenario forzado: la fuente (y su auxiliar de
+    // emoji) deben carecer del glifo; si no, el test no ejercita el
+    // fallback y SKIP es más honesto que pasar en falso.
+    {
+        GuiFont probe;
+        if (!probe.loadWithPath(16, fontPath))
+            SKIP("no se pudo abrir la fuente candidata");
+        if (probe.hasGlyph(chrome::kStatusBranchIconCp) ||
+            probe.hasEmojiGlyph(chrome::kStatusBranchIconCp))
+            SKIP("la fuente trae el glifo: el fallback no se ejercita");
+    }
+
+    GuiOptions opts;
+    opts.fontPath = fontPath;
+    GuiRenderer gui(opts);
+    if (!gui.initForRenderer(sdl.ren)) SKIP("la fuente no se pudo cargar");
+    gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
+    if (!gui.hasFont()) SKIP("sin fuente");
+    // La fuente del renderer es la forzada (loadWithPath no cae a otro
+    // origen: sin fallbacks silenciosos).
+    CHECK_EQ(gui.fontPath(), fontPath);
+
+    NullTestSink sink;
+    Document doc;
+    doc.restore({"hola"});
+    Cursor cur;
+    Message msg{std::string("Guardado"), MessageKind::Info, std::nullopt};
+    const int cw = gui.cellW(), ch = gui.cellH();
+    Viewport vp = makeVp(sdl.drawableH / ch - 2, sdl.drawableW / cw);
+
+    gui.renderScreenDiff(doc, cur, vp, "t.txt", false,
+                         makeChromeRequest(msg, State::Navegacion, "main"),
+                         sink, std::nullopt, std::nullopt, std::nullopt);
+
+    // Columna del ícono desde los segmentos reales del StatusBar.
+    const Layout lo = gui.lastLayout();
+    int iconCol = -1;
+    int segCol = 0;
+    for (const auto& sg : guichrome::statusSegments(
+             gui.lastChrome().statusBar, gui.lastAccent(), lo.chrome.width)) {
+        const int n = chrome::colCount(sg.text);
+        const size_t at = sg.text.find(chrome::kStatusBranchIcon);
+        if (at != std::string::npos && iconCol < 0)
+            iconCol = segCol + chrome::colCount(sg.text.substr(0, at));
+        segCol += n;
+    }
+    CHECK(iconCol >= 0);
+
+    const int inset = gui.contentTopInset();
+    const guichrome::BottomChromeGeometry geom =
+        guichrome::calculateBottomChromeGeometry(sdl.drawableH - inset, ch,
+                                                 lo.content.height,
+                                                 lo.chrome.height);
+    const bool dark = gui.isDarkTheme();
+    const GuiColor sbg = guichrome::statusBackground(dark);
+    const GuiColor fg = guichrome::colorFor(StyleRole::StatusBranch, dark);
+    const int y0 = inset + geom.statusTop;
+
+    // Celda del ícono: al menos un píxel EXACTAMENTE del fg del segmento y
+    // cero píxeles intermedios. inkOther > 0 delataría un glifo real
+    // antialiasado (escenario que la autoverificación de arriba ya descartó)
+    // o tinta ajena a la celda.
+    const int xIcon = (lo.chrome.col + iconCol) * cw;
+    int inkFg = 0, inkOther = 0;
+    for (int y = y0; y < y0 + ch && y < sdl.drawableH; ++y)
+        for (int dx = 0; dx < cw; ++dx) {
+            GuiColor p{};
+            if (!readPixel(sdl.ren, xIcon + dx, y, p)) continue;
+            if (p == sbg) continue;
+            if (p == fg) ++inkFg;
+            else ++inkOther;
+        }
+    CHECK(inkFg > 0);
+    CHECK_EQ(inkOther, 0);
+
+    // Sin desborde: las celdas vecinas son espacios (el segmento es
+    // " - <icono> main") y deben quedar exactamente con el fondo del
+    // StatusBar: el fallback dibuja dentro de su propia caja de celda.
+    for (const int col : {iconCol - 1, iconCol + 1}) {
+        const int x = (lo.chrome.col + col) * cw;
+        int bad = 0;
+        for (int y = y0; y < y0 + ch && y < sdl.drawableH; ++y)
+            for (int dx = 0; dx < cw; ++dx) {
+                GuiColor p{};
+                if (readPixel(sdl.ren, x + dx, y, p) && p != sbg) ++bad;
+            }
+        CHECK_EQ(bad, 0);
+    }
+#endif
+}
+
+// El fallback de píxeles del ícono git está acotado al pintado del chrome
+// (paintGridText, parámetro chromeIcons): con una fuente sin el glifo, el
+// MISMO texto pintado como contenido (chromeIcons=false, el default que usan
+// paintSegmentRow/paintText/paintContentCursor) deja la celda del ícono en
+// blanco — un U+E0A0 tecleado o pegado en un archivo es un carácter más, no
+// el ícono git— y pintado como chrome (chromeIcons=true) sí lo dibuja.
+// Cubre el mecanismo del gate en las dos direcciones; el camino end-to-end
+// del chrome está en gui_sdl_chrome_status_branch_icon_pintado.
+TEST(gui_sdl_paintgridtext_fallback_solo_chrome) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummy sdl(800, 600);
+    if (!sdl.ok) SKIP("sin video dummy");
+
+    // Fuente sin el glifo: el primer candidato del sistema que exista (mismo
+    // criterio que el test del chrome).
+    std::string fontPath;
+    for (const char* c : kSystemFontCandidates)
+        if (std::filesystem::exists(c)) {
+            fontPath = c;
+            break;
+        }
+    if (fontPath.empty()) SKIP("sin fuente del sistema para el test");
+
+    GuiFont font;
+    if (!font.loadWithPath(16, fontPath)) SKIP("no se pudo abrir la fuente");
+    if (font.hasGlyph(chrome::kStatusBranchIconCp) ||
+        font.hasEmojiGlyph(chrome::kStatusBranchIconCp))
+        SKIP("la fuente trae el glifo: el fallback no se ejercita");
+
+    GuiColor probe{};
+    if (!readPixel(sdl.ren, 0, 0, probe)) SKIP("ReadPixels no disponible");
+
+    const int cw = font.cellW(), ch = font.cellH();
+    CHECK(cw > 0 && ch > 0);
+    // "a<icono>b": la celda del ícono es la 1 (a=0, icono=1, b=2).
+    const std::string text = "a" + std::string(chrome::kStatusBranchIcon) + "b";
+    const GuiColor fg{0xFF, 0xFF, 0xFF, 0xFF};
+    const GuiColor bg{0x00, 0x00, 0x00, 0xFF};
+
+    // Pinta sobre el fondo limpio y cuenta la tinta de la celda del ícono.
+    // Patrón probado del pintor: clear -> pintar -> Present -> leer (ver
+    // test_gui_sdl_mapper.cpp).
+    auto inkInIconCell = [&](bool chromeIcons) {
+        SDL_SetRenderDrawColor(sdl.ren, bg.r, bg.g, bg.b, bg.a);
+        SDL_RenderClear(sdl.ren);
+        paintGridTextForTests(sdl.ren, font, text, fg, 0, 0, cw, ch,
+                              chromeIcons);
+        SDL_RenderPresent(sdl.ren);
+        int ink = 0;
+        for (int y = 0; y < ch; ++y)
+            for (int dx = 0; dx < cw; ++dx) {
+                GuiColor p{};
+                if (readPixel(sdl.ren, cw + dx, y, p) && p != bg) ++ink;
+            }
+        return ink;
+    };
+
+    // CONTENIDO (chromeIcons=false, default): la celda queda en blanco.
+    CHECK_EQ(inkInIconCell(false), 0);
+    // CHROME (chromeIcons=true): la celda recibe la tinta del ícono.
+    CHECK(inkInIconCell(true) > 0);
+#endif
+}
+
+// El MessageBar puede contener texto del usuario (prompts con input:
+// Búsqueda, Ir a fila, Guardar como, Renombrar) y el fallback de píxeles del
+// ícono git NO se aplica ahí (paintMessageBarOverlay no pasa chromeIcons):
+// con una fuente sin el glifo, un U+E0A0 escrito o pegado en el prompt queda
+// en blanco (la celda conserva el fondo del MessageBar), igual que cualquier
+// glifo ausente. El ícono solo se degrada a píxeles en el StatusBar (ver
+// gui_sdl_chrome_status_branch_icon_pintado y
+// gui_sdl_paintgridtext_fallback_solo_chrome).
+TEST(gui_sdl_messagebar_input_icono_sin_fallback) {
+#ifndef HAVE_SDL2
+    SKIP("sin SDL2");
+#else
+    SdlDummy sdl(800, 600);
+    if (!sdl.ok) SKIP("sin video dummy");
+
+    // Fuente sin el glifo: el primer candidato del sistema que exista (mismo
+    // criterio que los tests del ícono).
+    std::string fontPath;
+    for (const char* c : kSystemFontCandidates)
+        if (std::filesystem::exists(c)) {
+            fontPath = c;
+            break;
+        }
+    if (fontPath.empty()) SKIP("sin fuente del sistema para el test");
+
+    GuiOptions opts;
+    opts.fontPath = fontPath;
+    GuiRenderer gui(opts);
+    if (!gui.initForRenderer(sdl.ren)) SKIP("la fuente no se pudo cargar");
+    gui.setDrawableMetrics(sdl.drawableW, sdl.drawableH, gui.contentTopInset());
+    if (!gui.hasFont()) SKIP("sin fuente");
+    CHECK_EQ(gui.fontPath(), fontPath);
+
+    // Autoverificación del escenario: la fuente (y su auxiliar de emoji)
+    // carecen del glifo; si no, la celda no discrimina el fallback.
+    {
+        GuiFont probe;
+        if (!probe.loadWithPath(16, fontPath))
+            SKIP("no se pudo abrir la fuente candidata");
+        if (probe.hasGlyph(chrome::kStatusBranchIconCp) ||
+            probe.hasEmojiGlyph(chrome::kStatusBranchIconCp))
+            SKIP("la fuente trae el glifo: el test no discrimina");
+    }
+
+    GuiColor probe{};
+    if (!readPixel(sdl.ren, 0, 0, probe)) SKIP("ReadPixels no disponible");
+
+    NullTestSink sink;
+    Document doc;
+    doc.restore({"hola"});
+    Cursor cur;
+    // Prompt con U+E0A0 dentro del texto que escribe el usuario.
+    const std::string promptText =
+        "Find: a" + std::string(chrome::kStatusBranchIcon) + "b";
+    const Message prompt{promptText, MessageKind::Prompt, std::nullopt};
+    const int cw = gui.cellW(), ch = gui.cellH();
+    Viewport vp = makeVp(sdl.drawableH / ch - 2, sdl.drawableW / cw);
+
+    gui.renderScreenDiff(doc, cur, vp, "t.txt", false,
+                         makeChromeRequest(prompt, State::Busqueda),
+                         sink, std::nullopt, std::nullopt, std::nullopt);
+
+    // Columna del ícono desde los segmentos reales del MessageBar.
+    const Layout lo = gui.lastLayout();
+    int iconCol = -1;
+    int segCol = 0;
+    for (const auto& sg : guichrome::messageSegments(
+             gui.lastChrome().message, lo.chrome.width)) {
+        const int n = chrome::colCount(sg.text);
+        const size_t at = sg.text.find(chrome::kStatusBranchIcon);
+        if (at != std::string::npos && iconCol < 0)
+            iconCol = segCol + chrome::colCount(sg.text.substr(0, at));
+        segCol += n;
+    }
+    CHECK(iconCol >= 0);
+
+    // La celda del ícono en el MessageBar: cero tinta (conserva el fondo de
+    // la banda). La fila es la del texto del MessageBar (messageTextTop),
+    // la misma geometría que usa el pintor.
+    const int inset = gui.contentTopInset();
+    const guichrome::ChromePaintGeometry geom =
+        guichrome::chromePaintGeometry(lo, sdl.drawableW,
+                                       sdl.drawableH - inset, ch, cw);
+    const GuiColor mbg = guichrome::messageBackground(gui.isDarkTheme());
+    const int x = (lo.chrome.col + iconCol) * cw;
+    const int y0 = inset + geom.messageTextTop;
+    int ink = 0;
+    for (int y = y0; y < y0 + ch && y < sdl.drawableH; ++y)
+        for (int dx = 0; dx < cw; ++dx) {
+            GuiColor p{};
+            if (readPixel(sdl.ren, x + dx, y, p) && p != mbg) ++ink;
+        }
+    CHECK_EQ(ink, 0);
 #endif
 }

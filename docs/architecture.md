@@ -194,7 +194,20 @@ La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
 - La rama se muestra en el `StatusBar` para archivos dentro de un repo no
   ignorados (trackeados o nuevos sin trackear); se oculta en modales y fuera
   de Git. La composición `nombre [*] - ruta - rama - ESTADO` es compartida por
-  `ChromeLayout` para TTY y GUI.
+  `ChromeLayout` para TTY y GUI. El fragmento de la rama antepone el ícono git
+  `chrome::kStatusBranchIcon` (glifo powerline de rama U+E0A0, Nerd Font;
+  cuenta 1 columna y forma parte de `kStatusBranchMax`); sin rama no hay
+  ícono. Fuentes sin el glifo: la GUI lo degrada a un mini grafo de rama de
+  píxeles (`paintBranchIconPixels`, mismo precedente que los marcadores del
+  gutter) sin romper la grilla; el fallback está acotado al StatusBar
+  (`chromeIcons` en `paintGridText`, que solo habilita `paintStatusBarAt`) —
+  un U+E0A0 dentro del contenido de un documento o del texto del usuario del
+  MessageBar (prompts) queda como cualquier glifo ausente (celda en blanco),
+  no como el ícono git. El TTY no puede detectar la fuente del
+  terminal: emite U+E0A0 por default y `MAESTRO_BRANCH_ICON=plain` lo
+  reemplaza por `├` (U+251C, box-drawing presente en toda fuente monoespaciada)
+  vía `TtyTheme::statusBranchIconGlyph` (1 columna, así el presupuesto de
+  `layoutStatusLeft` no cambia).
 
 Geometría: `kGutterGitMarkerCols` fija una columna permanente para el marcador,
 haya o no cambios y aunque la inspección todavía no haya terminado. Así el borde

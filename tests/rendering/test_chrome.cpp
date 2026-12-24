@@ -14,6 +14,7 @@
 //   - mensaje tipo Prompt se pinta con theme.prompt; Info no
 //   - contrato de composicion: filas de statusBar y message independientes
 //   - contrato de altura: height==1 solo statusBar; height==0 sin chrome
+//   - glifo del icono de rama desde el tema (plain: ├ en vez de U+E0A0)
 //
 // Invariante central de todos los casos: 
 // la barra NUNCA escribe fuera del ancho del area 
@@ -506,4 +507,51 @@ TEST(chrome_height_zero_renders_empty) {
         bar.append(out, {0, 0, w, 0}, d);
         CHECK_EQ(out, "prefijo");
     }
+}
+
+// El glifo del ícono de rama es configurable por tema (en producción lo
+// fija MAESTRO_BRANCH_ICON al construir el tema): con un glifo alternativo
+// (├, U+251C, box-drawing presente en toda fuente monoespaciada) la
+// StatusBar lo emite en vez de U+E0A0 — para terminales sin Nerd Font,
+// donde U+E0A0 sería .notdef. Ambos glifos ocupan 1 columna: el ancho
+// visible y la composición no cambian. Los temas se fijan explícitamente
+// para que el test no dependa del entorno.
+TEST(chrome_branch_icon_glyph_from_theme) {
+    TtyTheme nerd = defaultTheme();
+    nerd.statusBranchIconGlyph = std::string(chrome::kStatusBranchIcon);
+    TtyTheme plain = defaultTheme();
+    plain.statusBranchIconGlyph = "\xE2\x94\x9C";  // ├
+
+    ChromeData d;
+    d.statusBar.name = "x.cc";
+    d.statusBar.path = "/home/a";
+    d.statusBar.branch = "main";
+    d.statusBar.estado = "NAVEGACION";
+    d.statusBar.totalLines = 1;
+
+    TtyChrome barNerd, barPlain;
+    barNerd.setTheme(nerd);
+    barPlain.setTheme(plain);
+
+    const std::string outNerd = barNerd.renderStatusBar(80, d.statusBar);
+    const std::string outPlain = barPlain.renderStatusBar(80, d.statusBar);
+
+    // Tema default: U+E0A0 tal cual (paridad con la GUI).
+    CHECK(outNerd.find(std::string(chrome::kStatusBranchIcon)) !=
+          std::string::npos);
+    // Tema con glifo alternativo: ├ delante de la rama y U+E0A0 ya no aparece.
+    CHECK(outPlain.find("\xE2\x94\x9C main") != std::string::npos);
+    CHECK(outPlain.find(std::string(chrome::kStatusBranchIcon)) ==
+          std::string::npos);
+
+    // El swap es 1 columna por 1 columna: misma composición y mismo ancho.
+    // El ancho se mide con el mismo criterio que producción
+    // (chrome::colCount -> utf8::columnOf), no con un conteo de codepoints
+    // a mano: el contrato de ChromeLayout es en COLUMNAS VISUALES.
+    const std::string expected =
+        std::string("x.cc - /home/a - \xE2\x94\x9C main - NAVEGACION");
+    CHECK(stripAnsi(outPlain).find(expected) != std::string::npos);
+    CHECK_EQ(chrome::colCount(stripAnsi(outPlain)),
+             chrome::colCount(stripAnsi(outNerd)));
+    CHECK_EQ(chrome::colCount(stripAnsi(outPlain)), 80);
 }

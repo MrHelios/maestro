@@ -13,6 +13,7 @@
 //   - tema claro: indicador [*]                 -> se pinta con statusBarModified
 //   - propagación a todas las pantallas         -> editor, buffers y archivos
 //   - fondo de la barra de estado               -> cada reset restaura el fondo
+//   - MAESTRO_BRANCH_ICON -> plain: ├ (U+251C); otros/sin definir: U+E0A0
 //
 // Invariantes de todos los casos:
 //   - mismo tema + mismos datos == mismos bytes: el dibujo depende solo del
@@ -22,6 +23,7 @@
 //   - en el chrome, cada reset reafirma el fondo: la fila queda cubierta de borde a borde, sin franjas sin fondo.
 //   - ninguna fila visible excede el ancho del área y la fila de la barra lo llena exactamente.
 
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -362,4 +364,57 @@ TEST(theme_chrome_background_covers_full_width) {
         pos = f + t.reset.size();
     }
     CHECK(resets >= 4);
+}
+
+namespace {
+
+// Guarda/restaura MAESTRO_BRANCH_ICON (patrón EnvGuard de test_fontorder).
+struct BranchIconEnvGuard {
+    bool had = false;
+    std::string old;
+    BranchIconEnvGuard() {
+        if (const char* e = std::getenv("MAESTRO_BRANCH_ICON")) {
+            had = true;
+            old = e;
+        }
+    }
+    ~BranchIconEnvGuard() {
+        if (had)
+            setenv("MAESTRO_BRANCH_ICON", old.c_str(), 1);
+        else
+            unsetenv("MAESTRO_BRANCH_ICON");
+    }
+};
+
+}  // namespace
+
+// MAESTRO_BRANCH_ICON fija el glifo del ícono de rama al construir el tema
+// TTY (la fuente del terminal no es detectable desde la app): "plain" ->
+// ├ (U+251C, box-drawing en toda fuente monoespaciada); cualquier otro
+// valor, vacío o sin definir -> default (U+E0A0, glifo Nerd Font). La GUI
+// ignora la variable: su fallback es de píxeles, independiente de la fuente.
+TEST(theme_branch_icon_env) {
+    BranchIconEnvGuard g;
+
+    // Sin definir -> default: el glifo compartido de ChromeLayout.
+    unsetenv("MAESTRO_BRANCH_ICON");
+    CHECK_EQ(defaultTheme().statusBranchIconGlyph,
+             std::string(chrome::kStatusBranchIcon));
+    CHECK_EQ(lightTheme().statusBranchIconGlyph,
+             std::string(chrome::kStatusBranchIcon));
+
+    // "plain" -> ├ (U+251C) en ambos temas.
+    setenv("MAESTRO_BRANCH_ICON", "plain", 1);
+    CHECK_EQ(defaultTheme().statusBranchIconGlyph, std::string("\xE2\x94\x9C"));
+    CHECK_EQ(lightTheme().statusBranchIconGlyph, std::string("\xE2\x94\x9C"));
+
+    // Cualquier otro valor -> default (no hay valores mágicos).
+    setenv("MAESTRO_BRANCH_ICON", "ascii", 1);
+    CHECK_EQ(defaultTheme().statusBranchIconGlyph,
+             std::string(chrome::kStatusBranchIcon));
+
+    // Vacía -> default.
+    setenv("MAESTRO_BRANCH_ICON", "", 1);
+    CHECK_EQ(defaultTheme().statusBranchIconGlyph,
+             std::string(chrome::kStatusBranchIcon));
 }

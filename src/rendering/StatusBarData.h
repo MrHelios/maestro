@@ -12,7 +12,8 @@
 struct StatusBarData {
     std::string name;         // nombre del archivo (izquierda, StatusBar)
     std::string path;         // ruta (izquierda); vacia si no aplica
-    std::string branch;       // rama Git (izquierda); vacia si no aplica
+    std::string branch;       // rama Git cruda (izquierda); vacia si no aplica.
+                              // El icono git se antepone en ChromeLayout.
     std::string estado;       // etiqueta de estado (izquierda)
     std::string right;        // override del bloque derecho; vacio = calcular
     bool modified = false;    // indicador [*] junto al nombre
