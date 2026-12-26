@@ -1,5 +1,7 @@
 CXX := g++
 
+.DEFAULT_GOAL := all
+
 # Flags por defecto de compilacion. -Wpedantic agrega chequeos del
 # estandar; se dejan en "modo aviso" (sin -Werror) para no cortar el build
 # ante un aviso de un GCC/Clang nuevo en CI.
@@ -91,7 +93,7 @@ endif
 BIN := build/maestro
 # Program sources por capa (app / document / layout / syntax / rendering /
 # platform / filesystem / diagnostics, todas bajo src/).
-SRC := $(wildcard src/app/*.cpp src/document/*.cpp src/layout/*.cpp src/syntax/*.cpp src/rendering/*.cpp src/rendering/frame/*.cpp src/rendering/tty/*.cpp src/rendering/gui/*.cpp src/platform/*.cpp src/platform/tty/*.cpp src/platform/gui/*.cpp src/platform/clipboard/*.cpp src/filesystem/*.cpp src/diagnostics/*.cpp)
+SRC := $(wildcard src/app/*.cpp src/config/*.cpp src/document/*.cpp src/layout/*.cpp src/syntax/*.cpp src/rendering/*.cpp src/rendering/frame/*.cpp src/rendering/tty/*.cpp src/rendering/gui/*.cpp src/platform/*.cpp src/platform/tty/*.cpp src/platform/gui/*.cpp src/platform/clipboard/*.cpp src/filesystem/*.cpp src/diagnostics/*.cpp)
 ifeq ($(WITH_X11),0)
 SRC := $(filter-out src/platform/clipboard/X11Clipboard.cpp,$(SRC))
 endif
@@ -199,6 +201,9 @@ OPT_OBJ := $(addprefix build-opt/,$(notdir $(SRC:.cpp=.o)))
 build/%.o: src/app/%.cpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
+build/%.o: src/config/%.cpp | build
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
 build/%.o: src/document/%.cpp | build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
@@ -263,6 +268,9 @@ build/%.o: tests/integration/x11_clipboard/%.cpp | build
 	$(CXX) $(CXXFLAGS) $(TEST_INC) -c $< -o $@
 
 build-san/%.o: src/app/%.cpp | build-san
+	$(CXX) $(CXXFLAGS) $(SANFLAGS) -c $< -o $@
+
+build-san/%.o: src/config/%.cpp | build-san
 	$(CXX) $(CXXFLAGS) $(SANFLAGS) -c $< -o $@
 
 build-san/%.o: src/document/%.cpp | build-san
@@ -331,6 +339,9 @@ build-san/%.o: tests/integration/x11_clipboard/%.cpp | build-san
 build-opt/%.o: src/app/%.cpp | build-opt
 	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
 
+build-opt/%.o: src/config/%.cpp | build-opt
+	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
+
 build-opt/%.o: src/document/%.cpp | build-opt
 	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
 
@@ -370,8 +381,169 @@ build-opt/%.o: src/filesystem/%.cpp | build-opt
 build-opt/%.o: src/diagnostics/%.cpp | build-opt
 	$(CXX) $(CXXFLAGS) $(OPTFLAGS) -c $< -o $@
 
-# Default (make a secas): compila el editor.
-all: $(BIN)
+# ---- Configuración de usuario (maestro.conf) ----
+# TARGET_HOME: con sudo, el home del usuario que invocó (SUDO_USER), no
+# /root. Si SUDO_USER no se puede resolver se usa HOME.
+TARGET_HOME := $(shell if [ -n "$$SUDO_USER" ] && [ "$$SUDO_USER" != "root" ]; then getent passwd "$$SUDO_USER" 2>/dev/null | cut -d: -f6; else printf '%s' "$$HOME"; fi)
+
+# Creación idempotente de $XDG_CONFIG_HOME/maestro/maestro.conf (o
+# ~/.config/maestro/maestro.conf) sin sobrescribir nunca una existente.
+# Con DESTDIR definido se difiere al primer inicio del binario instalado.
+#
+# Detalles de la receta (los comentarios shell NO van dentro: la receta es
+# una sola invocación unida por backslashes y una línea de comentario sin
+# backslash la partiría en varias, perdiendo las variables):
+# - parent_existed: el directorio padre (.config o XDG_CONFIG_HOME) puede
+#   haber sido creado por root bajo sudo; se registra si existía para
+#   corregir su propiedad después (chown de todo lo creado).
+# - La creación del archivo captura stderr: si falla y el archivo NO
+#   apareció, es un error real (se aborta con mensaje); si el archivo
+#   apareció entre medio, otra instancia lo creó en la carrera (set -C no
+#   lo sobrescribe) y no es error.
+# - Bajo sudo real, uid/gid de SUDO_USER son obligatorios y el chown de
+#   cfg_dir, cfg_file y (si se creó) del padre no puede fallar en
+#   silencio: un maestro.conf raíz impediría personalizarlo.
+ensure-user-config:
+	@if [ -n "$(strip $(DESTDIR))" ]; then exit 0; fi; \
+	user_home="$(TARGET_HOME)"; \
+	xdg="$$XDG_CONFIG_HOME"; \
+	if [ -n "$$SUDO_USER" ] && [ "$$SUDO_USER" != "root" ]; then \
+	  case "$$xdg" in /root|/root/*) xdg="";; esac; \
+	fi; \
+	if [ -n "$$xdg" ]; then cfg_dir="$$xdg/maestro"; parent_dir="$$xdg"; \
+	else \
+	  if [ -n "$$SUDO_USER" ] && [ "$$SUDO_USER" != "root" ] && \
+	     { [ -z "$$user_home" ] || [ "$$user_home" = "/root" ]; }; then \
+	    exit 0; \
+	  fi; \
+	  cfg_dir="$$user_home/.config/maestro"; parent_dir="$$user_home/.config"; \
+	fi; \
+	parent_existed=0; \
+	if [ -d "$$parent_dir" ]; then parent_existed=1; fi; \
+	mkdir -p "$$cfg_dir" || { \
+	  echo "maestro: no se pudo crear $$cfg_dir" >&2; exit 1; }; \
+	cfg_file="$$cfg_dir/maestro.conf"; \
+	if [ ! -e "$$cfg_file" ] && [ ! -L "$$cfg_file" ]; then \
+	  err=$$( { ( set -C; printf '%s\n' \
+	    '# Configuración de hotkeys de Maestro' \
+	    '#' \
+	    '# Este archivo lista todos los comandos con su hotkey por defecto,' \
+	    '# comentadas. Para personalizar uno: descomentá su línea (quitá el #' \
+	    '# del inicio) y cambiá la hotkey. Lo que no se descomente conserva el' \
+	    '# valor por defecto.' \
+	    '#' \
+	    '# Formato: <comando>: <hotkey>  (una asignación por línea)' \
+	    '#' \
+	    '# - Una hotkey tiene un bloque o dos; un bloque es una tecla con sus' \
+	    '#   modificadores naturales (ctrl, también control/ctl; alt; shift).' \
+	    '# - Dos bloques sólo con el token prefix: "buffer.guardar: prefix s".' \
+	    '#   El token prefix se expande a la tecla prefijo (ver la línea' \
+	    '#   prefix): los comandos escritos con él siguen al prefijo si lo' \
+	    '#   cambiás. Los comandos cuyo atajo por defecto empieza con el' \
+	    '#   prefijo (app.salir, buffer.*, git.status, theme.toggle, ...) deben' \
+	    '#   seguir usándolo.' \
+	    '# - Teclas: letras, dígitos, signos, space, tab, enter, esc,' \
+	    '#   backspace, delete, up/down/left/right/home/end/pageup/pagedown.' \
+	    '# - Modificadores admitidos (los que TTY y GUI pueden representar):' \
+	    '#   ctrl/alt con letras y navegación; shift con letras, tab y' \
+	    '#   navegación; ctrl+alt con letras y navegación. ctrl+i/j/m/h y' \
+	    '#   ctrl+shift no se distinguen en el terminal; dígitos, signos y' \
+	    '#   space/enter/esc/backspace/delete sólo van sin modificadores.' \
+	    '# - Mayúsculas y espacios son cosméticos: CONTROL+K == ctrl+k.' \
+	    '# - Las líneas que empiezan con # son comentarios.' \
+	    '# - Los errores no impiden arrancar: se avisan en la barra de mensajes' \
+	    '#   y el detalle queda en maestro.log (misma carpeta; se borra si la' \
+	    '#   configuración está correcta).' \
+	    '#' \
+	    '# Comandos y hotkeys por defecto:' \
+	    '' \
+	    '# --- Tecla prefijo ---' \
+	    '# prefix: ctrl+k' \
+	    '' \
+	    '# --- Aplicación y archivo ---' \
+	    '# app.salir: prefix q' \
+	    '# app.salir.forzado: prefix ctrl+q' \
+	    '# archivo.renombrar: prefix r' \
+	    '' \
+	    '# --- Buffers ---' \
+	    '# buffer.nuevo: prefix n' \
+	    '# buffer.abrir: prefix o' \
+	    '# buffer.guardar: prefix s' \
+	    '# buffer.guardar.como: prefix ctrl+s' \
+	    '# buffer.cerrar: prefix w' \
+	    '# buffer.cerrar.forzado: prefix ctrl+w' \
+	    '# buffer.anterior: prefix b' \
+	    '# buffer.selector: prefix t' \
+	    '' \
+	    '# --- Cursor ---' \
+	    '# cursor.mover.arriba: up' \
+	    '# cursor.mover.abajo: down' \
+	    '# cursor.mover.izquierda: left' \
+	    '# cursor.mover.derecha: right' \
+	    '# cursor.mover.inicio: home' \
+	    '# cursor.mover.fin: end' \
+	    '# cursor.pagina.arriba: pageup' \
+	    '# cursor.pagina.abajo: pagedown' \
+	    '' \
+	    '# --- Navegación ---' \
+	    '# navegacion.interaccion: i' \
+	    '# navegacion.seleccion: s' \
+	    '# navegacion.buscar: f' \
+	    '# navegacion.ir_a_fila: g' \
+	    '# navegacion.palabra.atras: j' \
+	    '# navegacion.palabra.adelante: k' \
+	    '# navegacion.pegar: p' \
+	    '# navegacion.indentar: }' \
+	    '# navegacion.desindentar: {' \
+	    '' \
+	    '# --- Selección ---' \
+	    '# seleccion.total: a' \
+	    '# seleccion.copiar: c' \
+	    '# seleccion.cortar: x' \
+	    '# seleccion.indentar: tab' \
+	    '# seleccion.desindentar: shift+tab' \
+	    '# seleccion.j: shift+j' \
+	    '# seleccion.k: shift+k' \
+	    '' \
+	    '# --- Edición ---' \
+	    '# edicion.deshacer: ctrl+u' \
+	    '# edicion.rehacer: ctrl+y' \
+	    '' \
+	    '# --- Vista y tema ---' \
+	    '# vista.scroll.arriba: ctrl+up' \
+	    '# vista.scroll.abajo: ctrl+down' \
+	    '# theme.toggle: prefix l' \
+	    '' \
+	    '# --- Otros ---' \
+	    '# bracket.jump: prefix m' \
+	    '# git.status: prefix g' \
+	    > "$$cfg_file" ) 2>&1; } ); \
+	  if [ -n "$$err" ]; then \
+	    if [ ! -e "$$cfg_file" ] && [ ! -L "$$cfg_file" ]; then \
+	      echo "maestro: no se pudo crear $$cfg_file: $$err" >&2; \
+	      exit 1; \
+	    fi; \
+	  fi; \
+	fi; \
+	if [ -n "$$SUDO_USER" ] && [ "$$(id -u)" -eq 0 ]; then \
+	  uid=$$(id -u "$$SUDO_USER" 2>/dev/null || true); \
+	  gid=$$(id -g "$$SUDO_USER" 2>/dev/null || true); \
+	  if [ -z "$$uid" ] || [ -z "$$gid" ]; then \
+	    echo "maestro: no se pudo resolver uid/gid de '$$SUDO_USER'" >&2; \
+	    exit 1; \
+	  fi; \
+	  chown "$$uid:$$gid" "$$cfg_dir" "$$cfg_file" || { \
+	    echo "maestro: chown de $$cfg_dir falló" >&2; exit 1; }; \
+	  if [ "$$parent_existed" = "0" ]; then \
+	    chown "$$uid:$$gid" "$$parent_dir" || { \
+	      echo "maestro: chown de $$parent_dir falló" >&2; exit 1; }; \
+	  fi; \
+	fi
+
+# Default (make a secas): compila el editor y asegura maestro.conf.
+all: $(BIN) ensure-user-config
+
+.PHONY: ensure-user-config
 
 build build-san build-opt:
 	@mkdir -p $@
@@ -488,17 +660,28 @@ test-one: $(test-one-core-objs) | $(test-one-build-dir)
 	$(CXX) $(if $(SAN),$(SANFLAGS),) $$OBJS $(test-one-core-objs) -o $(test-one-one-bin) -pthread $(X11_LIBS) $(SDL_LIBS); \
 	./$(test-one-one-bin) --gtest_filter="$(FILTER)"
 
-INSTALL_DIR := $(HOME)/.local/bin
-INSTALL_BIN := $(INSTALL_DIR)/maestro
+INSTALL_DIR ?= $(if $(strip $(TARGET_HOME)),$(TARGET_HOME)/.local/bin,$(if $(filter-out root,$(strip $(SUDO_USER))),,$(if $(strip $(HOME)),$(HOME)/.local/bin)))
+# DESTDIR permite instalaciones staged (empaquetado): se antepone a la ruta
+# de instalación y, como la config no debe crearse durante el build, la
+# creación de maestro.conf se difiere al primer arranque (ver ensure-user-config).
+INSTALL_BIN := $(DESTDIR)$(INSTALL_DIR)/maestro
 
-install: $(BIN)
-	@mkdir -p $(INSTALL_DIR)
+install: $(BIN) ensure-user-config
+	@if [ -z "$(strip $(INSTALL_DIR))" ]; then \
+	  echo "maestro: no se pudo resolver el home del usuario de instalación" >&2; \
+	  exit 1; \
+	fi
+	@mkdir -p $(DESTDIR)$(INSTALL_DIR)
 	@install -m 755 $(BIN) $(INSTALL_BIN)
 	@echo "Installed to $(INSTALL_BIN)"
 
 # install-opt compila con -O2 en build-opt/ e instala ese binario.
-install-opt: $(OPT_BIN)
-	@mkdir -p $(INSTALL_DIR)
+install-opt: $(OPT_BIN) ensure-user-config
+	@if [ -z "$(strip $(INSTALL_DIR))" ]; then \
+	  echo "maestro: no se pudo resolver el home del usuario de instalación" >&2; \
+	  exit 1; \
+	fi
+	@mkdir -p $(DESTDIR)$(INSTALL_DIR)
 	@install -m 755 $(OPT_BIN) $(INSTALL_BIN)
 	@echo "Installed optimized binary to $(INSTALL_BIN)"
 
@@ -513,4 +696,4 @@ clean:
 
 -include $(OBJ:.o=.d) $(TEST_OBJ:.o=.d) $(TEST_OBJ_ALL:.o=.d) $(TEST_OBJ_PERF:.o=.d) $(TEST_OBJ_TERM:.o=.d) $(SAN_OBJ:.o=.d) $(SAN_TEST_OBJ:.o=.d) $(SAN_TEST_OBJ_ALL:.o=.d) $(SAN_TEST_OBJ_PERF:.o=.d) $(SAN_TEST_OBJ_TERM:.o=.d) $(OPT_OBJ:.o=.d)
 
-.PHONY: all test test-all test-performance test-terminal-graphics sanitize test-sanitize test-sanitize-all test-sanitize-performance test-sanitize-terminal-graphics clean edit-san test-san test-san-all test-san-perf test-san-term install install-opt uninstall test-one
+.PHONY: all ensure-user-config test test-all test-performance test-terminal-graphics sanitize test-sanitize test-sanitize-all test-sanitize-performance test-sanitize-terminal-graphics clean edit-san test-san test-san-all test-san-perf test-san-term install install-opt uninstall test-one

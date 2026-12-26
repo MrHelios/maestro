@@ -162,8 +162,24 @@ void TtyRunLoop::run() {
             const auto batchStart = std::chrono::steady_clock::now();
             constexpr auto kBatchCap = std::chrono::milliseconds(30);
             InputEvent event;
-            while (terminal.readEvent(event, 0)) {
+            HotkeyChord chord;
+            bool hasChord = false;
+            while (terminal.readEvent(event, 0, &chord, &hasChord)) {
                 anyInput = true;
+                if (hasChord && editor_.handleHotkeyChord(chord)) {
+                    flushPendingPages();
+                    if (!editor_.isRunning()) {
+                        stopLoop = true;
+                        break;
+                    }
+                    if (editor_.consumeSuspendRequest()) {
+                        suspended = true;
+                        break;
+                    }
+                    if (std::chrono::steady_clock::now() - batchStart >= kBatchCap)
+                        break;
+                    continue;
+                }
                 if (event.type == InputEventType::PageUp ||
                     event.type == InputEventType::PageDown) {
                     const int dir =

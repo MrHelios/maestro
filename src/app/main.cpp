@@ -5,6 +5,7 @@
 
 #include "app/CliArgs.h"
 #include "app/Editor.h"
+#include "config/ConfigStore.h"
 #include "filesystem/FileWatcherFactory.h"
 #include "platform/MouseButton.h"
 #include "platform/clipboard/ClipboardFactory.h"
@@ -63,6 +64,23 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // Configuración de hotkeys: se resuelve una sola vez antes de construir
+    // el Editor (sin dependencias de GUI/TTY) y nunca impide el arranque.
+    config::ConfigLoadResult configLoad = config::prepareConfig();
+    if (!configLoad.configError.empty()) {
+        std::fprintf(stderr, "maestro: configuración: %s\n",
+                     configLoad.configError.c_str());
+    }
+    if (!configLoad.logError.empty()) {
+        std::fprintf(stderr, "maestro: no se pudo escribir maestro.log: %s\n",
+                     configLoad.logError.c_str());
+    }
+    auto applyConfigTo = [&](Editor& editor) {
+        editor.setHotkeys(configLoad.effective);
+        if (!configLoad.warning.empty())
+            editor.setConfigWarning(configLoad.warning);
+    };
+
     auto openFile = [&](Editor& editor) -> int {
         if (args.file.empty()) return 0;
         if (Editor::isDirectory(args.file)) {
@@ -81,6 +99,7 @@ int main(int argc, char* argv[]) {
         GuiRenderer* raw = guiRenderer.get();
         Editor editor(std::move(guiRenderer), makeSdlClipboard(), makeFileWatcher());
         editor.enableGitIntegration();
+        applyConfigTo(editor);
         if (int rc = openFile(editor)) 
             return rc;
         GuiRunLoop loop(editor, args.guiOptions);
@@ -98,6 +117,7 @@ int main(int argc, char* argv[]) {
     // Backend de presentación real + clipboard/watcher reales
     Editor editor(std::make_unique<TtyRenderer>());
     editor.enableGitIntegration();
+    applyConfigTo(editor);
 
     editor.setSink(ttySink);
 

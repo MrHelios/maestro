@@ -275,10 +275,89 @@ Runner imprime cada caso y resumen `N tests, M failure(s)`; exit 0 solo si todo 
 | `Esc`                     | Salir de Interacción/Selección/Busqueda
 | `Backspace` / `Delete`    | Borrar (en Interacción)
 
+## Configuración de hotkeys (maestro.conf)
+
+Las hotkeys se pueden personalizar en:
+
+- `$XDG_CONFIG_HOME/maestro/maestro.conf` (si `XDG_CONFIG_HOME` está definido) o
+  en `~/.config/maestro/maestro.conf`.
+
+Ese archivo (y su directorio) se crean automáticamente al ejecutar Maestro por
+primera vez y durante `make` / `make install`. Un archivo existente nunca se
+sobrescribe.
+
+Al crearse, el archivo lista **todos los comandos con sus hotkeys por defecto,
+comentadas**, agrupadas por categoría: para personalizar una, descomentá su
+línea (quitá el `#`) y cambiá la tecla. Lo que no se descomente conserva el
+valor por defecto.
+
+### Formato
+
+Una asignación por línea: `<comando>: <hotkey>`. Las líneas con `#` son
+comentarios.
+
+```ini
+# Guardar con Ctrl+K Alt+S (el token prefix sigue a la tecla prefijo)
+buffer.guardar: prefix alt+s
+# Ir a inicio de línea con Alt+Left
+cursor.mover.inicio: alt+left
+# Cambiar la tecla prefijo: las secuencias `prefix ...` la siguen
+prefix: ctrl+j
+# Buscar con Ctrl+Alt+F (comando no global: una sola combinación)
+navegacion.buscar: ctrl+alt+f
+```
+
+- Una hotkey tiene **una o dos combinaciones (bloques)**. Un bloque es una tecla
+  con sus modificadores naturales: `ctrl` (sinónimos: `control`, `ctl`), `alt`,
+  `shift`.
+- Dos bloques **sólo con el token `prefix`**: `buffer.guardar: prefix s`
+  (prefijo + `s`). El token se expande a la tecla prefijo efectiva (default
+  `Ctrl+K`): los comandos escritos con este token siguen al prefijo si lo
+  cambiás.
+- Los comandos cuyo atajo por defecto empieza con el prefijo (`app.salir`,
+  `buffer.*`, `git.status`, `theme.toggle`, `bracket.jump`,
+  `archivo.renombrar`) **deben usar siempre el token**: así no pueden capturar
+  una letra suelta (que en Interacción es texto) y siguen al prefijo.
+- Teclas admitidas: letras, dígitos y signos, más `up`/`down`/`left`/`right`,
+  `home`, `end`, `pageup`/`pagedown`, `enter`, `esc`, `tab`, `space`,
+  `backspace`, `delete`.
+- Modificadores limitados a lo que **TTY y GUI pueden representar de verdad**:
+  `ctrl`/`alt` con letras y teclas de navegación; `shift` con letras, `tab` y
+  navegación; `ctrl+alt` con letras y navegación. Se rechazan (con error en
+  `maestro.log`) las combinaciones que ningún backend puede entregar de forma
+  fiable: `ctrl+i/j/m` y `alt+i/j/m` (indistinguibles de Tab/Enter en el
+  terminal), `ctrl+shift+…` (el terminal entrega el mismo byte de control),
+  `alt+tab`/`alt+space`/`ctrl+space` (los captura el gestor de ventanas o la
+  GUI no los traduce), y dígitos/signos/`enter`/`esc`/`tab`/`space`/`backspace`/
+  `delete` con modificadores. `insert` y `f1`–`f12` no se admiten: ningún
+  backend los traduce.
+- Mayúsculas y espacios son cosméticos: `CONTROL+K` equivale a `ctrl+k`.
+- Los comandos configurables son los del editor (`app.salir`, `buffer.guardar`,
+  `cursor.mover.arriba`, `navegacion.seleccion`, `seleccion.total`, …) más el
+  pseudo-comando `prefix`; el catálogo completo está en `commandCatalog()` de
+  `src/config/HotkeyConfig.cpp`.
+
+### Conflictos y errores
+
+- Si dos personalizaciones usan la misma combinación, se anulan las dos y se
+  usan los valores por defecto de esos comandos.
+- Si una personalización choca con el default de otro comando, se anula sólo la
+  personalización.
+- Todo se resuelve iterativamente hasta que no quedan conflictos; los valores
+  por defecto siempre son completos y válidos.
+- Los errores (comando desconocido, línea con formato inválido, combinación
+  inválida, conflictos) no impiden arrancar: las hotkeys afectadas usan los
+  valores por defecto, la barra de mensajes muestra un único aviso y el detalle
+  se escribe en `maestro.log`, en el mismo directorio. El log refleja la
+  corrida actual: se crea/reemplaza sólo cuando hay errores y **se elimina si
+  la configuración está correcta** (no quedan logs viejos que sugieran
+  problemas inexistentes). Si falla la escritura del log también se avisa por
+  `stderr`.
+
 ## Documentación
 
 Ver `docs/architecture.md` (reglas InputEvent/CommandMap, neutralidad de
-backend, keymaps por backend).
+backend, keymaps por backend, configuración de hotkeys y dispatcher compartido).
 
 ## Licencia
 

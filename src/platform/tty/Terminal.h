@@ -3,6 +3,7 @@
 #include <memory>
 #include <string_view>
 
+#include "platform/HotkeyChord.h"
 #include "platform/InputEvent.h"
 #include "platform/IEventSource.h"
 #include "platform/tty/ITtyKeymap.h"
@@ -63,6 +64,13 @@ public:
     // mecanismo que permite al Editor despertar el ciclo para limpiar un
     // mensaje de accion expirado sin que el usuario aprete ninguna tecla.
     bool readEvent(InputEvent& event, int timeoutMs) override;
+
+    // Variante que además expone la combinación física normalizada leída
+    // (para el dispatcher compartido de hotkeys). `hasPhysical` indica si
+    // el byte/secuencia corresponde a una combinación representable; los
+    // eventos de mouse o texto UTF-8 multibyte no la producen.
+    bool readEvent(InputEvent& event, int timeoutMs, HotkeyChord* physical,
+                   bool* hasPhysical);
 
     // Tamano actual de la terminal.
     void getWindowSize(int& rows, int& cols);

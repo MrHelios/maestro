@@ -407,6 +407,7 @@ void Editor::openFileInBuffer(const std::string& path) {
     } else {
         setActionMessage("Archivo nuevo: " + path, MessageKind::Success);
     }
+    restoreConfigWarning();
 }
 
 void Editor::handleBufferSelectorClick(CellPos cell) {
@@ -669,6 +670,19 @@ void Editor::handleEvent(const InputEvent& event) {
     if (!(state_ == State::Interaccion &&
           event.type == InputEventType::InsertChar && typingRun_)) {
         typingRun_ = false;
+    }
+
+    // Una interacción ajena al teclado invalida una secuencia de hotkeys
+    // pendiente: si hubo un click/scroll entre medio del prefijo, la
+    // próxima tecla NO debe completar la secuencia vieja (el dispatcher
+    // arranca de cero). La pérdida de foco GUI se invalida explícitamente
+    // desde GuiRunLoop con resetHotkeyDispatcher().
+    if (event.type == InputEventType::MousePress ||
+        event.type == InputEventType::MouseDrag ||
+        event.type == InputEventType::MouseRelease ||
+        event.type == InputEventType::ScrollUp ||
+        event.type == InputEventType::ScrollDown) {
+        hotkeyDispatcher_.reset();
     }
 
     // Suspensión (Ctrl+Z): global, en cualquier modo (incluidos los

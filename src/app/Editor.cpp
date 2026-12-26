@@ -64,6 +64,7 @@ Editor::Editor(std::unique_ptr<ScreenRenderer> renderer, std::unique_ptr<SystemC
     assert(watcher_   != nullptr && "Editor: watcher nulo   (usar makeNullFileWatcher() explícito si es intencional)");
     setStatusMessage(kHelpEmpty);
     registerCommands();
+    setHotkeys(config::loadHotkeysFromText("").effective);
     // La integración Git (worker + CLI) NO arranca en el constructor: es un
     // recurso de producción que el punto de composición (main) habilita con
     // enableGitIntegration(). Así los tests que no inyectan un inspector no
@@ -672,6 +673,193 @@ bool Editor::hasCommand(const std::string& name) const {
     return commands_.has(name);
 }
 
+void Editor::setHotkeys(const config::EffectiveHotkeys& hotkeys) {
+    hotkeyDispatcher_.setHotkeys(hotkeys);
+}
+
+void Editor::setConfigWarning(const std::string& warning) {
+    configWarning_ = warning;
+    if (!warning.empty()) {
+        setStatusMessage(warning, MessageKind::Error);
+    }
+}
+
+void Editor::restoreConfigWarning() {
+    if (!configWarning_.empty()) {
+        setStatusMessage(configWarning_, MessageKind::Error);
+    }
+}
+
+bool Editor::isHotkeyCommandApplicable(const std::string& command,
+                                       State state) const {
+    const bool editing = state == State::Navegacion ||
+                         state == State::Interaccion ||
+                         state == State::Seleccion;
+    if (!editing) return false;
+
+    // Comandos de modo: solo tienen sentido en su modo. En Interaccion una
+    // letra suelta debe insertarse como texto, no disparar el comando de
+    // navegacion/seleccion.
+    if (command == "navegacion.interaccion" ||
+        command == "navegacion.seleccion" ||
+        command == "navegacion.palabra.atras" ||
+        command == "navegacion.palabra.adelante" ||
+        command == "navegacion.ir_a_fila" ||
+        command == "navegacion.buscar" ||
+        command == "navegacion.indentar" ||
+        command == "navegacion.desindentar") {
+        return state == State::Navegacion;
+    }
+    const bool selectAll =
+        state == State::Seleccion && active().selectAllActive;
+    if (command == "seleccion.j" || command == "seleccion.k") {
+        // En seleccion total j/k no hacen nada historicamente; en Seleccion
+        // normal el caso por defecto se conserva via InsertChar y estas
+        // personalizaciones solo aplican cuando el usuario las define.
+        return state == State::Seleccion && !selectAll;
+    }
+    if (command == "seleccion.copiar" || command == "seleccion.cortar" ||
+        command == "seleccion.indentar" ||
+        command == "seleccion.desindentar") {
+        return state == State::Seleccion;
+    }
+    if (command == "seleccion.total") {
+        return state == State::Navegacion || state == State::Seleccion;
+    }
+    if (command == "navegacion.pegar") {
+        // En seleccion total 'p' historicamente es no-op (no pega ni
+        // reemplaza todo el archivo).
+        return state == State::Navegacion ||
+               (state == State::Seleccion && !selectAll);
+    }
+    if (command == "cursor.mover.izquierda" ||
+        command == "cursor.mover.derecha" ||
+        command == "cursor.mover.arriba" ||
+        command == "cursor.mover.abajo" ||
+        command == "cursor.mover.inicio" ||
+        command == "cursor.mover.fin" ||
+        command == "cursor.pagina.arriba" ||
+        command == "cursor.pagina.abajo" ||
+        command == "vista.scroll.arriba" ||
+        command == "vista.scroll.abajo" ||
+        command == "edicion.deshacer" ||
+        command == "edicion.rehacer") {
+        return true;
+    }
+    // Comandos de prefijo/globales: disponibles en los modos de edicion.
+    if (command == "buffer.nuevo" || command == "buffer.selector" ||
+        command == "buffer.cerrar" ||
+        command == "buffer.cerrar.forzado" || command == "buffer.abrir" ||
+        command == "buffer.anterior" || command == "buffer.guardar" ||
+        command == "buffer.guardar.como" || command == "git.status" ||
+        command == "theme.toggle" || command == "bracket.jump" ||
+        command == "archivo.renombrar" || command == "app.salir" ||
+        command == "app.salir.forzado") {
+        return true;
+    }
+    return false;
+}
+
+bool Editor::handleHotkeyChord(const HotkeyChord& chord, bool repeated) {
+    // Sin personalizaciones del usuario, los keymaps históricos siguen
+    // resolviendo los defaults (incluidos los eventos contextuales como
+    // PageUp batched, el prefijo repetido y Ctrl+Z/Suspend en TTY). El
+    // dispatcher compartido toma el control en cuanto hay una hotkey
+    // personalizada válida, usando la tabla efectiva completa.
+    if (!hotkeyDispatcher_.hotkeys().hasUserCustomization()) return false;
+
+    // Los modos modales (prompts, selectores, exploradores) conservan su
+    // política histórica: ahí las teclas son texto/edición del modal y no
+    // se interceptan con el dispatcher de hotkeys.
+    if (state_ != State::Navegacion && state_ != State::Interaccion &&
+        state_ != State::Seleccion) {
+        hotkeyDispatcher_.reset();
+        return false;
+    }
+
+    const HotkeyDispatcher::Result r = hotkeyDispatcher_.feed(chord);
+    switch (r.kind) {
+        case HotkeyDispatcher::Kind::NoMatch:
+            return false;
+        case HotkeyDispatcher::Kind::Pending: {
+            // No consumir la tecla como secuencia pendiente si ningún
+            // comando candidato podría ejecutarse en el estado actual:
+            // dejar que el fallback histórico la use (p. ej. una letra es
+            // texto en Interacción aunque exista una secuencia larga que
+            // la capture).
+            bool anyApplicable = false;
+            for (const std::string& candidate :
+                 hotkeyDispatcher_.pendingCandidates()) {
+                if (isHotkeyCommandApplicable(candidate, state_)) {
+                    anyApplicable = true;
+                    break;
+                }
+            }
+            if (!anyApplicable) return false;
+            return true;
+        }
+        case HotkeyDispatcher::Kind::Suppressed:
+            // Un default reemplazado sólo se suprime donde el fallback
+            // histórico habría actuado. En Interaccion, por ejemplo, la
+            // 's' de navegacion.seleccion reemplazada debe seguir siendo
+            // texto si el comando no aplica en ese modo.
+            if (!r.command.empty() && r.command != "prefix" &&
+                !isHotkeyCommandApplicable(r.command, state_)) {
+                return false;
+            }
+            return true;
+        case HotkeyDispatcher::Kind::Cancelled:
+            setActionMessage("Comando cancelado.");
+            return true;
+        case HotkeyDispatcher::Kind::Command: {
+            // PageUp/PageDown por defecto se dejan al camino semántico
+            // histórico para conservar el batching de páginas de los loops
+            // TTY/GUI (mismo resultado, una sola operación por ráfaga).
+            if (r.source == config::HotkeySource::Default &&
+                (r.command == "cursor.pagina.arriba" ||
+                 r.command == "cursor.pagina.abajo")) {
+                return false;
+            }
+            if (repeated) {
+                const bool repeatable =
+                    r.command.rfind("cursor.mover.", 0) == 0 ||
+                    r.command.rfind("cursor.pagina.", 0) == 0 ||
+                    r.command.rfind("vista.scroll.", 0) == 0 ||
+                    r.command == "edicion.deshacer" ||
+                    r.command == "edicion.rehacer";
+                if (!repeatable) return true;  // consumir sin re-ejecutar
+            }
+            // 'a' en seleccion total es un toggle: el comando
+            // seleccion.total solo enciende el modo, mientras que la
+            // semantica historica de la tecla lo apaga y restaura la
+            // seleccion previa. Reenviar el InsertChar reproduce el toggle.
+            if (r.command == "seleccion.total" &&
+                state_ == State::Seleccion && active().selectAllActive) {
+                InputEvent toggle;
+                toggle.type = InputEventType::InsertChar;
+                toggle.text = "a";
+                handleEvent(toggle);
+                return true;
+            }
+            if (!isHotkeyCommandApplicable(r.command, state_)) {
+                // Un comando de modo que no aplica en el estado actual no
+                // debe consumir una tecla simple: en Interaccion, por
+                // ejemplo, 's' debe insertarse como texto. Si era una
+                // secuencia de varias combinaciones, se consume igual para
+                // no filtrar la última tecla al documento.
+                return r.multiChord;
+            }
+            // El camino histórico pasa por State::Prefix, que guarda el
+            // modo previo; los comandos que abren modales o restauran estado
+            // (toggleTheme, buffer.selector, etc.) esperan ese priorState_.
+            if (state_ != State::Prefix) priorState_ = state_;
+            executeCommand(r.command);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Editor::isDirectory(const std::string& path) {
     return FileBrowser::isDirectory(path);
 }
@@ -730,6 +918,7 @@ bool Editor::loadIntoActiveBuffer(const std::string& path) {
     if (result == LoadResult::NotFound) {
         setActionMessage("Archivo nuevo: " + path, MessageKind::Success);
     }
+    restoreConfigWarning();
     // Inspeccionar Git tras cargar (ruta nueva o existente).
     requestInspection(b.id, b.filename, true);
     return result == LoadResult::Success;

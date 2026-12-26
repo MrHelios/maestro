@@ -225,3 +225,82 @@ activo para detectar commits/cambios de rama externos. Recuperar el foco en GUI
 o reanudar el editor en TTY fuerza una reinspección inmediata: un commit no
 modifica el archivo y no produce eventos del watcher. Cerrar o renombrar un
 buffer libera el cache del servicio (`forget`).
+
+## 9. Configuración de hotkeys y dispatcher compartido
+
+La personalización de hotkeys (`maestro.conf`) vive en `src/config/` y no
+depende de GUI/TTY, de `InputEvent` ni del Editor: parsea y resuelve en tests
+sin backend.
+
+- **Capas**: `DefaultHotkeys` (defaults completos y sin conflictos entre sí) →
+  `UserHotkeys` (personalizaciones parseadas + diagnósticos
+  `ConfigDiagnostic` estructurados; el parser NO escribe logs) →
+  `EffectiveHotkeys` (tabla resuelta, prefijo efectivo y defaults reemplazados
+  suprimidos). `resolveHotkeys` resuelve conflictos de forma iterativa y
+  determinística: user-vs-user (se anulan ambas personalizaciones) y
+  user-vs-default (cede la personalización; nunca se anula un default).
+  Restaurar un default puede crear un conflicto nuevo: el bucle continua hasta
+  estabilizarse. Las combinaciones se comparan normalizadas (sinónimos
+  `control`/`ctrl`/`ctl`, mayúsculas y espacios; el token `prefix` se resuelve
+  antes de comparar secuencias completas).
+- **Gramática de asignaciones**: una hotkey tiene una o dos combinaciones
+  (bloques). Dos bloques sólo se expresan con el token `prefix`
+  (`"<comando>: prefix s"`); los comandos cuyo default arranca con la tecla
+  prefijo (`app.salir`, `buffer.*`, `git.status`, `theme.toggle`,
+  `bracket.jump`, `archivo.renombrar`) deben conservar siempre el token. Esto
+  tiene dos invariantes de runtime: (a) los comandos globales nunca pueden
+  capturarse con una letra suelta (en Interacción las letras son texto) ni
+  repetir peligro por auto-repeat de teclas planas; (b) toda secuencia larga
+  empieza por la tecla prefijo efectiva, así que una tecla de texto jamás
+  inicia una secuencia pendiente por accidente. Con esta gramática el
+  solapamiento de prefijos entre asignaciones es imposible por construcción
+  (una secuencia de 2 bloques siempre comienza con la tecla `prefix`, que es
+  un binding propio), por lo que el resolver no necesita arbitrarlo.
+- **Catálogo cerrado de combinaciones**: el parser rechaza cualquier
+  combinación que TTY y GUI no puedan representar de forma fiable (lista en
+  `isSupportedChord`, `src/config/HotkeyConfig.cpp`): `ctrl/alt` con letras
+  (salvo i/j/m, indistinguibles de tab/enter en el terminal) y navegación;
+  `shift` con letras, `tab` y navegación; `ctrl+alt` con letras y navegación;
+  el resto de teclas (dígitos, signos, `space`, `enter`, `esc`, `tab`,
+  `backspace`, `delete`) sólo sin modificadores. `insert` y `f1`–`f12` no se
+  aceptan: ningún adaptador los traduce a `HotkeyChord`. Lo que no se puede
+  representar se rechaza con diagnóstico, nunca se acepta en silencio.
+- **Filesystem**: `ConfigStore` es el único componente que toca
+  `maestro.conf`/`maestro.log`: creación idempotente que nunca sobrescribe
+  (`O_CREAT|O_EXCL`, detecta directorios y enlaces rotos). El log refleja la
+  corrida actual: con diagnósticos se escribe con temporal + `rename` (reemplazando
+  el anterior); sin diagnósticos se ELIMINA un log viejo (best effort) para no
+  sugerir problemas inexistentes, y nunca se crea uno vacío. `make`/`make
+  install` también crean el archivo: resuelven el home del usuario que invocó
+  `sudo` (`SUDO_USER`, nunca `/root`), con `DESTDIR` difieren la creación al
+  primer arranque, y bajo `sudo` real el `chown` de todo lo creado (incluido
+  el directorio padre si se creó) es obligatorio: un `maestro.conf` propiedad
+  de root impediría personalizarlo y los fallos de creación/propiedad abortan
+  `make` con mensaje en `stderr` en vez de ignorarse.
+- **Acordes físicas**: `HotkeyChord` (`src/platform/HotkeyChord.h`) es el
+  vocabulario neutral de combinaciones (modificadores + tecla), distinto de
+  `InputEvent` (§1/§2): representa la pulsación física, no la intención
+  semántica. Cada backend adapta en su límite: TTY
+  (`Terminal::readEvent` desde bytes de control y secuencias ESC) y GUI
+  (`GuiHotkey.h` desde `GuiKeyPress`/`SDL_TEXTINPUT`).
+- **Dispatcher**: `HotkeyDispatcher` (`src/platform/`) resuelve acordes contra
+  la tabla efectiva y mantiene el estado pendiente de secuencias
+  (`Pending`/`Cancelled`), la repetición del prefijo y los defaults
+  suprimidos (`Suppressed`, con el comando reemplazado). Expone
+  `pendingCandidates()` (comandos que podrían completar/extender la secuencia
+  pendiente). No conoce SDL, termios, modos ni `Editor`.
+- **Integración**: `Editor::handleHotkeyChord` alimenta el dispatcher antes de
+  la ruta semántica de keymaps y sólo se activa con
+  `hasUserCustomization()`; sin personalización, la ruta histórica
+  keymap/`InputEvent` resuelve todo (se conservan el batching de páginas, la
+  repetición de prefijo, `Ctrl+Z`/Suspend en TTY, etc.). Los estados modales
+  no se interceptan. Un `Suppressed` o un comando no aplicable en el modo
+  actual no consumen teclas simples (caen al fallback histórico, p. ej. texto
+  en Interacción). Un `Pending` tampoco se consume si NINGÚN candidato
+  (`pendingCandidates()`) es aplicable en el estado actual: la tecla vuelve al
+  fallback. La secuencia pendiente se invalida además ante eventos ajenos al
+  teclado que cambian el contexto: `MousePress`/`MouseDrag`/`MouseRelease`/
+  `ScrollUp`/`ScrollDown` (vía `Editor::handleEvent`) y la pérdida de foco GUI
+  (que `GuiRunLoop` sintetiza como `MouseRelease`). Esto no viola §3: los
+  keymaps por backend siguen separados y el dispatcher trabaja sobre acordes
+  físicos normalizados, nunca sobre `InputEvent`.

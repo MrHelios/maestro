@@ -23,6 +23,9 @@
 #include "app/FileBrowser.h"
 #include "app/GitInspector.h"
 #include "app/Message.h"
+#include "config/HotkeyConfig.h"
+#include "platform/HotkeyChord.h"
+#include "platform/HotkeyDispatcher.h"
 #include "filesystem/GitService.h"
 #include "rendering/GitMarks.h"
 #include "rendering/Renderer.h"
@@ -209,6 +212,24 @@ public:
     void executeCommand(const std::string& name);
     bool hasCommand(const std::string& name) const;
 
+    // ---- Hotkeys configurables (maestro.conf) ----
+    // Instala la tabla efectiva resuelta antes de construir el Editor. El
+    // dispatcher compartido TTY/GUI la consulta antes del keymap semántico.
+    void setHotkeys(const config::EffectiveHotkeys& hotkeys);
+    const config::EffectiveHotkeys& hotkeys() const {
+        return hotkeyDispatcher_.hotkeys();
+    }
+    // Alimenta una combinación física normalizada al dispatcher compartido.
+    // Devuelve true si el evento fue consumido (comando ejecutado, secuencia
+    // pendiente, cancelación o default reemplazado). false = el backend debe
+    // seguir con el fallback semántico histórico (keymap -> InputEvent).
+    bool handleHotkeyChord(const HotkeyChord& chord, bool repeated = false);
+    // Aviso único de configuración para el MessageBar (persistente, Error).
+    // Se conserva como pendiente para republicarlo si loadIntoActiveBuffer
+    // limpia el mensaje de estado al abrir un archivo.
+    void setConfigWarning(const std::string& warning);
+    const std::string& configWarning() const { return configWarning_; }
+
     // Estado del cursor que el loop GUI usa para detectar actividad de navegación,
     // incluso cuando vuelve a su posición inicial antes del siguiente render.
     struct CursorViewSnapshot {
@@ -375,6 +396,15 @@ private:
 
     // Comandos disponibles para las distintas acciones del editor.
     CommandMap commands_;
+
+    // Dispatcher compartido de hotkeys configurables.
+    HotkeyDispatcher hotkeyDispatcher_;
+    bool isHotkeyCommandApplicable(const std::string& command,
+                                   State state) const;
+    void restoreConfigWarning();
+
+    // Aviso persistente de errores en maestro.conf (vacío si no hubo).
+    std::string configWarning_;
 
     // Registra los comandos que puede ejecutar el editor.
     void registerCommands();

@@ -8,6 +8,8 @@
 #include "app/Editor.h"
 #include "base/utf8.h"
 #include "platform/MouseEvent.h"
+#include "platform/HotkeyChord.h"
+#include "platform/gui/GuiHotkey.h"
 #include "platform/WindowSize.h"
 #include "platform/gui/GuiWindowGeometry.h"
 #include "rendering/Sink.h"
@@ -997,6 +999,24 @@ int GuiRunLoop::run() {
                     const GuiKeyPress press = guiKeyFromSdl(
                         ev.key.keysym.sym, ev.key.keysym.mod,
                         ev.key.repeat != 0);
+                    // Dispatcher compartido TTY/GUI: misma configuración
+                    // efectiva que el backend TTY. Las letras planas se
+                    // omiten aquí porque llegan por SDL_TEXTINPUT.
+                    const bool plainLetter =
+                        press.sym >= GuiKeySym::KeyA &&
+                        press.sym <= GuiKeySym::KeyZ &&
+                        !press.mods.ctrl && !press.mods.alt;
+                    if (!plainLetter) {
+                        const HotkeyChord chord = guiHotkeyChordFromPress(press);
+                        if (chord.valid() &&
+                            editor_.handleHotkeyChord(chord, press.repeat)) {
+                            flushPendingPages();
+                            const auto now = std::chrono::steady_clock::now();
+                            editor_.clearExpiredMessages(now);
+                            requestRender();
+                            break;
+                        }
+                    }
                     if (auto t = keymap_.mapKey(press, enterInsertsLine)) {
                         ie.type = *t;
                         send = true;
@@ -1043,6 +1063,12 @@ int GuiRunLoop::run() {
                     if (t && *t) {
                         for (const std::string& cell :
                              utf8::splitCells(t)) {
+                            const HotkeyChord chord =
+                                guiHotkeyChordFromText(cell);
+                            if (chord.valid() &&
+                                editor_.handleHotkeyChord(chord)) {
+                                continue;
+                            }
                             InputEvent ie;
                             ie.type = InputEventType::InsertChar;
                             ie.text = cell;

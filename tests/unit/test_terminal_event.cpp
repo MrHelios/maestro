@@ -51,11 +51,54 @@ InputEvent parse(const char* seq) {
     return t.readEvent();
 }
 
+HotkeyChord parsePhysical(const char* seq, bool* hasPhysical = nullptr) {
+    PipedStdin p;
+    Terminal t;
+    p.feed(seq);
+    InputEvent e;
+    HotkeyChord chord;
+    bool has = false;
+    t.readEvent(e, 0, &chord, &has);
+    if (hasPhysical) *hasPhysical = has;
+    return chord;
+}
+
 } // namespace
 
 TEST(terminal_event_plain_right_arrow) {
     InputEvent e = parse("\x1b[C");
     CHECK_EQ(static_cast<int>(e.type), static_cast<int>(InputEventType::MoveRight));
+}
+
+TEST(terminal_event_physical_hotkey_chords) {
+    bool has = false;
+    CHECK_EQ(parsePhysical("\x0b", &has).canonical(), std::string("ctrl+k"));
+    CHECK(has);
+    has = false;
+    CHECK_EQ(parsePhysical("\x1b\x14", &has).canonical(),
+             std::string("ctrl+alt+t"));
+    CHECK(has);
+    has = false;
+    CHECK_EQ(parsePhysical("\x1b[1;5A", &has).canonical(),
+             std::string("ctrl+up"));
+    CHECK(has);
+    has = false;
+    CHECK_EQ(parsePhysical("\x1b[Z", &has).canonical(),
+             std::string("shift+tab"));
+    CHECK(has);
+    has = false;
+    CHECK_EQ(parsePhysical("A", &has).canonical(), std::string("shift+a"));
+    CHECK(has);
+    has = false;
+    CHECK_EQ(parsePhysical("}", &has).canonical(), std::string("}"));
+    CHECK(has);
+    // Mouse y UTF-8 multibyte no producen HotkeyChord física.
+    has = true;
+    (void)parsePhysical("\x1b[<64;12;5M", &has);
+    CHECK(!has);
+    has = true;
+    (void)parsePhysical("\xC3\xA9", &has);
+    CHECK(!has);
 }
 
 TEST(terminal_event_plain_left_arrow) {

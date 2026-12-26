@@ -501,6 +501,130 @@ bool Terminal::parseMouseSgr(std::string_view seq, InputEvent& e) {
     return decodeMouseSgr(seq, e, cell);
 }
 
+namespace {
+
+HotkeyChord chordFromControlByte(unsigned char b) {
+    HotkeyChord c;
+    switch (b) {
+        case 0: c.ctrl = true; c.key = "space"; return c;
+        case 8: c.key = "backspace"; return c;
+        case 9: c.key = "tab"; return c;
+        case 10: c.key = "enter"; return c;
+        case 13: c.key = "enter"; return c;
+        case 27: c.key = "esc"; return c;
+        case 28: c.ctrl = true; c.key = "\\"; return c;
+        case 29: c.ctrl = true; c.key = "]"; return c;
+        case 30: c.ctrl = true; c.key = "^"; return c;
+        case 31: c.ctrl = true; c.key = "_"; return c;
+        case 127: c.key = "backspace"; return c;
+        default: break;
+    }
+    if (b >= 1 && b <= 26) {
+        c.ctrl = true;
+        c.key = std::string(1, static_cast<char>('a' + b - 1));
+    }
+    return c;
+}
+
+HotkeyChord chordFromPrintable(char ch) {
+    HotkeyChord c;
+    if (ch == ' ') {
+        c.key = "space";
+    } else if (ch >= 'A' && ch <= 'Z') {
+        c.shift = true;
+        c.key = std::string(1, static_cast<char>(ch - 'A' + 'a'));
+    } else if (ch >= 33 && ch <= 126) {
+        c.key = std::string(1, ch);
+    }
+    return c;
+}
+
+HotkeyChord chordFromSingleByte(char ch) {
+    const unsigned char b = static_cast<unsigned char>(ch);
+    if (b < 32 || b == 127) return chordFromControlByte(b);
+    return chordFromPrintable(ch);
+}
+
+bool parseModifierCode(const std::string& text, HotkeyChord& c) {
+    if (text.empty()) return true;
+    int code = 0;
+    for (char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        code = code * 10 + (ch - '0');
+    }
+    if (code < 2) return true;
+    const int bits = code - 1;
+    c.shift = (bits & 1) != 0;
+    c.alt = (bits & 2) != 0;
+    c.ctrl = (bits & 4) != 0;
+    return true;
+}
+
+bool chordFromEscapeSequence(const std::string& contents, HotkeyChord& out) {
+    if (contents.empty()) {
+        out = HotkeyChord{};
+        out.key = "esc";
+        return true;
+    }
+    const char prefix = contents[0];
+    if (prefix != '[' && prefix != 'O') {
+        // ESC seguido de un byte: Alt+tecla (o Alt+Ctrl+letra).
+        if (contents.size() == 1) {
+            HotkeyChord base = chordFromSingleByte(contents[0]);
+            if (!base.valid()) return false;
+            base.alt = true;
+            out = base;
+            return true;
+        }
+        return false;
+    }
+    if (contents.size() < 2) return false;
+    const char final = contents.back();
+    std::string params = contents.substr(1, contents.size() - 2);
+
+    HotkeyChord c;
+    if (final == '~') {
+        std::string first = params;
+        std::string mod;
+        const std::size_t semi = params.find(';');
+        if (semi != std::string::npos) {
+            first = params.substr(0, semi);
+            mod = params.substr(semi + 1);
+        }
+        if (first == "1" || first == "7") c.key = "home";
+        else if (first == "4" || first == "8") c.key = "end";
+        else if (first == "3") c.key = "delete";
+        else if (first == "5") c.key = "pageup";
+        else if (first == "6") c.key = "pagedown";
+        else return false;
+        if (!parseModifierCode(mod, c)) return false;
+        out = c;
+        return true;
+    }
+
+    switch (final) {
+        case 'A': c.key = "up"; break;
+        case 'B': c.key = "down"; break;
+        case 'C': c.key = "right"; break;
+        case 'D': c.key = "left"; break;
+        case 'H': c.key = "home"; break;
+        case 'F': c.key = "end"; break;
+        case 'Z': c.key = "tab"; c.shift = true; break;
+        default: return false;
+    }
+    // Para flechas/Home/End el parámetro puede ser "1;5" (o vacío).
+    if (!params.empty()) {
+        std::string mod;
+        const std::size_t semi = params.find(';');
+        if (semi != std::string::npos) mod = params.substr(semi + 1);
+        if (!parseModifierCode(mod, c)) return false;
+    }
+    out = c;
+    return true;
+}
+
+}  // namespace
+
 InputEvent Terminal::readEvent() {
     InputEvent e;
     readEvent(e, -1); // -1: bloquea indefinidamente
@@ -508,10 +632,24 @@ InputEvent Terminal::readEvent() {
 }
 
 bool Terminal::readEvent(InputEvent& e, int timeoutMs) {
+    return readEvent(e, timeoutMs, nullptr, nullptr);
+}
+
+bool Terminal::readEvent(InputEvent& e, int timeoutMs, HotkeyChord* physical,
+                         bool* hasPhysical) {
+    if (hasPhysical) *hasPhysical = false;
     char c = 0;
     // Espera el primer byte con el timeout pedido. Si no llega nada en
     // `timeoutMs` (poll devuelve 0), no hay tecla que traducir.
     if (!readByteWithTimeout(&c, timeoutMs)) return false;
+
+    if (hasPhysical && physical) {
+        HotkeyChord h = chordFromSingleByte(c);
+        if (h.valid()) {
+            *physical = h;
+            *hasPhysical = true;
+        }
+    }
 
     std::string raw; // bytes leidos de esta tecla (para el debug)
     raw.push_back(c);
@@ -558,14 +696,36 @@ bool Terminal::readEvent(InputEvent& e, int timeoutMs) {
 
         // Secuencia de mouse SGR: "[<Cb;Cx;CyM" o "...m" (release).
         if (contents.size() >= 3 && contents[0] == '[' && contents[1] == '<') {
+            if (hasPhysical) *hasPhysical = false;
             return parseMouseSgr(contents, e);
         }
 
         // Solo el prefijo [ y O preceden a los parametros. Las demas
-        // secuencias (p.ej. ESC ~) no nos interesan.
+        // secuencias pueden ser Alt+tecla (ESC seguido de un byte, p.ej.
+        // ESC 0x13 = Ctrl+Alt+S): se exponen como combinación física para
+        // el dispatcher de hotkeys, aunque el keymap semántico no las use.
         const char prefix = contents.empty() ? 0 : contents[0];
         if (prefix != '[' && prefix != 'O') {
+            if (hasPhysical && physical) {
+                HotkeyChord h;
+                if (chordFromEscapeSequence(contents, h)) {
+                    *physical = h;
+                    *hasPhysical = true;
+                } else {
+                    *hasPhysical = false;
+                }
+            }
             e.type = InputEventType::None; dumpUnrecognized(); return true;
+        }
+
+        if (hasPhysical && physical) {
+            HotkeyChord h;
+            if (chordFromEscapeSequence(contents, h)) {
+                *physical = h;
+                *hasPhysical = true;
+            } else {
+                *hasPhysical = false;
+            }
         }
 
         // Busqueda en el TtyKeymap: primero tal cual la emitio la terminal
