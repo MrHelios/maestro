@@ -1,33 +1,35 @@
 #pragma once
+
 #include <string_view>
 #include <vector>
+
 #include "syntax/SyntaxLanguage.h"
 #include "syntax/SyntaxSpan.h"
 
 /**
- * @brief Resaltador para Markdown.
+ * @brief Resaltador para archivos Markdown.
  *
- * Diseñado para ser stateless por línea salvo por SyntaxState:
- * - inCodeBlock / codeBlockDelimChar / codeBlockDelimLen se propagan
- *   entre líneas para bloques cercados (``` o ~~~).
- * - El resto del análisis es intra-línea: headings, bold, italic,
- *   inline code, links, images, blockquotes, horizontal rules, lists.
- * - Los marcadores dentro de código inline o bloques cercados no
- *   activan reglas externas.
+ * Analiza una línea por vez. Solo necesita recordar entre líneas si quedó
+ * abierto un bloque de código (con ``` o ~~~). El resto se resuelve dentro de
+ * la misma línea: títulos, negrita, cursiva, código en línea, enlaces,
+ * imágenes, citas, separadores y listas.
+ *
+ * Lo que está dentro de código en línea o de un bloque de código no activa
+ * las demás reglas.
  */
 class MarkdownHighlighter {
 public:
     /**
      * @brief Resalta una línea reutilizando el buffer de salida.
-     * @param line     Vista de la línea (sin '\n').
-     * @param state    Estado de entrada (viene de la línea anterior).
-     * @param outNext  Estado de salida para la siguiente línea.
-     * @param out      Buffer de salida reutilizable; se hace clear() al inicio.
+     * @param line     Línea a resaltar (sin '\n').
+     * @param state    Estado que viene de la línea anterior.
+     * @param outNext  Estado que continúa en la siguiente línea.
+     * @param out      Buffer reutilizable para los resultados; se vacía al inicio.
      */
     void highlight(std::string_view line, const SyntaxState& state, SyntaxState& outNext, std::vector<SyntaxSpan>& out) const;
 
     /**
-     * @brief Conveniencia que aloca y retorna.
+     * @brief Igual que la versión anterior, pero crea y devuelve un vector nuevo.
      */
     std::vector<SyntaxSpan> highlight(std::string_view line, const SyntaxState& state, SyntaxState& outNext) const;
 };

@@ -10,44 +10,51 @@
 #include "syntax/RustHighlighter.h"
 
 /**
- * @file SyntaxHighlighter.h
- * @brief Wrapper que elige el resaltador según SyntaxLanguage.
+ * @brief Elige el resaltador adecuado según el lenguaje del documento.
  *
- * Si lang==None no genera spans (early return, 0 alloc).
- * Para C/Cpp delega en CLikeHighlighter con el mismo SyntaxState.
- * Para Markdown delega en MarkdownHighlighter.
- * Para Rust delega en RustHighlighter.
+ * Si no hay un lenguaje configurado, no devuelve colores y termina enseguida.
+ * Para C y C++ usa CLikeHighlighter, para Markdown usa MarkdownHighlighter y
+ * para Rust usa RustHighlighter.
  *
- * Ofrece dos familias: retorno por valor (conveniencia) y `out` reutilizable
- * (path caliente en Renderer para evitar allocations por línea).
+ * Ofrece dos formas de uso: devolver los colores en un vector nuevo (cómodo
+ * para casos aislados) o recibir un vector ya existente para reutilizarlo
+ * (útil al dibujar el editor línea por línea).
  */
 class SyntaxHighlighter {
 public:
-    void setLanguage(SyntaxLanguage lang) { lang_ = lang; }
+    /// Cambia el lenguaje usado para colorear la sintaxis.
+    void setLanguage(SyntaxLanguage lang) {
+        lang_ = lang;
+    }
 
-    SyntaxLanguage language() const { return lang_; }
+    /// Devuelve el lenguaje configurado actualmente.
+    SyntaxLanguage language() const {
+        return lang_;
+    }
 
-    /** @brief Conveniencia sin estado (línea aislada). */
+    /// Colorea una línea aislada, sin tener en cuenta las líneas anteriores.
     std::vector<SyntaxSpan> highlight(std::string_view line) const;
 
-    /** @brief Conveniencia con estado, retorna por valor. */
+    /// Colorea una línea partiendo del estado anterior y devuelve el estado
+    /// que continúa en la siguiente línea.
     std::vector<SyntaxSpan> highlight(std::string_view line,
                                       const SyntaxState& state,
                                       SyntaxState& outNext) const;
 
     /**
-     * @brief Path caliente: reutiliza `out` (clear + fill) para evitar
-     *        allocation por línea; usado por Renderer::syntaxStateAt y
-     *        renderEditorContent.
+     * @brief Colorea una línea reutilizando `out` para no reservar memoria
+     *        nueva en cada línea.
+     *
+     * Lo usan Renderer::syntaxStateAt y renderEditorContent al dibujar el
+     * contenido del editor.
      */
     void highlight(std::string_view line,
                    const SyntaxState& state,
                    SyntaxState& outNext,
                    std::vector<SyntaxSpan>& out) const;
 
-    /** @brief Overload sin estado con buffer reutilizable. */
-    void highlight(std::string_view line,
-                   std::vector<SyntaxSpan>& out) const;
+    /// Igual que la versión anterior, pero partiendo de un estado vacío.
+    void highlight(std::string_view line, std::vector<SyntaxSpan>& out) const;
 
 private:
     SyntaxLanguage lang_ = SyntaxLanguage::None;
