@@ -121,8 +121,8 @@ void TtyEncoder::appendFrame(std::string& out, const Frame& f) const {
     }
     appendChrome(out, f.layout.chrome, f.chrome, f.statusAccent);
     // Contrato visual: visible==false -> cell invalida, no pintar cursor.
-    // Cubre Busqueda y cursor fuera del viewport (rueda con
-    // suppressScrollToCursor_): se deja oculto (beginFrame hizo hide).
+    // Cubre Busqueda y cursor fuera del viewport (scroll manual: rueda o
+    // scrollbar): se deja oculto (beginFrame hizo hide).
     if (!f.cursor.visible) return;
     // FrameCursor.cell es 0-based; CUP es 1-based ANSI: el +1 vive acá.
     moveCursorTo(out, f.cursor.cell);

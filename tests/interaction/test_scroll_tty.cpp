@@ -132,6 +132,49 @@ TEST(scroll_tty_does_not_snap_back_on_render) {
     CHECK_EQ(ed.active().viewport.top, 50);
 }
 
+// Regresion: el scroll con rueda (vista.scroll.*) debe persistir entre
+// renders, igual que el scrollbar. El sello suppressScrollToCursor_ es de
+// un solo render: el segundo render (cualquier evento posterior: mouse,
+// blink, timer, git) devolvia el viewport al cursor.
+TEST(scroll_tty_wheel_scroll_persists_across_renders) {
+    Editor ed;
+    ed.active().filename = "test.txt";  // no-wrap: camino identidad
+    NullSink null;
+    ed.setSink(null);
+    std::vector<std::string> lines;
+    for (int i = 0; i < 100; ++i)
+        lines.push_back("line " + std::to_string(i));
+    ed.active().document.restore(lines);
+    ed.active().viewport.height = 10;
+    ed.active().viewport.width = 80;
+    ed.active().viewport.top = 50;
+    ed.active().cursor.line = 50;
+
+    // Rueda hacia abajo: el cursor (50) queda fuera, arriba del viewport.
+    press(ed, InputEventType::ScrollDown);
+    CHECK_EQ(ed.active().viewport.top, 53);
+    CHECK_EQ(ed.active().cursor.line, 50);
+
+    // Varios renders consecutivos (como los que produce cualquier evento
+    // posterior: mouse, blink, timer): el scroll manual debe mantenerse.
+    for (int i = 0; i < 3; ++i) {
+        ed.renderFrame();
+        CHECK_EQ(ed.active().viewport.top, 53);
+        CHECK_EQ(ed.active().cursor.line, 50);
+    }
+
+    // Igual hacia arriba: el cursor queda fuera, abajo del viewport.
+    ed.active().viewport.top = 50;
+    ed.active().cursor.line = 60;
+    press(ed, InputEventType::ScrollUp);
+    CHECK_EQ(ed.active().viewport.top, 47);
+    for (int i = 0; i < 3; ++i) {
+        ed.renderFrame();
+        CHECK_EQ(ed.active().viewport.top, 47);
+        CHECK_EQ(ed.active().cursor.line, 60);
+    }
+}
+
 TEST(scroll_tty_small_file_no_move) {
     Editor ed;
     ed.active().document.restore({"a", "b", "c"});

@@ -225,6 +225,41 @@ TEST(scroll_gui_softwrap_applyScroll_restore_topOffset) {
     CHECK_EQ(ed.active().viewport.topOffset, 0);
 }
 
+// Soft-wrap: el scroll de rueda persiste entre renders (manualScroll), no
+// solo el primer render. Antes, el segundo render (cualquier evento
+// posterior: mouse, blink, timer) devolvia el viewport al cursor.
+TEST(scroll_gui_softwrap_wheel_scroll_persists_across_renders) {
+    Editor ed;
+    ed.active().filename = "notes.md";  // activa soft-wrap
+    NullSink null;
+    ed.setSink(null);
+    std::vector<std::string> lines;
+    for (int i = 0; i < 10; ++i)
+        lines.push_back(std::string(30, static_cast<char>('a' + i)));
+    ed.active().document.restore(lines);
+    ed.active().viewport.height = 5;
+    ed.active().viewport.width = 20;   // textWidth = 12 -> 3 filas por linea
+    ed.active().viewport.top = 0;
+    ed.active().viewport.topOffset = 0;
+    ed.active().cursor.line = 0;
+    ed.active().cursor.col = 0;
+    ed.renderFrame();
+
+    // 3 filas visuales: la linea 0 ocupa filas 0..2, top pasa a la linea 1.
+    // El cursor (linea 0) queda fuera, arriba del viewport.
+    press(ed, InputEventType::ScrollDown);
+    CHECK_EQ(ed.active().viewport.top, 1);
+    CHECK_EQ(ed.active().viewport.topOffset, 0);
+    CHECK_EQ(ed.active().cursor.line, 0);
+
+    for (int i = 0; i < 3; ++i) {
+        ed.renderFrame();
+        CHECK_EQ(ed.active().viewport.top, 1);
+        CHECK_EQ(ed.active().viewport.topOffset, 0);
+        CHECK_EQ(ed.active().cursor.line, 0);
+    }
+}
+
 // Soft-wrap: topOffset se valida tras un resize que reduce las filas de la linea
 TEST(scroll_gui_softwrap_topOffset_clamped_on_resize) {
     Editor ed;

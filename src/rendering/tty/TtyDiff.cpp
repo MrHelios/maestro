@@ -80,7 +80,7 @@ void TtyDiff::emitCurrentCursor(std::string& out, const Document& doc,
         return;
     }
     // Contrato visual: solo posicionar/mostrar si el cursor esta en viewport.
-    // Si esta fuera (rueda con suppressScrollToCursor_) se deja oculto.
+    // Si esta fuera (scroll manual: rueda o scrollbar) se deja oculto.
     placeCursor(out, doc, cursor, viewport, g, chrome.cursorShape,
                 chrome.cursorVisibleByMode, endFrame);
 }

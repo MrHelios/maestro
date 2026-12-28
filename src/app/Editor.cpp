@@ -1792,8 +1792,11 @@ void Editor::renderFrame() {
 
         // IMPORTANTE: scroll antes que bracket highlight.
         // Si no, tras un page/jump el cursor puede quedar fuera del rango de scan.
-        // Scroll manual (scrollbar): si el viewport se desplazó manualmente y el
-        // cursor NO ha cambiado de posición, NO seguir al cursor.
+        // Scroll manual (scrollbar o rueda): si el viewport se desplazó
+        // manualmente y el cursor NO ha cambiado de posición, NO seguir al
+        // cursor. El sello persiste entre renders hasta que el cursor se
+        // mueva (suppressScrollToCursor_ era de un solo render y el
+        // viewport "saltaba" al cursor en el render siguiente).
         bool preserveManualViewport = false;
         if (b.manualScroll) {
             const bool cursorUnchanged =
@@ -2504,7 +2507,16 @@ void Editor::applyScroll(int delta) {
     const int maxTop = count - h;
     const int oldTop = b.viewport.top;
     b.viewport.top = std::min(std::max(b.viewport.top + delta, 0), maxTop);
-    if (b.viewport.top != oldTop) suppressScrollToCursor_ = true;
+    if (b.viewport.top != oldTop) {
+        // Scroll de rueda = scroll manual: igual que el scrollbar
+        // (setViewportTop), el viewport queda desacoplado del cursor hasta
+        // que este se mueva. El sello suppressScrollToCursor_ sobraba: es
+        // de UN solo render, asi que el render siguiente (cualquier evento
+        // posterior: mouse, blink, timer, git) devolvia el viewport al
+        // cursor. manualScroll persiste hasta que el cursor cambie.
+        b.manualScroll = true;
+        b.manualScrollCursor = {b.cursor.line, b.cursor.col};
+    }
 }
 
 bool Editor::scrollWrapVisual(int delta) {
@@ -2527,7 +2539,13 @@ bool Editor::scrollWrapVisualWithIndex(const softwrap::Index& idx, int delta) {
     }
     b.viewport.top = newLine;
     b.viewport.topOffset = newOffset;
-    suppressScrollToCursor_ = true;
+    // resolveVisualScroll solo devuelve true si la posición cambió: el
+    // scroll de rueda es scroll manual, igual que el scrollbar
+    // (setViewportTop): el viewport queda desacoplado del cursor hasta que
+    // este se mueva. suppressScrollToCursor_ sobraba (es de UN solo
+    // render): el render siguiente devolvia el viewport al cursor.
+    b.manualScroll = true;
+    b.manualScrollCursor = {b.cursor.line, b.cursor.col};
     return true;
 }
 
