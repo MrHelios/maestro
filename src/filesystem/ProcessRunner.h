@@ -29,10 +29,9 @@ struct ProcessResult {
 ProcessResult runProcess(const std::vector<std::string>& argv,
                          const std::string& cwd, int timeoutMs, size_t maxOutputBytes);
 
-// Variante con stdin literal. El contenido se prepara en un memfd antes del spawn
-// (sin shell ni pipe interactivo), 
-// por lo que no puede bloquear al padre ni quedar sujeto a SIGPIPE. 
-// Los demás controles son los de runProcess().
+// Variante que recibe el texto de entrada directamente.
+// Se prepara antes de lanzar el proceso, sin shell ni tubería interactiva,
+// para evitar bloqueos. El resto del comportamiento es el de runProcess().
 ProcessResult runProcessWithInput(const std::vector<std::string>& argv,
                                   const std::string& cwd,
                                   int timeoutMs, size_t maxOutputBytes, const std::string& stdinText);
