@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <utility>
+
 #include "base/utf8.h"
 #include "layout/Layout.h"
 #include "platform/CellPos.h"
@@ -65,6 +67,31 @@ inline std::string collapseHome(const std::string& path) {
     if (path.size() > h.size() && path[h.size()] != '/')
         return path;
     return "~" + path.substr(h.size());
+}
+
+// Divide una ruta en (nombre, ruta) para el StatusBar de las vistas de lista
+// (file browser / lista de git), con el MISMO criterio que el editor
+// (FrameBuilder): el nombre es el último componente —el que identifica al
+// directorio— y la ruta es el padre (vacía si no hay padre).
+// ORDEN: primero se colapsa la ruta completa con ~ (collapseHome) y recién
+// después se divide. Así el colapso se conserva cuando la ruta es HOME exacto
+// (nombre = "~", sin ruta; dividir antes perdía el ~ y mostraba "alice - /home")
+// y cuando es un subdirectorio de HOME ("proyecto - ~").
+// La raíz "/" (o una ruta vacía, defensiva) no tiene componente que
+// mostrar: su nombre es "/" y no hay ruta.
+// Devuelve {nombre, ruta}; ChromeLayout se encarga del reparto del ancho
+// (nombre y estado siempre completos; la ruta toma lo que sobra, sin topes
+// fijos). Antes la ruta entera iba al slot del nombre y se truncaba desde el
+// FINAL a un tope fijo, perdiendo el componente más profundo.
+inline std::pair<std::string, std::string> splitStatusPath(const std::string& path) {
+    const std::string displayPath = collapseHome(path);
+    const std::string base = baseName(displayPath);
+    if (base.empty())
+        return {"/", ""};  // "/" o path vacío
+
+    std::string dir = dirName(displayPath);
+    if (dir == ".") dir.clear();
+    return {base, dir};
 }
 
 // Celda 0-based del cursor de edición del MessageBar. Replica el

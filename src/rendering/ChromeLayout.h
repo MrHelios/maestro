@@ -30,19 +30,23 @@
 
 namespace chrome {
 
-// ---- Topes fijos del StatusBar (bloque izquierdo) ----
-inline constexpr int kStatusNameMax = 30;      // columnas máximas del nombre
-inline constexpr int kStatusPathMax = 40;      // columnas máximas de la ruta
-inline constexpr int kStatusBranchMax = 40;    // columnas máximas de la rama
-                                               // (icono + espacio + nombre)
-inline constexpr int kStatusNamePathMax = 60;  // tope combinado nombre + ruta
+// ---- Política del StatusBar (bloque izquierdo): sin topes fijos ----
+// No existe un tope fijo por segmento (ni nombre, ni ruta, ni rama):
+// la ÚNICA cota es el ancho real de la barra (`budget` que recibe layoutStatusLeft). 
+// El reparto es:
+//   1. nombre (+[*]): SIEMPRE completo;
+//   2. estado (modo): SIEMPRE completo;
+//   3. rama git: entera si cabe (si no, truncada desde el final, icono al frente);
+//   4. bloque derecho (% y fila,columna): lo reserva el backend antes de llamar (lo descuenta de `budget`);
+//   5. ruta: TODO lo que sobra (truncada desde el frente con "..." si excede)
+// El orden de DISPLAY no cambia (nombre - ruta - rama - estado);
 inline constexpr std::string_view kStatusSeparator = " - ";
 inline constexpr std::string_view kStatusModifiedMarker = " [*]";
 
-// Ícono git delante de la rama: glifo powerline de rama U+E0A0 (Nerd Font).
+// Ícono git delante de la rama: 
+// glifo powerline de rama U+E0A0 (Nerd Font).
 // Lo antepone layoutStatusLeft() SOLO cuando hay rama (archivo bajo git);
-// sin rama la composición histórica queda intacta. Cuenta 1 columna visual
-// (utf8::codepointWidth) y forma parte del presupuesto de kStatusBranchMax.
+// sin rama la composición histórica queda intacta.
 // Fuentes sin el glifo: la GUI lo degrada a un ícono de píxeles propio
 // (paintBranchIconPixels en GuiRenderer.cpp) sin romper la grilla; el TTY no
 // puede detectar la fuente del terminal, así que MAESTRO_BRANCH_ICON=plain
@@ -72,10 +76,18 @@ struct StatusLeft {
     bool statusOnly = false;
 };
 
-// Construye el bloque izquierdo respetando los límites de nombre/ruta/rama y
-// el presupuesto disponible. Prioridad de sacrificio:
-//   estado > nombre > rama > ruta
-// (la ruta se pierde primero, después la rama).
+// Construye el bloque izquierdo con asignación calculada DEL PRESUPUESTO
+// REAL (no con topes fijos por segmento). Orden de reserva, de mayor a menor
+// prioridad:
+//   nombre (+[*]) > estado > rama git > [bloque derecho] > ruta
+// - nombre y estado se piden SIEMPRE completos (solo ceden en un presupuesto
+//   degenerado: terminal demasiado angosto para nombre+estado+[*]).
+// - la rama git se muestra entera si cabe; si no, se trunca desde el final
+//   conservando el ícono al frente (nunca se parte el ícono).
+// - la ruta es lo ÚLTIMO que se pide: se queda con TODO lo que sobra (su
+//   tope es lo que queda del ancho, no un valor arbitrario) y, si excede, se
+//   trunca desde el frente con "..." para conservar el final (el componente
+//   más profundo es el que identifica al archivo/directorio).
 //
 // CONTRATO DE ANCHO: garantiza que el bloque que el backend construya a
 // partir de StatusLeft no supera `budget` columnas visibles.
@@ -87,35 +99,32 @@ inline StatusLeft layoutStatusLeft(const std::string& rawName,
     if (budget <= 0)
         return {"", "", "", utf8::truncate(status, 0), false, false, true};
 
+    // Nombre COMPLETO: sin tope fijo. Solo cede en el caso degenerado de
+    // terminal demasiado angosto (más abajo).
     std::string name = rawName;
     if (name.empty()) name = "[sin nombre]";
 
-    std::string path = rawPath;
     // La rama viaja con su ícono git (política de ChromeLayout, no de los
-    // backends): "ícono + espacio + nombre", todo dentro de kStatusBranchMax.
-    // El ícono queda al frente, así que el truncado por presupuesto come el
-    // final del nombre y nunca parte el ícono. Sin rama (archivo fuera de
-    // git) no hay ícono: la composición histórica queda intacta.
+    // backends): "ícono + espacio + nombre", COMPLETA. El ícono queda al
+    // frente, así que el truncado por presupuesto (solo si no cabe entera)
+    // come el final del nombre y nunca parte el ícono. Sin rama (archivo
+    // fuera de git) no hay ícono: la composición histórica queda intacta.
     std::string branch;
     if (!rawBranch.empty())
-        branch = utf8::truncate(std::string(kStatusBranchIcon) + " " + rawBranch,
-                                kStatusBranchMax);
+        branch = std::string(kStatusBranchIcon) + " " + rawBranch;
 
+    std::string path = rawPath;
+
+    // Estado SIEMPRE completo: se reserva entero junto a su separador.
     int markerW = modified ? colCount(kStatusModifiedMarker) : 0;
-    int nameBudget = kStatusNameMax - markerW;
-    name = utf8::truncate(name, nameBudget);
-    if (colCount(path) > kStatusPathMax)
-        path = utf8TruncateFront(path, kStatusPathMax);
-    if (colCount(name) + markerW + colCount(path) > kStatusNamePathMax)
-        path = utf8TruncateFront(
-            path, std::max(0, kStatusNamePathMax - colCount(name) - markerW));
-
     int statusW = colCount(status);
     int sepW = colCount(kStatusSeparator);
     int partsBudget = budget - statusW - sepW;
     if (budget <= statusW || partsBudget <= 0)
         return {"", "", "", utf8::truncate(status, budget), false, false, true};
 
+    // Caso degenerado: ni nombre+[*]+estado+separador caben. El estado se protege
+    // el nombre cede (con [*] entero si entra, si no sin marcador).
     int nameW = colCount(name);
     int effectiveNameW = nameW + markerW;
     if (effectiveNameW >= partsBudget) {
@@ -132,7 +141,9 @@ inline StatusLeft layoutStatusLeft(const std::string& rawName,
         return {name, "", "", status, false, false, false};
     }
 
-    // Rama primero (mayor prioridad que la ruta).
+    // Presupuesto restante tras nombre (+[*]) y estado. La rama git tiene
+    // más prioridad que la ruta: se le asigna primero (entera si cabe; si
+    // no, lo que quede de este remanente, truncada desde el final).
     int rem = partsBudget - effectiveNameW;
     std::string keptBranch;
     if (!branch.empty() && rem > sepW) {
@@ -143,12 +154,12 @@ inline StatusLeft layoutStatusLeft(const std::string& rawName,
         }
     }
 
-    // Ruta con lo que quede.
+    // Ruta: TODO lo que sobra (sin tope fijo). Si excede, se trunca desde el
+    // frente ("..." al inicio) para conservar el final: el componente más
+    // profundo es el que identifica al archivo/directorio navegado.
     std::string keptPath;
     if (!path.empty() && rem > sepW) {
-        int pathBudget = std::min(colCount(path), rem - sepW);
-        int combinedCap = std::max(0, kStatusNamePathMax - effectiveNameW);
-        pathBudget = std::min(pathBudget, combinedCap);
+        int pathBudget = rem - sepW;
         if (pathBudget > 0) keptPath = utf8TruncateFront(path, pathBudget);
     }
 

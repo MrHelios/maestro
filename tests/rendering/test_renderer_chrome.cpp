@@ -13,6 +13,8 @@
 //   - formato "nombre - ruta - ESTADO" y los cuatro estados;
 //   - la rama con su icono git delante (y su truncado de cola) entre la ruta
 //     y el estado; sin rama (fuera de git) no hay icono ni separadores vacios;
+//   - asignación por presupuesto REAL (sin topes fijos): nombre y ruta enteros
+//     cuando entran; la rama entera si cabe y truncada desde el final si no;
 //   - indicador [*] (reserva, ajuste exacto y sin espacio disponible);
 //   - relleno hasta el ancho completo y terminales muy angostas;
 //   - bloque derecho (fila,columna) y porcentaje vertical;
@@ -31,6 +33,7 @@
 // ---------------------------------------------------------------------------
 #include "test_framework.h"
 #include "helpers/renderer_test_fixtures.h"
+#include "rendering/ChromeLayout.h"
 
 using namespace renderertest;
 
@@ -81,20 +84,102 @@ TEST(rchrome_branch_empty_keeps_historical_format) {
     CHECK(!(stripAnsi(out).find(kBranchIcon) != std::string::npos));
 }
 
-// Rama larga: el ícono queda al frente y el nombre se trunca desde el final
-// (kStatusBranchMax = 40 columnas para el fragmento completo icono+espacio+nombre).
-TEST(rchrome_branch_long_name_truncates_tail_keeps_icon) {
+// Rama que entra entera en el presupuesto: se muestra COMPLETA. Ya no hay un
+// tope fijo para la rama: la cota es el ancho real de la barra (lo que sobra
+// después de nombre + estado + bloque derecho).
+TEST(rchrome_branch_fits_shown_whole) {
     const std::string rama = std::string(60, 'r');
     std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 200, rama);
     const std::string plain = stripAnsi(out);
     const std::string head = std::string("x.cc - /home/a - ") + kBranchIcon + " ";
     CHECK(plain.find(head) != std::string::npos);
-    // El nombre queda recortado a 38 columnas (40 - ícono - espacio):
-    // el fragmento completo no supera kStatusBranchMax.
-    CHECK(plain.find(std::string(38, 'r')) != std::string::npos);
-    CHECK(plain.find(std::string(39, 'r')) == std::string::npos);
-    // Y la barra sigue midiendo exactamente el ancho pedido.
+    // La rama completa (60 caracteres) aparece entera: antes se truncaba a
+    // 38 por un tope fijo de 40 columnas que ya no existe.
+    CHECK(plain.find(head + rama) != std::string::npos);
     CHECK_EQ(barVisibleCols(out), 200);
+}
+
+// Rama larga: el ícono queda al frente y el nombre se trunca desde el final
+// contra el presupuesto REAL restante (no hay tope fijo para la rama). En
+// ancho 60, después de nombre + estado quedan 28 columnas para el fragmento
+// completo icono+espacio+nombre: entra icono + espacio + 26 'r'.
+TEST(rchrome_branch_long_name_truncates_tail_keeps_icon) {
+    const std::string rama = std::string(60, 'r');
+    std::string out = barFrame("/home/a/x.cc", false, "", State::Navegacion, 60, rama);
+    const std::string plain = stripAnsi(out);
+    const std::string head = std::string("x.cc - ") + kBranchIcon + " ";
+    CHECK(plain.find(head) != std::string::npos);
+    // El fragmento queda recortado a 28 columnas (el remanente real):
+    // icono + espacio + 26 'r'; el fragmento no supera lo que queda.
+    CHECK(plain.find(std::string(26, 'r')) != std::string::npos);
+    CHECK(plain.find(std::string(27, 'r')) == std::string::npos);
+    // La ruta se sacrifica (la rama tiene más prioridad que la ruta) y la
+    // barra sigue midiendo exactamente el ancho pedido.
+    CHECK(plain.find("/home/a") == std::string::npos);
+    CHECK_EQ(barVisibleCols(out), 60);
+}
+
+// Nombre largo en ancho generoso: se muestra COMPLETO. Ya no hay tope fijo
+// para el nombre (antes: 30 columnas); la cota es el ancho real de la barra.
+TEST(rchrome_name_not_capped_when_it_fits) {
+    const std::string nombre = std::string(50, 'n') + ".txt";
+    std::string out = barFrame("/dir/" + nombre, false, "", State::Navegacion, 200);
+    CHECK(stripAnsi(out).find(nombre) != std::string::npos);
+    CHECK_EQ(barVisibleCols(out), 200);
+}
+
+// Ruta larga en ancho generoso: se muestra COMPLETA (con lo que sobra del
+// ancho, no con un tope fijo de 40/60 columnas como antes).
+TEST(rchrome_path_not_capped_when_it_fits) {
+    const std::string dir = "/home/alice/proyecto/con/un/directorio/bastante/largo/de/verificacion";
+    std::string out = barFrame(dir + "/archivo.txt", false, "", State::Navegacion, 200);
+    const std::string plain = stripAnsi(out);
+    CHECK(plain.find("archivo.txt - " + dir + " - NAVEGACION") != std::string::npos);
+    CHECK(plain.find("...") == std::string::npos);  // no hubo truncado
+    CHECK_EQ(barVisibleCols(out), 200);
+}
+
+// Ruta que EXCEDE el espacio disponible: aquí se verifica el reparto
+// dinámico en sí (no sólo que no haya topes fijos). En ancho 80:
+//   - pads: 1 izq + 3 der = 4;
+//   - bloque derecho "0% (1,1)" = 8 -> presupuesto izquierdo = 80-4-8 = 68;
+//   - nombre "archivo.txt" (11) y modo "NAVEGACION" (10) completos;
+//   - rama: icono + espacio + "main" = 6, entera (conserva su espacio);
+//   - separadores: 3 (" - ") por cada segmento presente, 3 en total = 9;
+//   - ruta: recibe EXACTAMENTE lo que queda = 68 - (11+10+6+9) = 32.
+// La ruta se trunca desde el FRENTE con "..." y conserva el componente final
+// ("componente/final"); la barra mide exactamente las 80 columnas pedidas.
+TEST(rchrome_path_overflow_uses_exact_remaining_and_truncates_front) {
+    const std::string nombre = "archivo.txt";
+    const std::string dir =
+        "/home/alice/proyecto/un/directorio/muy/largo/con/componente/final";
+    const std::string rama = "main";
+    const int width = 80;
+
+    std::string out = barFrame(dir + "/" + nombre, false, "", State::Navegacion,
+                               width, rama);
+    const std::string plain = stripAnsi(out);
+
+    // La ruta ocupa las 32 columnas restantes: "..." + los últimos 29 chars.
+    const std::string expectedPath = "...uy/largo/con/componente/final";
+    CHECK_EQ(chrome::colCount(expectedPath), 32);
+    // Nombre, rama y modo completos, con el reparto exacto (68 columnas).
+    const std::string expectedLeft =
+        nombre + " - " + expectedPath + " - " +
+        kBranchIcon + " " + rama + " - NAVEGACION";
+    CHECK_EQ(chrome::colCount(expectedLeft), 68);
+    CHECK(plain.find(expectedLeft) != std::string::npos);
+
+    // Truncado real desde el frente: la ruta original no aparece entera, el
+    // "..." está al inicio del fragmento y el componente final se conserva.
+    CHECK(plain.find(dir) == std::string::npos);
+    CHECK(plain.find("...uy/largo/con/componente/final") != std::string::npos);
+    // El nombre y el modo no se recortaron.
+    CHECK(plain.find(nombre) != std::string::npos);
+    CHECK(plain.find("NAVEGACION") != std::string::npos);
+    // El bloque derecho sigue intacto y la barra tiene el ancho exacto.
+    CHECK(plain.find("0% (1,1)") != std::string::npos);
+    CHECK_EQ(barVisibleCols(out), width);
 }
 
 // En terminales angostas la rama se sacrifica (como la ruta) pero la barra
@@ -299,10 +384,12 @@ TEST(rchrome_state_label_survives_narrow_terminal) {
 }
 
 TEST(rchrome_state_label_with_long_filename) {
-    // Nombre de archivo largo: se trunca el nombre/ruta, no el estado.
+    // Nombre de archivo largo: en ancho generoso el nombre se ve COMPLETO
+    // (no hay tope fijo para el nombre); lo que nunca se trunca es el estado.
     const std::string nombre = "un_archivo_absurdamente_largo_para_la_barra_"
                                "de_estado_del_editor_de_texto_en_cpp.txt";
     std::string out = barFrame("/dir/" + nombre, false, "", State::Seleccion, 200);
+    CHECK(stripAnsi(out).find(nombre) != std::string::npos);
     CHECK(out.find("SELECCION") != std::string::npos);
 }
 

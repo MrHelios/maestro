@@ -263,7 +263,9 @@ private:
     // Núcleo compartido del selector de buffers y la lista de cambios de
     // git: lista + chrome + cursor. Solo varían el nombre/estado del chrome,
     // el accent y el message del MessageBar; las filas y la navegación son
-    // idénticas.
+    // idénticas. `listPath` opcional: ruta que acompaña al nombre en el
+    // StatusBar (slot de ruta, con lo que sobra del ancho); vacía = sin ruta
+    // (selector de buffers).
     std::string buildListScreen(const std::vector<std::string>& names,
                                 int selected,
                                 int scroll,
@@ -272,7 +274,8 @@ private:
                                 const std::string& listName,
                                 const char* estado,
                                 StyleRole accent,
-                                const MessageBarData& message);
+                                const MessageBarData& message,
+                                const std::string& listPath = {});
     // Requiere las mismas invariantes de scroll/selected que buildFileListScreen().
     void renderFileListContent(std::string& out,
                                const std::vector<FileListItem>& items,

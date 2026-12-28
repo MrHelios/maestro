@@ -347,9 +347,10 @@ TEST(chrome_list_screens_use_their_roles) {
     CHECK(file.find(t.statusBarAccent) == std::string::npos);
 }
 
-// La lista de cambios de git (Ctrl+K g) tiene chrome propio: raíz del repo
-// como nombre, etiqueta "GIT STATUS", el mismo accent de las listas y
-// MessageBar poblado (a diferencia del selector de buffers, que no lo pinta).
+// La lista de cambios de git (Ctrl+K g) tiene chrome propio: la raíz del repo
+// componentida como en el editor (nombre = último componente, ruta = padre),
+// etiqueta "GIT STATUS", el mismo accent de las listas y MessageBar poblado
+// (a diferencia del selector de buffers, que no lo pinta).
 TEST(chrome_git_status_list_screen_chrome) {
     TtyTheme t = defaultTheme();
     t.accentBuffers = "\x1b[31m";
@@ -361,7 +362,9 @@ TEST(chrome_git_status_list_screen_chrome) {
     const std::string buf = tr.buildGitStatusListScreen(
         {"a.txt", "sub/b.txt"}, 1, 0, "/repo", msg, 80, 5);
     CHECK(buf.find("GIT STATUS") != std::string::npos);
-    CHECK(buf.find("/repo") != std::string::npos);
+    // Raíz "/repo": nombre = "repo", ruta = padre "/". Los fragmentos llevan
+    // ANSI entre medios: la composición se verifica sobre el texto plano.
+    CHECK(stripAnsi(buf).find("repo - / - GIT STATUS") != std::string::npos);
     CHECK(buf.find("2/2") != std::string::npos);
     CHECK(buf.find("a.txt") != std::string::npos);
     CHECK(buf.find("sub/b.txt") != std::string::npos);

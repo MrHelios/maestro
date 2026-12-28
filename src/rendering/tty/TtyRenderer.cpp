@@ -1,9 +1,8 @@
-#include "rendering/tty/TtyRenderer.h"
-
 #include <algorithm>
 
 #include "base/utf8.h"
 #include "diagnostics/Instrument.h"
+#include "rendering/tty/TtyRenderer.h"
 #include "rendering/ListLines.h"
 #include "rendering/RenderUtil.h"
 
@@ -207,7 +206,8 @@ void TtyRenderer::renderChrome(std::string& out, const Rect& area,
 std::string TtyRenderer::buildListScreen(
     const std::vector<std::string>& names, int selected, int scroll, int width,
     int height, const std::string& listName, const char* estado,
-    StyleRole accent, const MessageBarData& message) {
+    StyleRole accent, const MessageBarData& message,
+    const std::string& listPath) {
     std::string out;
     encoder_.beginFrame(out);
 
@@ -223,6 +223,7 @@ std::string TtyRenderer::buildListScreen(
 
     ChromeData data;
     data.statusBar.name = listName;
+    data.statusBar.path = listPath;
     data.statusBar.estado = estado;
     data.statusBar.right = std::to_string(std::min(selected + 1, total)) + "/" +
                  std::to_string(total);
@@ -258,11 +259,14 @@ std::string TtyRenderer::buildGitStatusListScreen(
     const std::vector<std::string>& names, int selected, int scroll,
     const std::string& root, const MessageBarData& message, int width,
     int height) {
-    // El chrome muestra la raíz del repo (igual que el FileBrowser muestra el
-    // directorio navegado); sin raíz no hay nada que colapsar.
-    const std::string name = root.empty() ? std::string("/") : chrome::collapseHome(root);
-    return buildListScreen(names, selected, scroll, width, height, name,
-                           "GIT STATUS", StyleRole::AccentBuffers, message);
+    // El chrome muestra la raíz del repo componentida igual que el FileBrowser
+    // muestra el directorio navegado: nombre = último componente (siempre completo),
+    // ruta = padre con lo que sobra del ancho (ChromeLayout).
+    // Sin raíz no hay nada que colapsar.
+    const auto split = chrome::splitStatusPath(root);
+    return buildListScreen(names, selected, scroll, width, height, split.first,
+                           "GIT STATUS", StyleRole::AccentBuffers, message,
+                           split.second);
 }
 
 void TtyRenderer::renderBufferListContent(
@@ -318,7 +322,14 @@ std::string TtyRenderer::buildFileListFrame(
     renderFileListContent(out, items, selected, scroll, layout.content);
 
     ChromeData data;
-    data.statusBar.name = path.empty() ? "/" : chrome::collapseHome(path);
+    // El directorio navegado se compone igual que en el editor:
+    // nombre = último componente (siempre completo), ruta = padre con lo que sobra
+    // del ancho (ChromeLayout la trunca desde el frente si excede). Antes la
+    // ruta entera iba al slot del nombre y se truncaba desde el FINAL a un
+    // tope fijo, perdiendo el componente más profundo.
+    const auto split = chrome::splitStatusPath(path);
+    data.statusBar.name = split.first;
+    data.statusBar.path = split.second;
     data.statusBar.estado = estado;
     const int total = static_cast<int>(items.size());
     data.statusBar.right = total == 0 ? "0/0"

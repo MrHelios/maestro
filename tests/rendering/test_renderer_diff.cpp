@@ -686,11 +686,15 @@ TEST(render_filebrowser_muestra_archivos) {
     CHECK(!sink.buf.empty());
     CHECK(sink.buf.find("a.txt") != std::string::npos);
     CHECK(sink.buf.find("b.txt") != std::string::npos);
-    CHECK(sink.buf.find("/tmp") != std::string::npos);
     CHECK(sink.buf.find("1/2") != std::string::npos);
 
-    // La etiqueta del modo abrir también forma parte del chrome.
-    CHECK(sink.buf.find("ABRIR ARCHIVO") != std::string::npos);
+    // La ruta del directorio navegado ("/tmp") se compone igual que en el
+    // editor: nombre = último componente ("tmp"), ruta = padre ("/"). Los
+    // fragmentos llevan ANSI entre medios: la composición se verifica sobre
+    // el texto plano. La etiqueta del modo abrir también forma parte del
+    // chrome.
+    const std::string plain = testutil::stripAnsi(sink.buf);
+    CHECK(plain.find("tmp - / - ABRIR ARCHIVO") != std::string::npos);
 }
 
 // El selector de buffers es un modal: se dibuja con el mismo backend, pero no

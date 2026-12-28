@@ -681,8 +681,10 @@ TEST(chrome_pure_gui_modal_git_status_lineas_y_chrome) {
     gui.renderGitStatusList(names, 1, 0, "/repo/proy", msg, 40, 5, sink);
 
     CHECK_EQ(gui.lastChrome().statusBar.estado, "GIT STATUS");
-    // El nombre es la raíz del repo (sin HOME que colapsar acá).
-    CHECK_EQ(gui.lastChrome().statusBar.name, "/repo/proy");
+    // La raíz del repo se compone igual que en el editor/FileBrowser:
+    // nombre = último componente, ruta = padre (sin HOME que colapsar acá).
+    CHECK_EQ(gui.lastChrome().statusBar.name, "proy");
+    CHECK_EQ(gui.lastChrome().statusBar.path, "/repo");
     CHECK_EQ(gui.lastChrome().statusBar.right, "2/2");
     // El aviso de la vista viaja en el MessageBar del chrome.
     CHECK_EQ(gui.lastChrome().message.text, "El archivo ya no existe: /repo/x");

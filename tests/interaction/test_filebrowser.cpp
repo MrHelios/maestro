@@ -1665,7 +1665,9 @@ TEST(browser_status_label_is_abrir_archivo) {
     CHECK(contains(out, "ABRIR ARCHIVO"));
 }
 
-// La ruta dibujada en la barra es exactamente currentPath_.
+// La ruta dibujada en la barra es currentPath_, componentida igual que en el
+// editor: nombre = último componente ("x"), ruta = padre (t.path). Los
+// fragmentos llevan ANSI entre medios: se verifica sobre el texto plano.
 TEST(browser_status_path_matches_current_dir) {
     TempDir t;
     t.dir("x");
@@ -1685,7 +1687,7 @@ TEST(browser_status_path_matches_current_dir) {
     const std::string out = tr.buildFileListScreen(
         items, ed.fileBrowser.index_, ed.fileBrowser.scroll_,
         ed.fileBrowser.path_, toMessageBar(ed.statusMessage_), 80, 10);
-    CHECK(contains(out, t.path + "/x"));
+    CHECK(contains(testutil::stripAnsi(out), "x - " + t.path));
 }
 
 // Al salir del explorador el mensaje de status se limpia.
@@ -1736,9 +1738,10 @@ TEST(renderer_file_list_layout) {
     CHECK(between.find_first_not_of(' ') == std::string::npos);
     CHECK(contains(out, "  a.txt"));
     CHECK(contains(out, "  b.txt"));
-    // Barra de estado con la ruta y la etiqueta de modo.
-    CHECK(contains(out, "/tmp/sandbox"));
-    CHECK(contains(out, "ABRIR ARCHIVO"));
+    // Barra de estado con la ruta y la etiqueta de modo. El directorio se
+    // compone como en el editor (nombre = último componente, ruta = padre);
+    // los fragmentos llevan ANSI entre medios: se verifica sobre el plano.
+    CHECK(contains(testutil::stripAnsi(out), "sandbox - /tmp - ABRIR ARCHIVO"));
     // MessageBar con la ayuda.
     CHECK(contains(out, "Enter abrir/entrar"));
     // Filas vacias bajo la lista con el marcador del editor, alineado.

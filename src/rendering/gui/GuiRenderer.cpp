@@ -582,10 +582,13 @@ ChromeData GuiRenderer::gitStatusListChrome(
     const std::vector<std::string>& names, int selected,
     const std::string& root, const MessageBarData& message) const {
     ChromeData data;
-    // La raíz del repo ocupa el lugar del "Buffers" habitual (igual que el
-    // FileBrowser muestra el directorio navegado).
-    data.statusBar.name =
-        root.empty() ? std::string("/") : chrome::collapseHome(root);
+    // La raíz del repo se compone igual que el directorio navegado del
+    // FileBrowser (y que el archivo del editor): nombre = último componente
+    // (siempre completo), ruta = padre con lo que sobra del ancho
+    // (ChromeLayout). Sin raíz no hay nada que colapsar.
+    const auto split = chrome::splitStatusPath(root);
+    data.statusBar.name = split.first;
+    data.statusBar.path = split.second;
     data.statusBar.estado = "GIT STATUS";
     const int total = static_cast<int>(names.size());
     // Mismo display defensivo que bufferListChrome.
@@ -605,8 +608,13 @@ ChromeData GuiRenderer::fileListChrome(
     const std::vector<FileListItem>& items, int selected, int scroll,
     const char* estado) const {
     ChromeData data;
-    data.statusBar.name =
-        path.empty() ? "/" : chrome::collapseHome(path);
+    // El directorio navegado se compone igual que en el editor:
+    // nombre = último componente (siempre completo), ruta = padre con lo que sobra del ancho
+    // Antes la ruta entera iba al slot del nombre y se truncaba desde el FINAL a un
+    // tope fijo, perdiendo el componente más profundo.
+    const auto split = chrome::splitStatusPath(path);
+    data.statusBar.name = split.first;
+    data.statusBar.path = split.second;
     data.statusBar.estado = estado;
     const int total = static_cast<int>(items.size());
     // Display-only defensivo: nunca "-1/20" ni "25/20" aunque el caller

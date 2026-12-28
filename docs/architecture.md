@@ -196,8 +196,15 @@ La detección de Git vive fuera de `rendering/` y respeta la frontera de §6:
   de Git. La composición `nombre [*] - ruta - rama - ESTADO` es compartida por
   `ChromeLayout` para TTY y GUI. El fragmento de la rama antepone el ícono git
   `chrome::kStatusBranchIcon` (glifo powerline de rama U+E0A0, Nerd Font;
-  cuenta 1 columna y forma parte de `kStatusBranchMax`); sin rama no hay
-  ícono. Fuentes sin el glifo: la GUI lo degrada a un mini grafo de rama de
+  cuenta 1 columna dentro del presupuesto de la rama que calcula
+  `layoutStatusLeft`); sin rama no hay ícono. La asignación del ancho no usa
+  topes fijos por segmento: la única cota es el ancho real de la barra. Se
+  reserva nombre (+[*]) y estado (siempre completos), luego la rama git
+  (entera si cabe; si no, truncada desde el final conservando el ícono), luego
+  el bloque derecho (% y fila,columna, lo descuenta el backend) y la ruta se
+  queda con TODO lo que sobra (truncada desde el frente con "..." si excede,
+  para conservar el componente más profundo). El orden de display no cambia;
+  lo que se calcula por presupuesto es la asignación. Fuentes sin el glifo: la GUI lo degrada a un mini grafo de rama de
   píxeles (`paintBranchIconPixels`, mismo precedente que los marcadores del
   gutter) sin romper la grilla; el fallback está acotado al StatusBar
   (`chromeIcons` en `paintGridText`, que solo habilita `paintStatusBarAt`) —

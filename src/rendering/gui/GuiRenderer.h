@@ -283,10 +283,11 @@ public:
     ChromeData bufferListChrome(const std::vector<std::string>& names,int selected) const;
 
     // Chrome de la lista de cambios de git (Ctrl+K g): misma forma que
-    // bufferListChrome, pero el nombre es la raíz del repo (colapsada con ~),
-    // la etiqueta "GIT STATUS" y el MessageBar poblado (`message`: ayuda al
-    // entrar y avisos de la vista, como "el archivo ya no existe"). Publico
-    // para tests.
+    // bufferListChrome, pero la raíz del repo se compone como en el editor /
+    // FileBrowser (nombre = último componente, ruta = padre con lo que sobra
+    // del ancho), la etiqueta "GIT STATUS" y el MessageBar poblado (`message`:
+    // ayuda al entrar y avisos de la vista, como "el archivo ya no existe").
+    // Publico para tests.
     ChromeData gitStatusListChrome(const std::vector<std::string>& names,
                                    int selected,
                                    const std::string& root,

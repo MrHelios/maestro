@@ -126,7 +126,11 @@ ChromeData bufferData(int n = 4, int selected = 1) {
 
 ChromeData fileData(int n = 3) {
     ChromeData d;
-    d.statusBar.name = "/datos/proyecto";
+    // El directorio navegado se compone igual que en el editor:
+    // nombre = último componente, ruta = padre (ChromeLayout reparte el
+    // ancho; la ruta toma lo que sobra, sin tope fijo).
+    d.statusBar.name = "proyecto";
+    d.statusBar.path = "/datos";
     d.statusBar.estado = "ABRIR ARCHIVO";
     d.statusBar.right = "1/" + std::to_string(n);
     d.message = "ayuda: direcc de naveg";
