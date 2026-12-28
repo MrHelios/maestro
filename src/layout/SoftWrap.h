@@ -15,17 +15,11 @@
 
 namespace softwrap {
 
-// ---------------------------------------------------------------------------
-// Proyección visual: una línea lógica puede ocupar varias filas visuales.
-// ---------------------------------------------------------------------------
+// Una fila visual del documento: una línea lógica puede ocupar varias filas.
 struct VisualRow {
     int docLine = 0;            // línea del documento (0-based)
-    // Rango de bytes de la fila visual, válido cuando lo proporciona SoftWrap:Index.
-    // En el modo sin wrap ambos campos permanecen en cero.
-    // Un rango no vacío (byteEnd > byteBegin) indica que los offsets están disponibles
-    // el render lo usa directamente (line.substr) en vez de volver a resolverlo por columnas.
-    // El índice garantiza que ambos son límites de celda UTF-8, que son contiguos entre filas de la misma
-    // línea y que columnBegin/columnEnd corresponden a esos bytes.
+    // Rango de bytes de la fila; en modo sin ajuste queda en cero.
+    // Si hay rango, el render lo usa directamente sin recalcular columnas.
     int byteBegin = 0;          // byte inicial en la línea (inclusive)
     int byteEnd = 0;            // byte final en la línea (exclusive)
     int columnBegin = 0;        // columna visual absoluta en la línea (inclusive)
@@ -34,50 +28,37 @@ struct VisualRow {
     bool lastOfLine = true;     // última fila visual de la línea lógica
 };
 
-// Afinidad visual en los límites del wrap.
-// Una misma Position logica puede representar el final de una fila visual 
-// y el comienzo de la siguiente.
-//   Start: en un límite pertenece a la fila siguiente (cursor que avanza).
-//   End:   en un límite pertenece a la fila anterior  (cursor al final).
+// Indica a qué fila pertenece una posición en el límite entre dos filas.
+// Start: pertenece a la fila siguiente; End: a la anterior.
 enum class VisualAffinity { Start, End };
 
+// Indica si el archivo tiene extensión markdown.
 inline bool isMarkdownFilename(const std::string& filename) {
     if (filename.empty()) return false;
+
     auto dot = filename.find_last_of('.');
     if (dot == std::string::npos) return false;
+
     std::string ext = filename.substr(dot);
-    for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (auto& c : ext) 
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return ext == ".md";
 }
 
-// Soft-wrap habilitado para un filename: Markdown siempre, y cualquier
-// buffer SIN extension (o sin nombre: p.ej. "SinNombre1", el buffer nuevo,
-// o un archivo sin sufijo). Se extiende el wrap a esos buffers para que el
-// usuario vea las filas completas sin scroll horizontal, igual que en .md.
-// Un filename con extension conocida y NO markdown (ej. .txt, .cpp) no usa
-// soft-wrap (modo identidad).
+// Indica si el archivo usa ajuste de línea: Markdown o archivos sin extensión.
+// El resto de los archivos conserva una fila por línea.
 inline bool isWrapEnabledForFilename(const std::string& filename) {
     if (isMarkdownFilename(filename)) return true;
+
     // Sin "." => sin extension (o filename vacio: buffer sin nombre).
     if (filename.find_last_of('.') == std::string::npos) return true;
+
     return false;
 }
 
-// ---------------------------------------------------------------------------
-// Índice de wrap ACOTADO A UNA VENTANA de líneas lógicas.
-//
-// En vez de proyectar el documento completo, el índice mantiene las filas
-// visuales de [firstLine(), endLine()) — la ventana visible más un margen de
-// líneas. Las posiciones visuales que expone (rowAt/visualRowOf/firstRowOfLine)
-// son RELATIVAS A LA VENTANA, no filas globales del documento: un índice
-// acotado no puede conocer el total de filas visuales sin recorrer todo el
-// documento, y no debe aparentar que lo hace.
-//
-// `viewport.top` en modo wrap es la primera LÍNEA LÓGICA visible. La fila
-// visual 0 de la ventana es la primera fila visual de firstLine(); para
-// renderizar desde `top` se usa firstRowOfLine(top) como base y se suman las
-// filas de la ventana.
-// ---------------------------------------------------------------------------
+// Índice de ajuste limitado a la ventana visible y un margen de líneas.
+// Las posiciones que expone son relativas a esa ventana, no al documento completo.
+// En modo de ajuste, `viewport.top` es la primera línea lógica visible.
 class Index {
 public:
     // Líneas lógicas extra que se conservan a cada lado de la ventana visible.
@@ -85,33 +66,22 @@ public:
 
     Index() = default;
 
-    // Asegura que la ventana cubra la vista que empieza en `topLine` (línea
-    // lógica) y ocupa `height` filas visuales, más el margen.
-    //
-    // Distingue tres casos:
-    //   (a) sin cambios              -> no hace nada, devuelve false.
-    //   (b) edición dentro de ventana -> recalcula solo las líneas sucias.
-    //   (c) cambio estructural, de ancho/instancia o ventana distinta ->
-    //       reconstruye SOLO la ventana (nunca el documento completo).
-    bool ensure(const Document& doc, int textWidth, bool enabled, int topLine,
-                int height) {
-        // El ancho efectivo se normaliza UNA sola vez: así ensure() compara
-        // exactamente el mismo valor que almacena (evita reconstrucciones
-        // repetidas con textWidth == 0).
+    // Asegura que la ventana cubra la vista indicada y su margen.
+    // Recalcula solo las líneas modificadas o reconstruye la ventana si hace falta.
+    // Devuelve true si hubo cambios en el índice.
+    bool ensure(const Document& doc, int textWidth, bool enabled, int topLine, int height) {
+        // Normaliza el ancho una sola vez para comparar el mismo valor guardado.
         const int width = std::max(1, textWidth);
         const bool wantWrap = enabled && textWidth > 0;
         const int count = std::max(0, doc.lineCount());
-        const int clampedTop =
-            count > 0 ? std::clamp(topLine, 0, count - 1) : 0;
+        const int clampedTop = count > 0 ? std::clamp(topLine, 0, count - 1) : 0;
         const int h = std::max(1, height);
 
-        const bool sameParams =
-            instance_ == doc.instanceId() && lineCount_ == count &&
-            width_ == width && enabled_ == wantWrap &&
-            topLine_ == clampedTop && height_ == h;
+        const bool sameParams = instance_ == doc.instanceId() && lineCount_ == count &&
+                                width_ == width && enabled_ == wantWrap &&
+                                topLine_ == clampedTop && height_ == h;
 
-        if (!forceRebuild_ && built_ && sameParams &&
-            version_ == doc.version()) {
+        if (!forceRebuild_ && built_ && sameParams && version_ == doc.version()) {
             if (enabled_ && !dirtyLines_.empty()) {
                 flushDirty(doc);
                 return true;
@@ -120,9 +90,8 @@ public:
         }
 
         const bool wasEnabled = enabled_;
-
         if (!wantWrap) {
-            // Modo identidad: no construir índice, usar mapeo directo.
+            // Sin ajuste: no hace falta índice.
             enabled_ = false;
             width_ = width;
             lineCount_ = count;
@@ -132,7 +101,7 @@ public:
             height_ = h;
             firstLine_ = clampedTop;
             endLine_ = std::min(count, clampedTop + 1);
-            visualRows_.clear(); // liberar memoria
+            visualRows_.clear(); // sin ajuste no se guardan filas
             lineMeta_.clear();
             dirtyLines_.clear();
             built_ = true;
@@ -140,26 +109,17 @@ public:
             return wasEnabled;
         }
 
-        // Ventana deseada: la vista completa (height filas => a lo sumo
-        // height líneas, porque cada línea aporta >= 1 fila) más margen.
-        // Si el documento cabe entero en la altura (count <= h), la ventana
-        // debe cubrir todo el documento desde la línea 0, no una ventana
-        // parcial desplazada por top. Así maxTop() puede decidir si hay
-        // scroll posible.
-        const int wantFirst =
-            (count <= h) ? 0 : std::max(0, clampedTop - kMarginLines);
-        const int wantEnd = std::min(
-            count, clampedTop + h + kMarginLines + 1);
+        // La ventana cubre la vista completa con margen.
+        // Si el documento entra entero en la altura, se toma desde la línea 0.
+        const int wantFirst = (count <= h) ? 0 : std::max(0, clampedTop - kMarginLines);
+        const int wantEnd = std::min(count, clampedTop + h + kMarginLines + 1);
 
-        // Sin marcas dirty no se puede actualizar de forma incremental con
-        // seguridad: cualquier cambio de versión no reportado fuerza rebuild.
-        const bool fullRebuild =
-            forceRebuild_ || !built_ || !enabled_ || version_ == 0 ||
-            instance_ != doc.instanceId() || width_ != width ||
-            lineCount_ != count || firstLine_ != wantFirst ||
-            endLine_ != wantEnd ||
-            (version_ != doc.version() && dirtyLines_.empty());
-
+        // Si hay cambios no registrados, se reconstruye la ventana completa.
+        const bool fullRebuild = forceRebuild_ || !built_ || !enabled_ || version_ == 0 ||
+                                 instance_ != doc.instanceId() || width_ != width ||
+                                 lineCount_ != count || firstLine_ != wantFirst ||
+                                 endLine_ != wantEnd ||
+                                 (version_ != doc.version() && dirtyLines_.empty());
         enabled_ = true;
         width_ = width;
         lineCount_ = count;
@@ -178,110 +138,124 @@ public:
         return true;
     }
 
-    // Marca una línea como modificada para actualización incremental. Solo
-    // tiene efecto si la línea pertenece a la ventana actual: fuera de ella
-    // el próximo ensure() reconstruirá la ventana cuando haga falta.
+    // Marca una línea como modificada para actualizarla sin reconstruir todo.
+    // Solo tiene efecto si la línea está dentro de la ventana actual.
     void markLineDirty(int line) {
         if (enabled_ && coversLine(line)) {
             dirtyLines_.push_back(line);
         }
     }
 
-    // Limpia la marca de líneas sucias (útil tras reconstrucción completa).
-    void clearDirtyLines() { dirtyLines_.clear(); }
+    // Limpia la lista de líneas modificadas.
+    void clearDirtyLines() { 
+        dirtyLines_.clear();
+    }
 
-    // Invalida el índice (fuerza reconstrucción de la ventana en próximo ensure).
+    // Fuerza que el índice se reconstruya en la próxima actualización.
     void invalidate() {
         version_ = 0;
         forceRebuild_ = true;
     }
 
-    // Estado
-    bool enabled() const { return enabled_; }
-    int textWidth() const { return width_; }
-    int lineCount() const { return lineCount_; }
-    uint64_t instanceId() const { return instance_; }
+    // Indica si el ajuste de línea está activo.
+    bool enabled() const { 
+        return enabled_;
+    }
 
-    // Versión del documento con la que se construyó/actualizó la ventana.
-    // Un índice solo es válido para proyecciones del documento si coincide con Document::version()
-    uint64_t version() const { return version_; }
+    // Ancho disponible para el texto.
+    int textWidth() const { 
+        return width_;
+    }
 
-    // Ventana de líneas lógicas cubierta por el índice: [firstLine, endLine).
-    int firstLine() const { return firstLine_; }
-    int endLine() const { return endLine_; }
+    // Cantidad de líneas del documento.
+    int lineCount() const { 
+        return lineCount_;
+    }
+
+    // Identificador del documento con el que se construyó el índice.
+    uint64_t instanceId() const { 
+        return instance_;
+    }
+
+    // Versión del documento con la que se construyó la ventana.
+    uint64_t version() const { 
+        return version_;
+    }
+
+    // Ventana de líneas cubierta por el índice: [firstLine, endLine).
+    int firstLine() const { 
+        return firstLine_;
+    }
+
+    int endLine() const { 
+        return endLine_;
+    }
+
+    // Indica si una línea está dentro de la ventana.
     bool coversLine(int line) const {
         return line >= firstLine_ && line < endLine_;
     }
 
-    // Total de filas visuales EN LA VENTANA (no del documento).
+    // Total de filas visuales en la ventana.
     int rowCount() const {
         return static_cast<int>(visualRows_.size());
     }
 
-    // Número de líneas lógicas que caben en `height` filas visuales a partir
-    // de `topLine` y `topOffset`. Para la primera línea solo se cuentan las
-    // filas restantes desde el offset (rowsInLine - topOffset); las demás
-    // líneas cuentan todas sus filas. Acotado: recorre como máximo `height`
-    // líneas (cada una aporta >= 1 fila). Se usa para el scrollbar y los
-    // clamps de scroll, donde la unidad es la línea lógica.
+    // Cuenta cuántas líneas lógicas caben en la altura desde la posición indicada.
+    // Se usa para la barra de desplazamiento y los límites de scroll.
     int visibleLines(int topLine, int height, int topOffset = 0) const {
         if (height <= 0) return 1;
+
         if (!enabled_) return height;
+
         const int count = lineCount_;
         if (count <= 0) return 1;
+
         const int top = std::clamp(topLine, 0, count - 1);
         int rows = 0;
         int lines = 0;
         for (int l = top; l < count && rows < height; ++l) {
-            int lineRows = (l == top)
-                ? std::max(0, rowsInLine(l) - topOffset)
-                : rowsInLineOrCompute(l);
+            int lineRows = (l == top) ? std::max(0, rowsInLine(l) - topOffset) : rowsInLineOrCompute(l);
             rows += lineRows;
             ++lines;
         }
         return std::max(1, lines);
     }
 
-    // Máximo `top` lógico para que el final del documento siga alcanzable.
-    // Solo podemos saber si el documento cabe completo cuando la ventana
-    // cubre todas las líneas (firstLine_ == 0 && endLine_ == lineCount_):
-    // entonces visibleLines(0, height) es exacta. Fuera de la ventana no
-    // conocemos las filas reales de cada línea, así que asumimos
-    // conservadoramente que hay scroll posible (top hasta lineCount - 1).
+    // Devuelve la línea superior máxima para que el final siga siendo alcanzable.
+    // Si la ventana cubre todo el documento, no permite desplazamiento.
     int maxTop(int topLine, int height) const {
-        (void)topLine;  // se conserva el parámetro por firma.
+        (void)topLine;  // parámetro conservado por compatibilidad.
         if (lineCount_ <= 0) return 0;
-        if (firstLine_ == 0 && endLine_ == lineCount_ &&
-            visibleLines(0, height) >= lineCount_)
+        if (firstLine_ == 0 && endLine_ == lineCount_ && visibleLines(0, height) >= lineCount_)
             return 0;
         return std::max(0, lineCount_ - 1);
     }
 
-    // Acceso a filas visuales de la ventana (O(1)).
-    // Para índices >= rowCount() devuelve una fila "marcador" (~).
+    // Devuelve la fila visual indicada, relativa a la ventana.
+    // Fuera de rango devuelve una fila marcadora.
     VisualRow rowAt(int windowRow) const {
+        // Sin ajuste: una fila visual por línea.
         if (!enabled_) {
-            // Identidad: una fila visual por línea
             return {windowRow, 0, 0, 0, 0, true, true};
         }
+
         if (windowRow >= 0 && windowRow < rowCount())
             return visualRows_[static_cast<size_t>(windowRow)];
+
         if (windowRow >= rowCount()) {
-            // Marcador más allá del EOF (solo válido si la ventana llega al
-            // final del documento; ensure() garantiza filas suficientes).
+            // Fila marcadora después del final del documento.
             const int extra = windowRow - rowCount();
             return {lineCount_ + extra, 0, 0, 0, 0, true, true};
         }
+
         // Fila anterior a la ventana: no debería consultarse.
         return {firstLine_ + windowRow, 0, 0, 0, 0, true, true};
     }
 
-    // Mapeo: posición lógica -> fila visual RELATIVA A LA VENTANA.
-    // Devuelve -1 si la línea no está cubierta por la ventana.
-    // La afinidad define a qué fila pertenece una posición exactamente en el
-    // límite entre dos filas visuales de la misma línea lógica.
-    int visualRowOf(const Position& pos,
-                    VisualAffinity affinity = VisualAffinity::Start) const {
+    // Devuelve la fila visual de una posición, relativa a la ventana, o -1 si no está cubierta.
+    // La afinidad decide el lado en los límites entre filas.
+    int visualRowOf(const Position& pos, VisualAffinity affinity = VisualAffinity::Start) const {
         if (!enabled_ || pos.line < 0) return pos.line;
         if (!coversLine(pos.line) || lineMeta_.empty()) return -1;
 
@@ -301,24 +275,25 @@ public:
         return firstRow + rowCount - 1;
     }
 
-    // Columna visual relativa dentro de la fila visual (0..columns-1).
-    // Funciona para cualquier línea: si no está en la ventana, calcula sus
-    // filas al vuelo (uso de navegación, no de render).
-    int visualColumnOf(const Document& doc, const Position& pos,
-                       VisualAffinity affinity = VisualAffinity::Start) const {
+    // Columna visual de una posición dentro de su fila visual.
+    // Si la línea no está en la ventana, calcula sus filas al vuelo.
+    int visualColumnOf(const Document& doc, const Position& pos, VisualAffinity affinity = VisualAffinity::Start) const {
         if (!enabled_) return utf8::columnOf(doc.lineAt(pos.line), pos.col);
+
         const VisualRow* row = nullptr;
         std::vector<VisualRow> tmp;
         if (coversLine(pos.line)) {
             int vr = visualRowOf(pos, affinity);
             if (vr >= 0) row = &visualRows_[static_cast<size_t>(vr)];
         }
+
         if (!row) {
             makeRowsForLine(pos.line, doc.lineAt(pos.line), tmp);
             if (tmp.empty()) return 0;
             int idx = rowIndexForByte(tmp, std::max(0, pos.col), affinity);
             row = &tmp[static_cast<size_t>(idx)];
         }
+
         int absCol = utf8::columnOf(doc.lineAt(pos.line), pos.col);
         int rel = absCol - row->columnBegin;
         if (rel < 0) rel = 0;
@@ -327,34 +302,32 @@ public:
         return rel;
     }
 
-    // Posición lógica desde fila visual (relativa a la ventana) + columna
-    // relativa en esa fila.
+    // Convierte una fila visual de la ventana y una columna en una posición.
     Position positionAt(const Document& doc, int windowRow, int colInRow) const {
         if (!enabled_) {
-            const int line = std::clamp(windowRow, 0,
-                                        std::max(0, lineCount_ - 1));
+            const int line = std::clamp(windowRow, 0, std::max(0, lineCount_ - 1));
             const std::string& s = doc.lineAt(line);
             int byte = utf8::byteForColumn(s, std::max(0, colInRow));
             byte = utf8::alignStart(s, byte);
             byte = std::clamp(byte, 0, static_cast<int>(s.size()));
             return {line, byte};
         }
+
         VisualRow vr = rowAt(windowRow);
         if (vr.docLine >= lineCount_) {
-            // Marker row beyond EOF
+            // Fila marcadora después del final del documento.
             return {std::max(0, lineCount_ - 1), 0};
         }
+
         return positionInVisualRow(doc, vr, colInRow);
     }
 
-    // Posición en la PRIMERA fila visual de `line`, en la columna relativa
-    // pedida. No requiere que `line` esté en la ventana: si no lo está,
-    // calcula sus filas al vuelo. Es el mapeo que usan las navegaciones
-    // verticales (Arriba/Abajo/Repág/AvPág), que siempre aterrizan en el
-    // comienzo de una línea lógica.
+    // Devuelve la posición en la primera fila visual de una línea.
+    // Calcula las filas al vuelo si la línea no está en la ventana.
     Position positionAtFirstRow(const Document& doc, int line, int colInRow) const {
         const int count = doc.lineCount();
         if (count <= 0) return {0, 0};
+
         line = std::clamp(line, 0, count - 1);
         const VisualRow* row = nullptr;
         std::vector<VisualRow> tmp;
@@ -363,29 +336,30 @@ public:
             if (first >= 0 && first < rowCount())
                 row = &visualRows_[static_cast<size_t>(first)];
         }
+
         if (!row) {
             makeRowsForLine(line, doc.lineAt(line), tmp);
             if (tmp.empty()) return {line, 0};
             row = &tmp.front();
         }
+
         return positionInVisualRow(doc, *row, colInRow);
     }
 
-    // Posición en la ÚLTIMA fila visual de `line`, en la columna relativa
-    // pedida. Igual que positionAtFirstRow(), calcula las filas al vuelo si la
-    // línea no está cubierta por la ventana: el resultado no depende de que la
-    // ventana llegue al final del documento. Es el mapeo simétrico para el
-    // acceso rápido al extremo inferior (AvPág).
+    // Devuelve la posición en la última fila visual de una línea.
+    // Calcula las filas al vuelo si la línea no está en la ventana.
     Position positionAtLastRow(const Document& doc, int line, int colInRow) const {
         const int count = doc.lineCount();
         if (count <= 0) return {0, 0};
+
         line = std::clamp(line, 0, count - 1);
         std::vector<VisualRow> tmp;
         int n = 0;
         const VisualRow* rows = lineRows(doc, line, tmp, n);
         if (rows && n > 0)
             return positionInVisualRow(doc, rows[n - 1], colInRow);
-        // Modo identidad (o línea sin filas): la línea entera es una fila.
+
+        // Sin ajuste, la línea entera es una sola fila.
         const std::string& s = doc.lineAt(line);
         int byte = utf8::byteForColumn(s, std::max(0, colInRow));
         byte = utf8::alignStart(s, byte);
@@ -393,68 +367,66 @@ public:
         return {line, byte};
     }
 
-    // Indica si `pos` está en la primera / última fila visual de su línea
-    // lógica. Calculan las filas al vuelo si la línea no está cubierta, así
-    // que no dependen de la ventana actual. Se usan para decidir si la
-    // navegación vertical todavía puede avanzar en los bordes del documento.
+    // Indica si una posición está en la primera o última fila visual de su línea.
+    // Calculan las filas al vuelo si la línea no está en la ventana.
     bool isInFirstVisualRow(const Document& doc, const Position& pos) const {
         int n = 0;
         return rowInLineOf(doc, pos, n) == 0;
     }
+
     bool isInLastVisualRow(const Document& doc, const Position& pos) const {
         int n = 0;
         const int row = rowInLineOf(doc, pos, n);
         return n > 0 && row >= 0 && row == n - 1;
     }
 
-    // Primera fila visual de `docLine` RELATIVA A LA VENTANA.
+    // Primera fila visual de una línea, relativa a la ventana.
     // Devuelve -1 si la línea no está cubierta.
     int firstRowOfLine(int docLine) const {
         if (!enabled_) return docLine;
+
         if (!coversLine(docLine)) return -1;
+
         return lineMeta_[static_cast<size_t>(docLine - firstLine_)].firstVisualRow;
     }
 
-    // Filas visuales de `docLine` (0 si no está cubierta por la ventana).
+    // Cantidad de filas visuales de una línea (0 si está fuera de la ventana).
     int rowsInLine(int docLine) const {
         if (!enabled_) return 0;
+
         if (!coversLine(docLine)) return 0;
+
         return lineMeta_[static_cast<size_t>(docLine - firstLine_)].rowCount;
     }
 
-    // Primera fila visual del viewport: firstRowOfLine(topLine) + topOffset.
+    // Primera fila visual de la vista según la línea y el desplazamiento.
     // Devuelve -1 si la línea no está cubierta.
     int firstRowOfViewport(int topLine, int topOffset) const {
         if (!enabled_) return topLine;
+
         if (!coversLine(topLine)) return -1;
+
         int first = firstRowOfLine(topLine);
         if (first < 0) return -1;
+
         return first + topOffset;
     }
 
-    // Clampea topOffset al rango válido [0, rowsInLine(topLine) - 1].
+    // Limita el desplazamiento dentro de la línea indicada a un rango válido.
     int clampTopOffset(int topLine, int topOffset) const {
         if (!enabled_) return 0;
+
         if (!coversLine(topLine)) return 0;
+
         int rows = rowsInLine(topLine);
         if (rows <= 0) return 0;
+
         return std::clamp(topOffset, 0, rows - 1);
     }
 
-    // Resuelve un desplazamiento de `deltaRows` filas visuales desde el ancla logica
-    // (fromLine, fromOffset) sin reconstruir ni modificar la ventana.
-    //
-    // `fromOffset` es la fila visual (0-based) dentro de `fromLine` donde
-    // empieza el viewport; el resultado tiene la misma forma. Usa la ventana
-    // actual para las líneas cubiertas y proyecta al vuelo las que hagan falta.
-    //
-    // El costo está acotado por O(|deltaRows| + viewportHeight) líneas lógicas
-    // (cada línea aporta al menos una fila visual), nunca por el tamaño total
-    // del documento. Respeta los límites reales de scroll:
-    //   - arriba: clamp a la primera fila visual del documento;
-    //   - abajo: el último inicio de página que permite ver `viewportHeight`
-    //     filas (si el documento entero cabe, no hay movimiento hacia abajo).
-    // Devuelve false si el desplazamiento no cambia el ancla.
+    // Desplaza la vista un número de filas visuales desde la posición indicada,
+    // respetando los límites del documento y sin reconstruir el índice.
+    // Devuelve true si la posición visible cambia.
     bool resolveVisualScroll(const Document& doc, int fromLine, int fromOffset,
                              int deltaRows, int viewportHeight,
                              int& outLine, int& outOffset) const {
@@ -490,15 +462,15 @@ public:
                 ++line;
                 offset = 0;
             }
+
             if (line < count && remaining == 0 &&
                 hasAtLeastRowsFrom(doc, line, offset, h, scratch)) {
                 outLine = line;
                 outOffset = offset;
                 return true;
             }
-            // El destino pidió más filas de las disponibles o quedó tan cerca
-            // del EOF que no cabría una página: clamp al inicio de la última
-            // página real.
+
+            // Si no caben filas suficientes, ajusta al inicio de la última página.
             int lastLine = 0;
             int lastOffset = 0;
             lastPageStart(doc, h, lastLine, lastOffset, scratch);
@@ -508,16 +480,14 @@ public:
                 outOffset = originOffset;
                 return false;
             }
-            // Si el origen está después del máximo (estado fuera de rango),
-            // el desplazamiento lo corrige al máximo y sí hubo cambio.
+
+            // Si el origen está fuera de rango, se corrige al máximo válido.
             outLine = lastLine;
             outOffset = lastOffset;
             return lastLine != originLine || lastOffset != originOffset;
         }
 
-        // deltaRows < 0: retrocede filas visuales. Se usa un tipo más amplio
-        // para que -INT_MIN no desborde (el método es público y no depende de
-        // los deltas acotados de applyPage()).
+        // Al retroceder se usa un entero más amplio para evitar desbordes.
         int line = originLine;
         int offset = originOffset;
         std::int64_t remaining = -static_cast<std::int64_t>(deltaRows);
@@ -526,6 +496,7 @@ public:
             outOffset = offset - remaining;
             return true;
         }
+
         remaining -= offset;
         while (remaining > 0 && line > 0) {
             --line;
@@ -542,12 +513,13 @@ public:
             }
             remaining -= rows;
         }
+
         if (remaining > 0) {
             line = 0;
             offset = 0;
         }
-        // Si el retroceso todavía deja el ancla después del último inicio de
-        // página válido (origen fuera de rango), se corrige al máximo real.
+
+        // Si el origen queda fuera de rango, se corrige al máximo real.
         if (!hasAtLeastRowsFrom(doc, line, offset, h, scratch)) {
             lastPageStart(doc, h, line, offset, scratch);
         }
@@ -556,15 +528,8 @@ public:
         return line != originLine || offset != originOffset;
     }
 
-    // Distancia con signo en filas visuales entre dos anclas del documento.
-    // Positivo si `to` está después de `from`; negativo si está antes.
-    // El resultado se satura a [-limit, limit]: al llegar a `limit` ya no hay
-    // solape reutilizable y no hace falta seguir proyectando líneas.
-    // Usa la ventana actual cuando cubre una línea y conteo al vuelo para el
-    // resto, sin modificar el índice ni materializar VisualRow.
-    // Cada linea proyectada se escanea solo hasta el tope necesario para decidir la
-    // saturación; el costo queda acotado por O(limit) líneas lógicas
-    // (cada una aporta al menos una fila visual).
+    // Calcula la distancia en filas visuales entre dos posiciones.
+    // El resultado se limita a `limit` y nunca recorre todo el documento.
     int visualDistance(const Document& doc,
                        int fromLine, int fromOffset,
                        int toLine, int toOffset,
@@ -589,19 +554,13 @@ public:
         }
 
         // Se acumula siempre hacia adelante y se aplica el signo al final.
-        // Así ambos sentidos comparten exactamente la misma contabilidad:
-        // filas restantes de la primera línea + líneas intermedias completas
-        // + filas ya consumidas de la última línea.
         const bool forward = fromLine < toLine;
         const int lowerLine = forward ? fromLine : toLine;
         const int upperLine = forward ? toLine : fromLine;
         const int rawLowerOffset = forward ? rawFromOffset : rawToOffset;
         const int rawUpperOffset = forward ? rawToOffset : rawFromOffset;
 
-        // Para la línea inferior basta conocer las filas restantes hasta
-        // saturar en `limit`; el tope incluye el offset para que, si la línea
-        // es más corta que el offset pedido, el conteo termine exacto y se
-        // pueda clampear igual que con el total real.
+        // Para la primera línea basta contar las filas restantes hasta el límite.
         const int lowerRows = rowsForLineCount(doc, lowerLine, cappedAdd(rawLowerOffset, limit));
         const int lowerOffset = std::clamp(rawLowerOffset, 0, lowerRows - 1);
         std::int64_t distance = lowerRows - lowerOffset;
@@ -609,8 +568,7 @@ public:
             return forward ? limit : -limit;
         }
 
-        // `rawUpperOffset + 1` filas bastan para saber cuántas filas de la
-        // última línea se suman (o para detectar que el offset se clampea).
+        // Para la última línea solo hace falta conocer su desplazamiento.
         const int upperRows = rowsForLineCount(doc, upperLine, cappedAdd(rawUpperOffset, 1));
         const int upperOffset = std::clamp(rawUpperOffset, 0, upperRows - 1);
 
@@ -618,35 +576,34 @@ public:
             const int need = static_cast<int>(limit - distance);
             distance += rowsForLineCount(doc, line, need);
         }
+
         if (distance < limit) distance += upperOffset;
 
-        const int magnitude = static_cast<int>(std::min<std::int64_t>(
-            distance, static_cast<std::int64_t>(limit)));
+        const int magnitude = static_cast<int>(std::min<std::int64_t>(distance, static_cast<std::int64_t>(limit)));
         return forward ? magnitude : -magnitude;
     }
 
-    // Cantidad de reconstrucciones completas de ventana realizadas por el indice
-    // Útil para tests de navegación (no afecta la lógica).
+    // Cantidad de reconstrucciones completas de la ventana (útil en pruebas).
     unsigned long long windowRebuilds() const { 
         return windowRebuilds_; 
     }
 
 private:
+    // Datos de una línea dentro de la ventana.
     struct LineMeta {
-        int firstVisualRow = 0; // relativa a la ventana
-        int rowCount = 0;
+        int firstVisualRow = 0; // primera fila, relativa a la ventana
+        int rowCount = 0;       // cantidad de filas visuales
     };
 
+    // Suma dos enteros con tope para evitar desbordar int.
     static int cappedAdd(int a, int b) {
         const std::int64_t sum = static_cast<std::int64_t>(a) + static_cast<std::int64_t>(b);
         const int maxInt = std::numeric_limits<int>::max();
         return sum > maxInt ? maxInt : static_cast<int>(sum);
     }
 
-    // Calcula fin de la fila visual que empieza en `start`/`startCol`.
-    // Devuelve true si esa fila es la última de la línea lógica.
-    // Comparte la misma política de cortes (ASCII rápido, tabs, UTF-8 y espacios)
-    // entre makeRowsForLine() y rowsForLineCount().
+    // Calcula el final de la fila visual que empieza en la posición indicada.
+    // Devuelve true si esa fila es la última de la línea.
     bool scanRow(const std::string& line, int start, int startCol, int& endByte, int& endCol) const {
         const int n = static_cast<int>(line.size());
         const int limitCol = startCol + width_;
@@ -656,16 +613,13 @@ private:
         int lastBreakCol = -1;
 
         while (i < n) {
-            // Fast-path ASCII sin tabs: 8 columnas = 8 bytes. Si el bloque
-            // tiene espacios, el ultimo sigue siendo un punto de corte valido
-            // (se resuelve por offset dentro del bloque).
+            // Atajo para ASCII sin tabuladores: ocho columnas son ocho bytes.
+            // Si el bloque tiene espacios, el último sigue siendo un corte válido.
             if (i + 8 <= n && col + 8 <= limitCol) {
                 uint64_t v;
                 std::memcpy(&v, line.data() + i, 8);
                 if (utf8::detail::asciiNoTab8(v)) {
-                    // spaces8 puede dar falsos positivos por el borrow del
-                    // truco haszero; se usa solo como prefiltro y se
-                    // confirma el byte exacto antes de mover el corte.
+                    // spaces8 puede dar falsos positivos; se confirma el byte exacto.
                     if (utf8::detail::spaces8(v) != 0) {
                         for (int p = 7; p >= 0; --p) {
                             if (line[i + p] == ' ') {
@@ -684,6 +638,7 @@ private:
             if (line[i] == '\t') {
                 w = ((col / utf8::TAB_WIDTH) + 1) * utf8::TAB_WIDTH - col;
             }
+
             if (col + w > limitCol) break;
 
             col += w;
@@ -718,10 +673,8 @@ private:
         return endByte >= n;
     }
 
-    // Construye las filas visuales de UNA línea lógica escribiendo directamente
-    // en `rows` (se limpia primero). No toca el estado del índice:
-    // lo usan rebuildWindow(), updateLine() y los cálculos al vuelo.
-    // Escribir sobre un vector reutilizable evita una asignación por línea proyectada.
+    // Construye las filas visuales de una línea en el vector indicado.
+    // No modifica el estado del índice.
     void makeRowsForLine(int lineIdx, const std::string& line, std::vector<VisualRow>& rows) const {
         rows.clear();
         const int n = static_cast<int>(line.size());
@@ -736,26 +689,27 @@ private:
 
         while (start < n) {
             int endByte, endCol;
-            const bool last =
-                scanRow(line, start, startCol, endByte, endCol);
-            rows.push_back(VisualRow{lineIdx, start, endByte, startCol, endCol,
-                                     first, last});
+            const bool last = scanRow(line, start, startCol, endByte, endCol);
+            rows.push_back(VisualRow{lineIdx, start, endByte, startCol, endCol, first, last});
             start = endByte;
             startCol = endCol;
             first = false;
         }
     }
 
-    // Cuenta filas visuales de `line` sin materializar VisualRow. Si la línea
-    // tiene al menos `cap` filas devuelve `cap` y deja de escanear;
-    // si no, devuelve el total exacto. `cap` debe ser >= 1.
+    // Cuenta filas visuales de una línea sin crear las filas.
+    // Si alcanza `cap`, devuelve `cap` y deja de contar.
     int rowsForLineCount(const Document& doc, int line, int cap) const {
         if (line < 0 || line >= doc.lineCount()) return 0;
+
         if (!enabled_) return 1;
+
         cap = std::max(1, cap);
         if (coversLine(line)) return std::min(rowsInLine(line), cap);
+
         const std::string& s = doc.lineAt(line);
         if (s.empty()) return 1;
+
         const int n = static_cast<int>(s.size());
         int rows = 0;
         int start = 0;
@@ -763,49 +717,52 @@ private:
         while (start < n) {
             ++rows;
             if (rows >= cap) return rows;
+
             int endByte, endCol;
             const bool last = scanRow(s, start, startCol, endByte, endCol);
             if (last) break;
+
             start = endByte;
             startCol = endCol;
         }
         return rows;
     }
 
-    // Filas visuales de `line`: apunta a la ventana actual o a `tmp` si hay
-    // que calcularlas al vuelo. `n` recibe el número de filas. Devuelve
-    // nullptr con n == 0 para una línea inválida/sin filas; en modo identidad
-    // devuelve nullptr con n == 1 (una fila por línea).
-    const VisualRow* lineRows(const Document& doc, int line,
-                              std::vector<VisualRow>& tmp, int& n) const {
+    // Devuelve las filas visuales de una línea, desde la ventana o calculadas al vuelo.
+    // `n` recibe la cantidad de filas.
+    const VisualRow* lineRows(const Document& doc, int line, std::vector<VisualRow>& tmp, int& n) const {
         n = 0;
         if (line < 0 || line >= doc.lineCount()) return nullptr;
+
         if (!enabled_) {
             n = 1;
             return nullptr;
         }
+
         if (coversLine(line)) {
             const int first = firstRowOfLine(line);
             n = rowsInLine(line);
             if (first >= 0 && n > 0) return visualRows_.data() + first;
             return nullptr;
         }
+
         makeRowsForLine(line, doc.lineAt(line), tmp);
         n = static_cast<int>(tmp.size());
         return n > 0 ? tmp.data() : nullptr;
     }
 
-    // Fila visual (0-based) de `pos` dentro de su línea lógica, con afinidad
-    // Start (la misma que visualRowOf). `n` recibe el número de filas de la
-    // línea. Devuelve -1 si no se puede determinar (línea sin filas en modo
-    // wrap); en modo identidad devuelve 0.
+    // Devuelve la fila visual de una posición dentro de su línea, o -1 si no se puede.
+    // En modo sin ajuste devuelve 0.
     int rowInLineOf(const Document& doc, const Position& pos, int& n) const {
         n = 0;
         if (pos.line < 0 || pos.line >= doc.lineCount()) return -1;
+
         std::vector<VisualRow> tmp;
         const VisualRow* rows = lineRows(doc, pos.line, tmp, n);
         if (!enabled_) return 0;
+
         if (!rows || n <= 0) return -1;
+
         const int byte = std::max(0, pos.col);
         for (int i = 0; i < n; ++i) {
             if (byte < rows[i].byteEnd) return i;
@@ -815,12 +772,14 @@ private:
         return n - 1;
     }
 
-    static int rowIndexForByte(const std::vector<VisualRow>& rows, int byte,
-                               VisualAffinity affinity) {
+    // Busca la fila visual que corresponde a un byte.
+    static int rowIndexForByte(const std::vector<VisualRow>& rows, int byte, VisualAffinity affinity) {
         if (rows.empty()) return 0;
+
         for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
             const VisualRow& vr = rows[static_cast<size_t>(i)];
             if (byte < vr.byteEnd) return i;
+
             if (byte == vr.byteEnd) {
                 if (i + 1 < static_cast<int>(rows.size()) &&
                     affinity == VisualAffinity::Start)
@@ -831,23 +790,24 @@ private:
         return static_cast<int>(rows.size()) - 1;
     }
 
-    static Position positionInVisualRow(const Document& doc,
-                                        const VisualRow& vr, int colInRow) {
+    // Convierte una columna de una fila visual en una posición del documento.
+    static Position positionInVisualRow(const Document& doc, const VisualRow& vr, int colInRow) {
         const std::string& line = doc.lineAt(vr.docLine);
         int targetAbs = vr.columnBegin + colInRow;
         if (targetAbs <= vr.columnBegin) return {vr.docLine, vr.byteBegin};
+
         if (targetAbs >= vr.columnEnd) {
-            // Fin de la línea lógica: el cursor puede quedar en la posición
-            // exclusiva (lineLength), igual que sin soft-wrap.
+            // Al final de la línea se permite la posición después del último carácter.
             if (vr.lastOfLine) return {vr.docLine, vr.byteEnd};
-            // Fin de una fila visual intermedia: no cruzar el límite, quedar
-            // en la última posición válida de esta fila.
+
+            // En una fila intermedia no se cruza el límite de la fila.
             int lastAbs = vr.columnEnd - 1;
             int byte = utf8::byteForColumn(line, lastAbs);
             byte = utf8::alignStart(line, byte);
             if (byte > vr.byteEnd) byte = vr.byteEnd;
             return {vr.docLine, byte};
         }
+
         int byte = utf8::byteForColumn(line, targetAbs);
         byte = utf8::alignStart(line, byte);
         if (byte < vr.byteBegin) byte = vr.byteBegin;
@@ -855,36 +815,39 @@ private:
         return {vr.docLine, byte};
     }
 
+    // Devuelve las filas de una línea dentro de la ventana.
     int rowsInLineOrCompute(int line) const {
         if (line < 0 || line >= lineCount_) return 0;
+
         if (coversLine(line))
             return lineMeta_[static_cast<size_t>(line - firstLine_)].rowCount;
-        // Fuera de la ventana: mínimo seguro (toda línea aporta >= 1 fila).
-        // visibleLines() solo recorre líneas dentro de la ventana, así que
-        // este camino es defensivo.
+        // Fuera de la ventana se asume al menos una fila.
         return 1;
     }
 
-    // Filas visuales de una línea: O(1) si ya está indexada; solo proyecta
-    // al vuelo (en `scratch`) cuando la línea cae fuera de la ventana.
-    int rowsForLine(const Document& doc, int line,
-                    std::vector<VisualRow>& scratch) const {
+    // Devuelve las filas visuales de una línea; las calcula al vuelo si hace falta.
+    int rowsForLine(const Document& doc, int line, std::vector<VisualRow>& scratch) const {
         if (line < 0 || line >= doc.lineCount()) return 0;
-        if (!enabled_) return 1;  // modo identidad: una fila por línea
+
+        if (!enabled_) return 1;  // sin ajuste: una fila por línea
+
         if (coversLine(line)) return rowsInLine(line);
+
         makeRowsForLine(line, doc.lineAt(line), scratch);
         return static_cast<int>(scratch.size());
     }
 
-    // Indica si desde el ancla (line, offset) hay al menos `h` filas visuales
-    // hasta el EOF. Recorre a lo sumo `h` líneas (cada una aporta >= 1 fila).
+    // Indica si desde una posición hay al menos `h` filas visuales hasta el final.
     bool hasAtLeastRowsFrom(const Document& doc, int line, int offset, int h,
                             std::vector<VisualRow>& scratch) const {
         if (h <= 0) return true;
+
         const int count = doc.lineCount();
         if (line < 0 || line >= count) return false;
+
         int rows = rowsForLine(doc, line, scratch) - offset;
         if (rows >= h) return true;
+
         for (int l = line + 1; l < count && rows < h; ++l) {
             const int n = rowsForLine(doc, l, scratch);
             if (n <= 0) break;
@@ -893,9 +856,7 @@ private:
         return rows >= h;
     }
 
-    // Posición del último inicio de página válido: la fila visual global
-    // `max(0, totalRows - h)`. Recorre hacia atrás desde el final acumulando
-    // filas; el costo está acotado por O(h) líneas.
+    // Calcula el inicio de la última página completa que cabe en la altura.
     void lastPageStart(const Document& doc, int h, int& outLine,
                        int& outOffset, std::vector<VisualRow>& scratch) const {
         const int count = doc.lineCount();
@@ -904,6 +865,7 @@ private:
             outOffset = 0;
             return;
         }
+
         int need = h;
         for (int l = count - 1; l >= 0; --l) {
             const int rows = rowsForLine(doc, l, scratch);
@@ -918,7 +880,7 @@ private:
         outOffset = 0;
     }
 
-    // Reconstruye SOLO la ventana [first, end) de líneas lógicas.
+    // Reconstruye solo la ventana de líneas indicada.
     void rebuildWindow(const Document& doc, int first, int end) {
         ++windowRebuilds_;
         first = std::max(0, first);
@@ -943,11 +905,10 @@ private:
         }
     }
 
-    // Recalcula una sola línea de la ventana. Si el número de filas no
-    // cambia, reemplaza las filas en su lugar sin tocar los metadatos
-    // posteriores. Si cambia, mueve la cola UNA sola vez.
+    // Recalcula una línea de la ventana y ajusta las filas siguientes si cambia.
     void updateLine(const Document& doc, int lineIdx) {
         if (!coversLine(lineIdx)) return;
+
         const int wi = lineIdx - firstLine_;
         if (wi < 0 || wi >= static_cast<int>(lineMeta_.size())) return;
 
@@ -959,9 +920,8 @@ private:
         const int delta = newCount - oldCount;
 
         if (delta == 0) {
-            std::copy(rows.begin(), rows.end(),
-                      visualRows_.begin() + first);
-            return; // mismo número de filas: metadatos intactos
+            std::copy(rows.begin(), rows.end(), visualRows_.begin() + first);
+            return; // misma cantidad de filas: no hay que mover nada
         }
 
         const size_t oldSize = visualRows_.size();
@@ -983,14 +943,13 @@ private:
             lineMeta_[static_cast<size_t>(l)].firstVisualRow += delta;
     }
 
+    // Recalcula las líneas marcadas como modificadas y limpia la lista.
     void flushDirty(const Document& doc) {
         if (dirtyLines_.empty()) return;
 
-        // Varias ediciones pueden marcar la misma línea antes del próximo
-        // render. Ordenar + unique evita recalcularla varias veces.
+        // Evita recalcular varias veces la misma línea marcada por varias ediciones.
         std::sort(dirtyLines_.begin(), dirtyLines_.end());
-        dirtyLines_.erase(std::unique(dirtyLines_.begin(), dirtyLines_.end()),
-                          dirtyLines_.end());
+        dirtyLines_.erase(std::unique(dirtyLines_.begin(), dirtyLines_.end()), dirtyLines_.end());
 
         for (int dirtyLine : dirtyLines_) {
             if (dirtyLine >= 0 && dirtyLine < doc.lineCount())
@@ -999,7 +958,7 @@ private:
         dirtyLines_.clear();
     }
 
-    // Cache
+    // Estado de la última construcción del índice.
     uint64_t instance_ = 0;
     uint64_t version_ = 0;
     int lineCount_ = 0;
@@ -1008,15 +967,14 @@ private:
     bool forceRebuild_ = false;
     bool built_ = false;
 
-    // Ventana de líneas lógicas [firstLine_, endLine_) y parámetros de la
-    // vista con los que se construyó.
+    // Ventana de líneas y parámetros de vista con los que se construyó.
     int firstLine_ = 0;
     int endLine_ = 0;
     int topLine_ = 0;
     int height_ = 0;
     unsigned long long windowRebuilds_ = 0;
 
-    // Almacenamiento plano RELATIVO A LA VENTANA.
+    // Filas visuales almacenadas de forma relativa a la ventana.
     std::vector<VisualRow> visualRows_;
     std::vector<LineMeta> lineMeta_;
     std::vector<int> dirtyLines_;

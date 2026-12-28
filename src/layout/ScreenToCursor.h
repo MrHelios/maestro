@@ -11,25 +11,9 @@
 #include "layout/Viewport.h"
 #include "platform/CellPos.h"
 
-// Mapeo inverso pantalla -> buffer para MousePress (funcion pura).
-//
-// Convierte una celda 0-based (dominio neutro CellPos) a una Position del
-// documento, usando la MISMA geometria que el Renderer para buffer ->
-// pantalla (Layout::content + gutter + viewport.top/left).
-// No depende de Editor/Renderer: testeable sin construir el engine.
-//
-// Reglas:
-//   - Click dentro de layout.content => mapea a Position del documento.
-//   - Click fuera de layout.content (filas `~` y chrome anclado:
-//     StatusBar / MessageBar) => nullopt. El chrome se maneja por separado
-//     en Editor::handleMousePress() para armar el gesto sin mover el
-//     cursor: el cursor nunca debe activarse por un click en el chrome.
-//   - Fila `~` (docLine >= lineCount) => nullopt.
-//   - Click en gutter (relCol < gutterW) => inicio de la fila (col 0).
-//   - Click en texto o mas alla de EOL => utf8::byteForColumn + alignStart
-//     (mas alla de EOL clampa naturalmente a EOL).
-//
-// El ancho del gutter es layout/Gutter.h (unica fuente de verdad).
+// Traduce un clic de ratón en una posición del documento.
+// Usa la misma geometría que el renderer y devuelve vacío si el clic
+// cae fuera del área de contenido.
 
 inline std::optional<Position> screenToCursor(CellPos cell,
                                               const Layout& layout,
@@ -39,15 +23,13 @@ inline std::optional<Position> screenToCursor(CellPos cell,
     const int relRow = cell.row - layout.content.row;
     const int relCol = cell.col - layout.content.col;
 
-    // Clicks fuera del area de contenido (filas `~` y chrome inferior) no
-    // resuelven a una posicion de documento valida: se devuelve nullopt. El
-    // chrome anclado (StatusBar / MessageBar) se maneja por separado en
-    // Editor::handleMousePress() para armar el gesto sin mover el cursor.
+    // Un clic fuera del área de contenido no mueve el cursor.
     if (relRow < 0 || relRow >= layout.content.height) return std::nullopt;
     if (relCol < 0) return std::nullopt;
 
     const int count = doc.lineCount();
     if (count <= 0) return std::nullopt;
+
     const int docLine = viewport.top + relRow;
     if (docLine < 0 || docLine >= count) return std::nullopt;
 
