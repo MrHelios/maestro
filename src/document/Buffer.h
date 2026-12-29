@@ -131,16 +131,32 @@ public:
         ino_t ino  = 0; // numero de inodo
         off_t size = 0; // tamaño en bytes
         struct timespec mtime = {0, 0};
+        // ctime (ultimo cambio de METADATOS del inodo: chmod/chown) no es
+        // contenido: entra en operator== para no perder eventos de atributos,
+        // pero sameContent() lo ignora para distinguir un chmod de una edicion.
+        struct timespec ctime = {0, 0};
 
         bool operator==(const FileIdentity& o) const {
             if (valid != o.valid) return false;
             if (!valid)           return true;
             return dev == o.dev && ino == o.ino && size == o.size &&
-                   mtime.tv_sec == o.mtime.tv_sec && mtime.tv_nsec == o.mtime.tv_nsec;
+                   mtime.tv_sec == o.mtime.tv_sec && mtime.tv_nsec == o.mtime.tv_nsec &&
+                   ctime.tv_sec == o.ctime.tv_sec && ctime.tv_nsec == o.ctime.tv_nsec;
         }
 
         bool operator!=(const FileIdentity& o) const { 
-            return !(*this == o);
+            return !(*this == o); 
+        }
+
+        // true si los campos de CONTENIDO (dev/ino/size/mtime) coinciden.
+        // operator()==false con sameContent()==true significa que solo
+        // cambiaron los metadatos del inodo (p.ej. un chmod mueve ctime sin
+        // tocar mtime/size): hay que reevaluar los permisos, pero el
+        // documento no tiene nada que recargar.
+        bool sameContent(const FileIdentity& o) const {
+            if (!valid || !o.valid) return false;
+            return dev == o.dev && ino == o.ino && size == o.size &&
+                   mtime.tv_sec == o.mtime.tv_sec && mtime.tv_nsec == o.mtime.tv_nsec;
         }
     } savedIdentity;
 

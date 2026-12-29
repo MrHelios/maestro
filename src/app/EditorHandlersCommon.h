@@ -196,6 +196,7 @@ inline Buffer::FileIdentity captureIdentity(const std::string& path) {
     id.ino = st.st_ino;
     id.size = st.st_size;
     id.mtime = st.st_mtim;
+    id.ctime = st.st_ctim; // metadatos: un chmod/chown lo mueve sin tocar el contenido
     return id;
 }
 

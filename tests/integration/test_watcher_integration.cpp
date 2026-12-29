@@ -381,6 +381,47 @@ TEST(watcher_integration_save_con_modify_y_attrib_no_warning) {
     CHECK(!ed.active().modified);
 }
 
+// ── Atributos externos: chmod ──
+// Un chmod de otro proceso llega como IN_ATTRIB (el watcher lo mapea a
+// Modified) pero no mueve size/mtime: solo ctime. La identidad lo detecta
+// como cambio SOLO de atributos (sameContent) y el aviso permanente se
+// reevalua sin recargar el buffer ni escupir mensajes espurios. Sin el
+// ctime en FileIdentity el evento se filtraba como "sin cambios" y el
+// aviso quedaba desactualizado.
+TEST(watcher_integration_editor_chmod_externo_actualiza_aviso_permanente) {
+    if (::geteuid() == 0) SKIP("root siempre puede escribir: el aviso jamas aparece");
+    TempFile f;
+    f.write("contenido\n");
+    Editor ed(std::make_unique<FakeClipboard>(), std::make_unique<InotifyFileWatcher>());
+    muteRender(ed);
+    CHECK(ed.loadIntoActiveBuffer(f.path));
+    CHECK(ed.permanentMessage_.empty());
+    auto identityBefore = ed.active().savedIdentity;
+
+    // Otro proceso le saca el permiso de escritura al archivo abierto.
+    CHECK_EQ(::chmod(f.path.c_str(), 0444), 0);
+
+    bool updated = pollEditorUntil(ed, [&]{
+        return ed.permanentMessage_.text ==
+               "El usuario no tiene permisos para modificar este archivo";
+    });
+    CHECK(updated);
+    // Cambio solo de atributos: el contenido no se recargo y no hubo
+    // mensaje temporal (el aviso permanente es la señal; cualquiera que lo
+    // tapara por 5s seria contraproducente).
+    CHECK_EQ(ed.active().document.lineAt(0), "contenido");
+    CHECK(!ed.active().modified);
+    CHECK(ed.statusMessage_.empty());
+    // La identidad quedo adoptada (ctime nuevo): el evento no se repetira.
+    CHECK(ed.active().savedIdentity != identityBefore);
+
+    // Devolver el permiso limpia el aviso por el mismo camino.
+    CHECK_EQ(::chmod(f.path.c_str(), 0644), 0);
+    bool cleared = pollEditorUntil(ed, [&]{ return ed.permanentMessage_.empty(); });
+    CHECK(cleared);
+    CHECK(ed.statusMessage_.empty());
+}
+
 TEST(watcher_integration_save_end_to_end_trunc_watch_coupled) {
     TempFile f; 
     f.write("orig\n");

@@ -6,6 +6,7 @@
 #include <system_error>
 #include <unordered_map>
 
+#include "filesystem/FileProbe.h"
 #include "filesystem/GitService.h"
 #include "filesystem/ProcessRunner.h"
 
@@ -80,16 +81,9 @@ bool hasNul(const std::string& s) {
     return s.find('\0') != std::string::npos;
 }
 
-// Lee como máximo `limit` bytes del archivo y detecta NUL.
-bool fileLooksBinary(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) 
-        return false;
-    std::string buf(8192, '\0');
-    in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-    buf.resize(static_cast<size_t>(in.gcount()));
-    return hasNul(buf);
-}
+// La heuristica de "archivo binario" (NUL en los primeros bytes) vive en
+// filesystem/FileProbe.h: la comparten la inspeccion Git y los avisos de
+// contexto del MessageBar, para que no diverjan.
 
 std::shared_ptr<const std::vector<std::string>> parseBlobLines(
     const std::string& blob) {
@@ -290,7 +284,7 @@ GitFileInfo CliGitService::inspect(const std::string& absolutePath) {
         } else if (!fs::is_regular_file(filePath, ec)) {
             info.marksSupported = false;
             info.skipReason = "binary";
-        } else if (fileLooksBinary(filePath)) {
+        } else if (filesystem::fileLooksBinary(filePath)) {
             info.marksSupported = false;
             info.skipReason = "binary";
         }
@@ -371,7 +365,7 @@ GitFileInfo CliGitService::inspect(const std::string& absolutePath) {
         headLines = std::make_shared<const std::vector<std::string>>();
     }
 
-    if (info.marksSupported && fileLooksBinary(filePath.string())) {
+    if (info.marksSupported && filesystem::fileLooksBinary(filePath.string())) {
         info.marksSupported = false;
         info.skipReason = "binary";
     }

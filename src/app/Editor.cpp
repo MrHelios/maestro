@@ -3,6 +3,7 @@
 #include <climits>
 #include <filesystem>
 #include <cerrno>
+#include <system_error>
 #include <sys/stat.h>
 
 #include "app/Editor.h"
@@ -14,6 +15,7 @@
 #include "layout/ScreenToCursor.h"
 #include "syntax/SyntaxHighlighter.h"
 #include "platform/clipboard/ClipboardFactory.h"
+#include "filesystem/FileProbe.h"
 #include "filesystem/FileWatcherFactory.h"
 #include "rendering/NullScreenRenderer.h"
 
@@ -63,6 +65,9 @@ Editor::Editor(std::unique_ptr<ScreenRenderer> renderer, std::unique_ptr<SystemC
     assert(clipboard_ != nullptr && "Editor: clipboard nulo (usar makeNullClipboard() explícito si es intencional)");
     assert(watcher_   != nullptr && "Editor: watcher nulo   (usar makeNullFileWatcher() explícito si es intencional)");
     setStatusMessage(kHelpEmpty);
+    // Contexto inicial: el buffer sin nombre apenas puede activar el aviso
+    // global de root (el resto de las condiciones necesita una ruta).
+    refreshPermanentMessage();
     registerCommands();
     setHotkeys(config::loadHotkeysFromText("").effective);
     // La integración Git (worker + CLI) NO arranca en el constructor: es un
@@ -151,10 +156,80 @@ void Editor::setActionMessage(const std::string& msg, MessageKind kind) {
 
 // Un mensaje de accion expira por si solo pasados los 5 segundos. 
 // Los mensajes persistentes NO se tocan (persistent() es true).
+// Al quedar vacio el de primer plano, effectiveMessage() deja ver solo el
+// permanente de contexto (si hay alguno): el temporal lo suplo y al caducar
+// el permanente reaparece sin tener que rearmarlo nadie.
 void Editor::clearExpiredActionMessage(std::chrono::steady_clock::time_point now) { 
     if (statusMessage_.persistent()) return;
     if (statusMessage_.expired(now))
         statusMessage_ = Message{};
+}
+
+Message Editor::effectiveMessage() const {
+    // El primer plano manda mientras tenga texto (feedback de una accion,
+    // ayuda de modo o prompt de entrada). Sin el, se ve el mensaje
+    // permanente de contexto; vacios los dos, MessageBar vacio.
+    if (!statusMessage_.text.empty()) return statusMessage_;
+    return permanentMessage_;
+}
+
+void Editor::setPermanentMessage(const std::string& msg, MessageKind kind) {
+    permanentMessage_ = Message{msg, kind, std::nullopt};
+}
+
+void Editor::clearPermanentMessage() {
+    permanentMessage_ = Message{};
+}
+
+// Textos fijos de los avisos de contexto (MessageBar permanente).
+static constexpr const char* kNoticeNoRead  = "El usuario no tiene permisos para leer este archivo";
+static constexpr const char* kNoticeNoWrite = "El usuario no tiene permisos para modificar este archivo";
+static constexpr const char* kNoticeBinary  = "El usuario esta leyendo un binario";
+static constexpr const char* kNoticeRoot    = "El usuario esta usando root";
+
+void Editor::refreshPermanentMessage() {
+    // Prioridad fija: gana la primera condicion que aplique.
+    //   sin lectura > sin escritura > binario > root.
+    // Las condiciones de archivo solo aplican con ruta activa y archivo
+    // existente (un archivo nuevo todavia no tiene permisos que evaluar);
+    // root es global y tambien aplica a buffers sin nombre.
+    clearPermanentMessage();
+    const Buffer& b = active();
+    if (!b.filename.empty()) {
+        std::error_code ec;
+        const bool exists = std::filesystem::exists(b.filename, ec);
+        if (ec == std::errc::permission_denied) {
+            // stat no pudo resolverse la ruta: falta permiso de traversal en
+            // algun directorio padre. El usuario tampoco puede leer el
+            // archivo (aunque exista), asi que aplica el aviso de "sin
+            // lectura" en vez de descartarlo como si no existiera.
+            setPermanentMessage(kNoticeNoRead, MessageKind::Error);
+            return;
+        }
+        // exists == false sin ec => ENOENT legitimo (archivo nuevo): no hay
+        // permisos que evaluar. Otros errores (ELOOP, ENAMETOOLONG, EIO...)
+        // tampoco permiten afirmar que la ruta no existe: se descartan y
+        // apenas puede aplicar el aviso global de root.
+        if (exists) {
+            if (!filesystem::fileReadable(b.filename)) {
+                setPermanentMessage(kNoticeNoRead, MessageKind::Error);
+                return;
+            }
+            // W_OK sobre el archivo: coincide con el guardado in-place de
+            // Document::saveToFile (ver el acoplamiento documentado en
+            // FileProbe.h::fileWritable).
+            if (!filesystem::fileWritable(b.filename)) {
+                setPermanentMessage(kNoticeNoWrite, MessageKind::Warning);
+                return;
+            }
+            if (filesystem::fileLooksBinary(b.filename)) {
+                setPermanentMessage(kNoticeBinary, MessageKind::Warning);
+                return;
+            }
+        }
+    }
+    if (filesystem::isRootUser())
+        setPermanentMessage(kNoticeRoot, MessageKind::Info);
 }
 
 void Editor::registerCommands() {
@@ -919,6 +994,8 @@ bool Editor::loadIntoActiveBuffer(const std::string& path) {
         setActionMessage("Archivo nuevo: " + path, MessageKind::Success);
     }
     restoreConfigWarning();
+    // El buffer activo quedo con esta ruta: reevaluar avisos de contexto.
+    refreshPermanentMessage();
     // Inspeccionar Git tras cargar (ruta nueva o existente).
     requestInspection(b.id, b.filename, true);
     return result == LoadResult::Success;
@@ -967,6 +1044,8 @@ void Editor::createBuffer() {
     const int idx = buffers.createBuffer(rows, cols);
     renderer_->invalidateCache();
     setActionMessage("Buffer nuevo: " + buffers.at(idx).unnamedName, MessageKind::Success);
+    // Buffer sin nombre: reevaluar (apenas puede activar el aviso de root).
+    refreshPermanentMessage();
 }
 
 void Editor::closeActiveBuffer(bool force) {
@@ -997,6 +1076,8 @@ void Editor::closeActiveBuffer(bool force) {
             setActionMessage("Buffer reiniciado: " + active().unnamedName);
             state_ = State::Navegacion;
             renderer_->invalidateCache();
+            // El buffer quedo sin archivo: reevaluar el aviso de contexto.
+            refreshPermanentMessage();
             break;
         case CloseResult::Removed: {
             // closeActive() 
@@ -1011,6 +1092,8 @@ void Editor::closeActiveBuffer(bool force) {
             // reinspeccionarlo aunque su último resultado sea reciente.
             refreshGitForActiveBuffer(true);
             setActionMessage("Buffer cerrado. Activo: " + active().displayName());
+            // El activo es otro buffer: su contexto (permisos, binario) manda.
+            refreshPermanentMessage();
             break;
         }
     }
@@ -1065,6 +1148,8 @@ void Editor::closeBufferFromSelector(bool force) {
                               : State::Navegacion;
         }
         setActionMessage("Buffer cerrado. Activo: " + active().displayName());
+        // El activo pudo cambiar de buffer: reevaluar su contexto.
+        refreshPermanentMessage();
         return;
     }
 
@@ -1074,6 +1159,8 @@ void Editor::closeBufferFromSelector(bool force) {
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     refreshGitForActiveBuffer(true);
     setActionMessage("Buffer cerrado. Activo: " + active().displayName());
+    // El activo es el buffer que sobrevivio: reevaluar su contexto.
+    refreshPermanentMessage();
 }
 
 void Editor::refreshGitForActiveBuffer(bool force) {
@@ -1100,6 +1187,8 @@ void Editor::activateBuffer(int idx) {
     const bool hasSelection = buffers.activateIndex(idx);
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
+    // El buffer activo es otro: su contexto (permisos, binario) manda ahora.
+    refreshPermanentMessage();
     renderer_->invalidateCache();
     refreshGitForActiveBuffer(false);
 }
@@ -1111,6 +1200,8 @@ void Editor::activateBufferAtMruPosition(int pos) {
     const bool hasSelection = buffers.activateMruPosition(pos);
     state_ = hasSelection ? State::Seleccion : State::Navegacion;
     setStatusMessage("");
+    // El buffer activo es otro: su contexto (permisos, binario) manda ahora.
+    refreshPermanentMessage();
     renderer_->invalidateCache();
     refreshGitForActiveBuffer(false);
 }
@@ -2005,7 +2096,10 @@ void Editor::renderFrame() {
             b.viewport,
             b.filename,
             b.modified,
-            makeChromeRequest(statusMessage_, state_, modalBranch),
+            // effectiveMessage(): el primer plano (accion/help/prompt) si
+            // esta activo; si no, el permanente de contexto. Los modales de
+            // arriba (selector/listas) conservan su propio mensaje.
+            makeChromeRequest(effectiveMessage(), state_, modalBranch),
             sink(),
             b.selection,
             searchHighlight_,
@@ -2586,6 +2680,9 @@ void Editor::save() {
         b.savedIdentity = captureIdentity(b.filename);
         watchFile(b.filename);
         setActionMessage("Guardado.", MessageKind::Success);
+        // El archivo pudo recrearse o cambiar de permisos afuera: reevaluar
+        // el aviso de contexto antes de que el guardado tape la señal.
+        refreshPermanentMessage();
         // Re-inspeccionar tras guardar: el estado de seguimiento puede haber
         // cambiado (p.ej. el archivo pasó a estar en el índice).
         requestInspection(b.id, b.filename, true);

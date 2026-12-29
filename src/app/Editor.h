@@ -123,6 +123,14 @@ public:
     // Elimina los mensajes temporales que ya vencieron.
     void clearExpiredMessages(std::chrono::steady_clock::time_point now);
 
+    // Mensaje que realmente se pinta en el MessageBar: el de primer plano
+    // (statusMessage_: feedback de una accion, ayuda de modo o prompt de
+    // entrada) si tiene texto; si no, el permanente de contexto
+    // (permanentMessage_). renderFrame() lo usa para el frame principal;
+    // los modales (explorador, selector, guardar como) conservan su propio
+    // mensaje y nunca muestran el permanente.
+    Message effectiveMessage() const;
+
     // Descriptores que usa el bucle de terminal para detectar eventos pendientes.
     int clipboardFd() const;
     int watcherFd() const;
@@ -297,6 +305,23 @@ private:
     // Elimina el mensaje de acción cuando vence.
     void clearExpiredActionMessage(std::chrono::steady_clock::time_point now);
 
+    // ---- Mensaje permanente de contexto ----
+    // Capa DEBAJO de los mensajes de primer plano (statusMessage_):
+    // informacion extra sobre el archivo/buffer activo (sin permiso de
+    // lectura/escritura, binario, root). Generalmente el MessageBar esta
+    // vacio; cuando una condicion aplica, su mensaje permanece hasta que la
+    // condicion cambia. Un mensaje temporal (setActionMessage) o un prompt
+    // lo suplanta mientras dure y, al caducar, el permanente vuelve solo:
+    // effectiveMessage() resuelve cual de los dos se pinta.
+    void setPermanentMessage(const std::string& msg, MessageKind kind = MessageKind::Info);
+    void clearPermanentMessage();
+
+    // Reevalua las condiciones del buffer activo y actualiza
+    // permanentMessage_ (prioridad fija: sin lectura > sin escritura >
+    // binario > root). Se llama cuando cambia el contexto: abrir, cambiar,
+    // cerrar, guardar o renombrar archivo/buffer, y al recargar desde disco.
+    void refreshPermanentMessage();
+
     // ---- Colección de buffers ----
     // Buffers abiertos en el editor.
     BufferManager buffers;
@@ -435,6 +460,10 @@ private:
 
     // Mensaje que se muestra en la barra de estado.
     Message statusMessage_;
+
+    // Mensaje permanente de contexto (capa de fondo del MessageBar):
+    // siempre persistente (sin expiry); vacio si ninguna condicion aplica.
+    Message permanentMessage_;
 
     std::unique_ptr<SystemClipboard> clipboard_;
 

@@ -39,6 +39,19 @@ void Editor::handleFileChange(const FileChangeEvent& ev) {
         if (b.filename != ev.path) continue;
         auto cur = captureIdentity(b.filename);
         if (cur == b.savedIdentity) continue;
+        // Solo cambiaron los atributos del inodo (chmod/chown): el contenido
+        // en disco es el mismo, no hay nada que recargar ni que advertir.
+        // Se adopta la nueva identidad y se reevalua el aviso permanente
+        // (los permisos de lectura/escritura son justo lo que puede haber
+        // cambiado). Sin este caso el evento se filtraba como "sin cambios"
+        // y el aviso quedaba desactualizado hasta el proximo cambio de
+        // contexto: captureIdentity no veia el chmod porque mtime/size no
+        // se mueven, solo ctime.
+        if (cur.sameContent(b.savedIdentity)) {
+            b.savedIdentity = cur;
+            any = true;
+            continue;
+        }
         if (ev.kind == FileChangeKind::Deleted) {
             if (b.modified) {
                 setActionMessage("¡ALERTA! '" + b.filename + "' cambió en disco. Tus cambios locales tienen prioridad.", MessageKind::Warning);
@@ -103,7 +116,12 @@ void Editor::handleFileChange(const FileChangeEvent& ev) {
         }
         any = true;
     }
-    if (any) renderFrame();
+    if (any) {
+        // Un archivo cambio en disco (recarga o borrado): el contexto del
+        // buffer activo puede ya no ser el mismo (permisos, binario).
+        refreshPermanentMessage();
+        renderFrame();
+    }
 }
 
 void Editor::handleBufferSelectorEvent(const InputEvent& event) {
@@ -408,6 +426,8 @@ void Editor::openFileInBuffer(const std::string& path) {
         setActionMessage("Archivo nuevo: " + path, MessageKind::Success);
     }
     restoreConfigWarning();
+    // El buffer activo quedo con esta ruta: reevaluar avisos de contexto.
+    refreshPermanentMessage();
 }
 
 void Editor::handleBufferSelectorClick(CellPos cell) {
@@ -1583,6 +1603,8 @@ void Editor::commitSaveAsFileBrowser() {
             setActionMessage("Guardado: " + path, MessageKind::Success);
             state_ = priorState_;
             requestInspection(b.id, b.filename, true);
+            // El buffer quedo con ruta nueva: reevaluar avisos de contexto.
+            refreshPermanentMessage();
         } else {
             setActionMessage("Error al guardar: " + path, MessageKind::Error);
         }
@@ -1606,6 +1628,8 @@ void Editor::commitSaveAsFileBrowser() {
     setActionMessage("Guardado: " + path, MessageKind::Success);
     state_ = priorState_;
     requestInspection(active().id, active().filename, true);
+    // La copia guardada quedo activa con su ruta: reevaluar el contexto.
+    refreshPermanentMessage();
 }
 
 void Editor::handleSaveAsFileBrowserEvent(const InputEvent& event) {
@@ -2144,6 +2168,8 @@ void Editor::commitRename() {
     b.syncSavedState();
     b.savedIdentity = captureIdentity(newPath);
     watchFile(newPath);
+    // La ruta del buffer activo cambio: reevaluar avisos de contexto.
+    refreshPermanentMessage();
     renderer_->invalidateCache();
     renameQuery_.clear();
     state_ = priorState_;
